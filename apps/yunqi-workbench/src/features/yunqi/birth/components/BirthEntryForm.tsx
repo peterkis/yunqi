@@ -6,7 +6,7 @@ import { Button } from '../../../../components/design/Button';
 import { NumericKeypad } from '../../../../components/design/NumericKeypad';
 import { SegmentedControl } from '../../../../components/design/SegmentedControl';
 import { useBirthPreview, useBirthReferenceDate } from '../hooks/useBirthEntry';
-import { approximateBirthAge, attainedAge, birthdayAdjustment, birthReferenceDate, birthYear, dayError, futureSolarBirthSlot, lunarAgeBirthYears, sharedBirthYear, slotError, type BirthSlot, type BirthDraft, type BirthSubmission } from '../presentation/birth-entry';
+import { BIRTH_AGE_RANGE_ERROR, approximateBirthAge, attainedAge, birthdayAdjustment, birthReferenceDate, birthYear, dayError, futureSolarBirthSlot, isBirthAgeInRange, lunarAgeBirthYears, sharedBirthYear, slotError, type BirthSlot, type BirthDraft, type BirthSubmission } from '../presentation/birth-entry';
 import { BirthYearSeal } from './BirthYearSeal';
 import '../../../../styles/views/birth-entry.css';
 
@@ -96,14 +96,15 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
   // A previously typed age is only a round-trip aid while the exact date remains unresolved.
   const retainedAge = knownBirthDate ? undefined : draft.ageBeforeYear;
   const unresolvedLunarYear = draft.calendar === 'lunar' && complete && inferredYear !== undefined && (!selected || clock.failed);
-  const ageInRange = age === undefined || (age >= 0 && age <= 120);
+  const ageInRange = age === undefined || isBirthAgeInRange(age);
+  const ageOutOfRange = ageMode && !ageInRange && !futureSlot;
   const canSwitchToAge = knownBirthDate ? confirmedAge !== undefined && !clock.failed && ageInRange
     : retainedAge !== undefined || (!unresolvedLunarYear && ageInRange);
   const year = exactLunarAge ? (selected ? Number(selected.birthDate.slice(0, 4)) : sharedBirthYear(matches)) : inferredYear;
   const timeAvailable = Boolean(selected?.boundaries.length);
   const knowsTime = Boolean(selected && draft.timeFor === selected.birthDate);
   const annualOnly = !draft.day && rejected?.key !== 'day' && !invalid && (!draft.month || Number(draft.month) > 0);
-  const allow = Boolean(!inputBlocked && !futureSlot && year && (!confirmWithFreshDate || !clock.failed) &&
+  const allow = Boolean(!inputBlocked && !futureSlot && !ageOutOfRange && year && (!confirmWithFreshDate || !clock.failed) &&
     (annualOnly || (selected && (!timeAvailable || !knowsTime || draft.time))));
 
   function focus(key: BirthSlot) {
@@ -280,7 +281,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
         const freshYear = birthYear(draft, reference);
         primary = conversionDate ? attainedAge(conversionDate, reference)
           : freshYear === undefined ? undefined : approximateBirthAge(draft, freshYear, reference);
-        if (primary === undefined || primary < 0 || primary > 120) return;
+        if (primary === undefined || !isBirthAgeInRange(primary)) return;
         focusAfterSwitch.current = true;
       } catch {
         // Stay in year mode; the clock query exposes a retry.
@@ -306,10 +307,11 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
     : futureSlot === 'day' ? '出生日期晚于当前北京日期' : '');
   const yearProblem = draft.primary && (exactLunarAge ? !requests : !year) && (ageMode || draft.primary.length === 4)
     ? '请核对年龄或出生年份' : '';
-  const failure = inputProblem || error || (clock.failed ? '获取当前北京日期失败' : '') || yearProblem
+  const otherFailure = inputProblem || error || (clock.failed ? '获取当前北京日期失败' : '') || yearProblem
     || (preview.failed ? '日期预览失败' : '') || (matches?.length === 0
       ? exactLunarAge ? '未找到符合所填周岁的农历出生日期，请核对年龄和农历月日。'
         : '未找到可计算日期，请核对月日、历法或年份。' : '');
+  const failure = otherFailure || (ageOutOfRange ? BIRTH_AGE_RANGE_ERROR : '');
   const retry = !inputProblem && !error && (clock.failed ? clock.retry : preview.failed ? preview.retry : undefined);
   const hasChoices = !!matches?.length && (matches.length > 1 || !selected);
   const ambiguous = hasChoices && !selected;
@@ -338,11 +340,11 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
         {inline && <BirthYearSeal year={year} hint={badge} annualLabels={selected?.annualLabels} multipleDates={ambiguous} />}
         <div className="birth-slots" role="group" aria-label={draft.calendar === 'solar' ? '出生日期（公历）' : '出生月日（农历）'}>
           {slots.map((key, index) => <label key={key} className="birth-slot" data-year={key === 'primary' && !ageMode || undefined}
-            data-three-digits={key === 'primary' && ageMode && draft.primary.length === 3 || undefined} data-active={slot === key} data-invalid={rejected?.key === key || futureSlot === key || key === 'day' && !!invalid || undefined}>
+            data-three-digits={key === 'primary' && ageMode && draft.primary.length === 3 || undefined} data-active={slot === key} data-invalid={rejected?.key === key || futureSlot === key || key === 'primary' && ageOutOfRange || key === 'day' && !!invalid || undefined}>
             <span>{[primaryLabel, '出生月', '出生日'][index]}</span>
             <span className="birth-slot__value"><input ref={node => { if (node) inputs.current[key] = node; }}
               aria-label={key === 'primary' ? (ageMode ? '年龄' : '年') : key === 'month' ? '月' : '日'}
-              aria-invalid={rejected?.key === key || futureSlot === key || key === 'day' && !!invalid || undefined} aria-describedby={statusId}
+              aria-invalid={rejected?.key === key || futureSlot === key || key === 'primary' && ageOutOfRange || key === 'day' && !!invalid || undefined} aria-describedby={statusId}
               inputMode="none" autoComplete="off" type="text" value={draft[key]} placeholder="—"
               onFocus={event => {
                 setFeedback(previous => previous?.kind === 'prefix' && previous.key !== key ? undefined : previous);
@@ -380,7 +382,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
           {!failure && !inputBlocked && timeAvailable && <button type="button" className="birth-entry__time-toggle" aria-expanded={knowsTime}
             onClick={() => onEdit({ ...draft, timeFor: knowsTime ? undefined : selected?.birthDate, time: '' })}>{knowsTime ? '时刻不详' : '补录时刻 ›'}</button>}
         </div>
-        {!failure && hasChoices && matches && <fieldset className="birth-entry__matches"><legend>选择对应公历日期</legend>
+        {!otherFailure && hasChoices && matches && <fieldset className="birth-entry__matches"><legend>选择对应公历日期</legend>
           {matches.map(item => <label key={item.birthDate}><input type="radio" name={monthGroup} checked={draft.selected === item.birthDate}
             onChange={() => update({ selected: item.birthDate,
               ...(draft.timeFor === item.birthDate ? { timeFor: draft.timeFor, time: draft.time } : {}) })} />{item.lunarLabel} · {item.birthDate}</label>)}

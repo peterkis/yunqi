@@ -61,20 +61,27 @@ export function approximateBirthAge(draft: BirthDraft, year: number, today: Birt
   return today.year - year - Number(Boolean(birthdayAdjustment(draft, today)));
 }
 
+export const BIRTH_AGE_RANGE_ERROR = '年龄须为 0–120 岁';
+
+export function isBirthAgeInRange(age: number): boolean {
+  return Number.isInteger(age) && age >= 0 && age <= 120;
+}
+
 export function birthYear(draft: BirthDraft, today: BirthReferenceDate | undefined) {
-  if (!draft.primary || !today) return undefined;
+  const enteredYear = draft.mode === 'age' ? draft.yearBeforeAge : undefined;
+  if (!today || (!draft.primary && enteredYear === undefined)) return undefined;
   const value = Number(draft.primary);
-  if (draft.mode === 'age' && value > 120) return undefined;
+  if (draft.mode === 'age' && enteredYear === undefined && !isBirthAgeInRange(value)) return undefined;
   if (draft.mode === 'year' && draft.primary.length !== 4) return undefined;
   const year = draft.mode === 'age'
-    ? draft.yearBeforeAge ?? (today.year - value - Number(Boolean(birthdayAdjustment(draft, today))))
+    ? enteredYear ?? (today.year - value - Number(Boolean(birthdayAdjustment(draft, today))))
     : value;
   return year >= 1900 && year <= Math.min(2100, today.year) ? year : undefined;
 }
 
 /** A known attained age allows either of two adjacent Gregorian birth years. */
 export function lunarAgeBirthYears(age: string, referenceYear: number | undefined): number[] {
-  if (!age || !referenceYear || Number(age) > 120) return [];
+  if (!age || !referenceYear || !isBirthAgeInRange(Number(age))) return [];
   const latest = referenceYear - Number(age);
   return [latest - 1, latest].filter(year => year >= 1900 && year <= 2100);
 }
@@ -112,7 +119,7 @@ export function slotError(key: BirthSlot, raw: string, draft: BirthDraft, today:
   if (!/^\d+$/.test(raw)) return '请使用数字填写';
   const value = Number(raw);
   if (key === 'primary') {
-    if (draft.mode === 'age') return raw.length > 3 || value > 120 ? '年龄须为 0–120 岁' : '';
+    if (draft.mode === 'age') return raw.length > 3 || !isBirthAgeInRange(value) ? BIRTH_AGE_RANGE_ERROR : '';
     const upper = Math.min(today?.year ?? 2100, 2100);
     if (raw.length > 4 || Number(raw.padEnd(4, '9')) < 1900 || Number(raw.padEnd(4, '0')) > upper)
       return `出生年份须在 1900–${upper} 年之间`;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { birthYear, emptyBirthDraft, futureSolarBirthSlot, slotError, type BirthDraft } from './birth-entry';
+import { birthYear, emptyBirthDraft, futureSolarBirthSlot, isBirthAgeInRange, slotError, type BirthDraft } from './birth-entry';
 
 const today = { year: 2026, month: 11, day: 23 };
 const age: BirthDraft = { ...emptyBirthDraft, primary: '46' };
@@ -31,6 +31,12 @@ describe('age on the service reference date', () => {
     expect(validate({ ...converted, yearBeforeAge: undefined })).toBeUndefined();
     expect(validate({ ...converted, yearBeforeAge: 2025 })).toBeUndefined();
     expect(validate({ ...converted, calendar: 'lunar' })).toBeUndefined();
+  });
+  it('validates inclusive age limits without discarding an entered year', () => {
+    expect([-1, 0, 120, 121].map(isBirthAgeInRange)).toEqual([false, true, true, false]);
+    const draft = { ...emptyBirthDraft, primary: '121' };
+    expect(birthYear(draft, today)).toBeUndefined();
+    expect(birthYear({ ...draft, yearBeforeAge: 1905 }, today)).toBe(1905);
   });
   it('validates leap day against the adjusted birth year', () => {
     expect(slotError('day', '29', { ...age, month: '02' }, { ...today, month: 1 })).toBe('出生日须为 1–28');

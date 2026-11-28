@@ -268,6 +268,32 @@ describe('inline birth entry', () => {
     await user.click(key('确认并对照'));
     expect(confirm).toHaveBeenCalledExactlyOnceWith({ birthDate: '2023-02-20' }, '2026-02-25');
   });
+  it('keeps lunar choices available when a selected candidate exceeds the age limit', async () => {
+    const client = createClientStub({ getCurrent: dateReference('2023-03-21'),
+      previewBirthDate: vi.fn().mockResolvedValue({ matches: [
+        match('1902-02-20', '二月初一'), { ...match('1902-04-01', '闰二月初一'), leap: true },
+      ] }) });
+    const { user, confirm } = setup(client,
+      { ...emptyBirthDraft, mode: 'year', primary: '1902', calendar: 'lunar', month: '02', day: '01' });
+    const older = () => screen.getByRole('radio', { name: /1902-02-20/ });
+    const younger = () => screen.getByRole('radio', { name: /1902-04-01/ });
+    await user.click(await screen.findByRole('radio', { name: /1902-04-01/ }));
+    await user.click(screen.getByRole('radio', { name: '按年龄推算' }));
+    await waitFor(() => expect(younger()).toBeChecked());
+    expect(slot('年龄')).toHaveValue('120');
+    await user.click(older());
+    expect(slot('年龄')).toHaveValue('121');
+    expect(screen.getByText('年龄须为 0–120 岁')).toBeVisible();
+    expect(key('确认并对照')).toBeDisabled();
+    await user.click(slot('日'));
+    await user.keyboard('{Enter}');
+    expect(confirm).not.toHaveBeenCalled();
+    await user.click(younger());
+    expect(slot('年龄')).toHaveValue('120');
+    await user.click(key('确认并对照'));
+    expect(confirm).toHaveBeenCalledExactlyOnceWith({ birthDate: '1902-04-01' }, '2023-03-21');
+  });
+
   it('requires another confirmation after a day change even if the original birthday still qualifies', async () => {
     const getCurrent = dateReference('2026-09-11')
       .mockResolvedValueOnce(await dateReference('2026-09-10')());

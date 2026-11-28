@@ -294,6 +294,66 @@ for (const mode of ['age', 'year']) {
   });
 }
 
+for (const trigger of ['month-edit', 'birthday-rollover']) {
+  test(`derived age over 120 blocks submission after ${trigger} without losing the birth year`, async ({ page }) => {
+    await page.clock.install();
+    const clock = { current: '2023-03-21T23:59:59+08:00' };
+    await routeBirthClock(page, clock);
+    await page.goto('/yunqi/birth');
+    const form = page.getByRole('form', { name: '出生运气输入' });
+    const yearMode = form.getByRole('radio', { name: '按出生年份' });
+    const year = form.getByRole('textbox', { name: '年', exact: true });
+    const month = form.getByRole('textbox', { name: '月', exact: true });
+    const day = form.getByRole('textbox', { name: '日', exact: true });
+    const age = form.getByRole('textbox', { name: '年龄' });
+    const submit = form.getByRole('button', { name: trigger === 'month-edit' ? '仅按年份对照' : '确认并对照' });
+    await yearMode.click();
+    await year.fill('1902');
+    await month.fill(trigger === 'month-edit' ? '04' : '03');
+    if (trigger === 'birthday-rollover') {
+      await day.fill('22');
+      await expect(form.locator('[data-preview-date]')).toHaveAttribute('data-preview-date', '1902-03-22');
+    }
+    await form.getByRole('radio', { name: '按年龄推算' }).click();
+    await expect(age).toHaveValue('120');
+    await expect(submit).toBeEnabled();
+
+    const sent = [];
+    page.on('request', request => {
+      if (/\/learning\/birth-(year-)?comparison$/.test(request.url())) sent.push(request.postDataJSON());
+    });
+    if (trigger === 'month-edit') await month.fill('02');
+    else {
+      clock.current = '2023-03-22T00:00:00+08:00';
+      await page.clock.fastForward(61_000);
+    }
+    await expect(age).toHaveValue('121');
+    await expect(form.getByText('年龄须为 0–120 岁')).toBeVisible();
+    await expect(age).toHaveAttribute('aria-invalid', 'true');
+    await expect(month).toHaveValue(trigger === 'month-edit' ? '02' : '03');
+    await expect(submit).toBeDisabled();
+    await day.press('Enter');
+    await form.evaluate(element => element.requestSubmit());
+    expect(sent).toEqual([]);
+
+    if (trigger === 'month-edit') {
+      await month.fill('04');
+      await expect(age).toHaveValue('120');
+      await expect(submit).toBeEnabled();
+      await month.fill('02');
+      await expect(submit).toBeDisabled();
+    }
+    await yearMode.click();
+    await expect(year).toHaveValue('1902');
+    await expect(form.getByText('年龄须为 0–120 岁')).toHaveCount(0);
+    await expect(submit).toBeEnabled();
+    const posted = page.waitForResponse(response => /\/learning\/birth-(year-)?comparison$/.test(response.url()));
+    await submit.click();
+    expect((await posted).ok()).toBe(true);
+    expect(sent).toEqual([trigger === 'month-edit' ? { year: 1902 } : { birthDate: '1902-03-22' }]);
+  });
+}
+
 test('a month-only birth keeps the entered year across Beijing date changes', async ({ page }) => {
   await page.clock.install();
   const clock = { current: '2026-08-31T23:59:50+08:00' };
