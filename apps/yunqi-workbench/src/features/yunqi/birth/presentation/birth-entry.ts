@@ -12,12 +12,14 @@ export interface BirthDraft {
   calendar: 'solar' | 'lunar';
   month: string;
   day: string;
+  /** Explicitly chosen or previously submitted Gregorian date; not a unique preview. */
   selected: string;
-  knowsTime: boolean;
+  /** Gregorian day for the optional time entry; not a candidate selection. */
+  timeFor?: string;
   time: string;
 }
 export const emptyBirthDraft: BirthDraft = {
-  mode: 'age', primary: '', calendar: 'solar', month: '', day: '', selected: '', knowsTime: false, time: '',
+  mode: 'age', primary: '', calendar: 'solar', month: '', day: '', selected: '', time: '',
 };
 
 /** Business date from a canonical API Beijing timestamp, never the device clock. */

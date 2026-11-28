@@ -242,8 +242,10 @@ test('returning to age mode just after Beijing midnight refreshes before recalcu
   await form.getByRole('radio', { name: '按年龄推算' }).click();
   await expect(form.getByRole('textbox', { name: '年龄' })).toHaveValue('26', { timeout: 3000 });
   await expect.poll(() => freshClockTimes).toEqual([clock.current]);
-  await expect(preview).toHaveAttribute('data-preview-date', '2000-09-12');
-  await expect(form.getByRole('radio', { name: /2000-09-12/ })).toBeChecked();
+  const retainedCandidate = form.getByRole('radio', { name: /2000-09-12/ });
+  await expect(retainedCandidate).not.toBeChecked();
+  await expect(form.getByRole('button', { name: '确认并对照' })).toBeDisabled();
+  await retainedCandidate.check();
   const comparison = page.waitForResponse(response => response.url().endsWith('/learning/birth-comparison'));
   await form.getByRole('button', { name: '确认并对照' }).click();
   const response = await comparison;
@@ -367,7 +369,7 @@ test('birth preview uses the scenario clock and comparison can cross Beijing mid
   expect((await comparison.json()).data.current.facts.input.localTime).toBe('2026-09-02T00:00:00+08:00');
 });
 
-for (const [mode, rollover] of [['age', 'preflight'], ['year', 'preflight'], ['year', 'comparison']]) {
+for (const [mode, rollover] of [['age', 'preflight'], ['year', 'preflight'], ['year', 'comparison'], ['age', 'mode-switch']]) {
   test(`current-year lunar preview rechecks both candidates in ${mode} mode when midnight reaches the ${rollover}`, async ({ page }) => {
     await page.clock.install();
     const clock = { current: '2023-03-21T23:59:59.999+08:00' };
@@ -386,13 +388,19 @@ for (const [mode, rollover] of [['age', 'preflight'], ['year', 'preflight'], ['y
     await form.getByRole('textbox', { name: '日', exact: true }).fill('01');
     await expect(form.locator('[data-preview-date]')).toHaveAttribute('data-preview-date', '2023-02-20');
 
+    if (rollover === 'mode-switch') {
+      await form.getByRole('radio', { name: '按出生年份' }).click();
+      await expect(form.getByRole('textbox', { name: '年', exact: true })).toHaveValue('2023');
+      await expect(form.locator('[data-preview-date]')).toHaveAttribute('data-preview-date', '2023-02-20');
+    }
+
     const sent = [];
     page.on('request', request => {
       if (request.url().endsWith('/learning/birth-comparison')) sent.push(request.postDataJSON());
     });
     const midnight = '2023-03-22T00:00:00+08:00';
     const priorRequests = [];
-    if (rollover === 'preflight') {
+    if (rollover !== 'comparison') {
       clock.current = midnight;
     } else {
       // Only the comparison (not the preceding GET /current) sees the new day.
@@ -413,6 +421,8 @@ for (const [mode, rollover] of [['age', 'preflight'], ['year', 'preflight'], ['y
     await expect(regular).not.toBeChecked();
     await expect(leap).not.toBeChecked();
     await expect(submit).toBeDisabled();
+    await form.getByRole('textbox', { name: '日', exact: true }).press('Enter');
+    expect(sent).toEqual(priorRequests);
     await leap.check();
     const compare = page.waitForResponse(response => response.url().endsWith('/learning/birth-comparison'));
     await submit.click();

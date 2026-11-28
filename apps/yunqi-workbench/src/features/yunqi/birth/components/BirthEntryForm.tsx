@@ -46,7 +46,8 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
   const monthGroup = useId();
   const statusId = useId();
   const hourField = useRef<HTMLInputElement>(null);
-  const previouslyKnewTime = useRef(storedDraft.knowsTime);
+  const previousTimeFor = useRef(storedDraft.timeFor);
+  const [modeConversion, setModeConversion] = useState<{ draft: BirthDraft; date: string; referenceDate?: string }>();
   const clock = useBirthReferenceDate();
   const ageMode = storedDraft.mode === 'age';
   const pinnedYear = ageMode ? storedDraft.yearBeforeAge : undefined;
@@ -79,7 +80,11 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
   const selected = pinnedDate
     ? matches?.find(item => item.birthDate === pinnedDate)
     : matches?.length === 1 ? matches[0] : undefined;
-  const knownBirthDate = selected?.birthDate || (!ageMode || pinnedYear !== undefined ? pinnedDate : '');
+  // The previous unique preview can bridge a rapid round trip while loading,
+  // but it never participates in selection and is ignored once results settle.
+  const pendingModeDate = requests && !matches && !preview.failed && modeConversion?.draft === storedDraft
+    && modeConversion.referenceDate === clock.localDate ? modeConversion.date : undefined;
+  const knownBirthDate = selected?.birthDate || (!ageMode || pinnedYear !== undefined ? pinnedDate : '') || pendingModeDate;
   const confirmedAge = knownBirthDate && today ? attainedAge(knownBirthDate, today) : undefined;
   const age = confirmedAge ?? yearAge;
   // When age is derived, editing the date or a clock refresh recalculates the
@@ -95,9 +100,10 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
     : retainedAge !== undefined || (!unresolvedLunarYear && ageInRange);
   const year = exactLunarAge ? (selected ? Number(selected.birthDate.slice(0, 4)) : sharedBirthYear(matches)) : inferredYear;
   const timeAvailable = Boolean(selected?.boundaries.length);
+  const knowsTime = Boolean(selected && draft.timeFor === selected.birthDate);
   const annualOnly = !draft.day && rejected?.key !== 'day' && !invalid && (!draft.month || Number(draft.month) > 0);
   const allow = Boolean(!inputBlocked && year && (!confirmWithFreshDate || !clock.failed) &&
-    (annualOnly || (selected && (!timeAvailable || !draft.knowsTime || draft.time))));
+    (annualOnly || (selected && (!timeAvailable || !knowsTime || draft.time))));
 
   function focus(key: BirthSlot) {
     setSlot(key);
@@ -117,9 +123,9 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
     return () => { shake.current?.cancel(); if (sheet?.open) sheet.close?.(); };
   }, [variant, initialFocus]);
   useEffect(() => {
-    if (draft.knowsTime && !previouslyKnewTime.current) hourField.current?.focus();
-    previouslyKnewTime.current = draft.knowsTime;
-  }, [draft.knowsTime]);
+    if (draft.timeFor && draft.timeFor !== previousTimeFor.current) hourField.current?.focus();
+    previousTimeFor.current = draft.timeFor;
+  }, [draft.timeFor]);
   useEffect(() => { if (error) inputs.current[slot]?.focus(); }, [error]);
   useEffect(() => {
     if (!pending && focusAfterSwitch.current) {
@@ -132,7 +138,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
     enterIntent.current = undefined;
     setFeedback(undefined);
     setDateChanged(false);
-    onEdit({ ...draft, selected: '', knowsTime: false, time: '', ageBeforeYear: undefined, yearBeforeAge: patch.primary === undefined ? pinnedYear : undefined, ...patch });
+    onEdit({ ...draft, selected: '', timeFor: undefined, time: '', ageBeforeYear: undefined, yearBeforeAge: patch.primary === undefined ? pinnedYear : undefined, ...patch });
   }
   function reject(key: BirthSlot, message: string, kind: 'error' | 'retained' = 'error') {
     enterIntent.current = undefined;
@@ -202,7 +208,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
   async function confirm() {
     if (!year || !allow || pending || checkingRef.current) return;
     const request: BirthSubmission | undefined = annualOnly ? { year } : selected
-      ? { birthDate: selected.birthDate, ...(timeAvailable && draft.knowsTime ? { birthTime: draft.time.length === 5 ? draft.time + ':00' : draft.time } : {}) }
+      ? { birthDate: selected.birthDate, ...(timeAvailable && knowsTime ? { birthTime: draft.time.length === 5 ? draft.time + ':00' : draft.time } : {}) }
       : undefined;
     if (!request) return;
     if (confirmWithFreshDate) {
@@ -252,25 +258,26 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
   }
   async function switchMode(mode: BirthDraft['mode']) {
     if (mode === draft.mode || pending || checkingRef.current) return;
-    // A pure mode switch keeps the settled date even while the new preview is pending.
-    const retainedDate = selected?.birthDate ?? draft.selected;
-    const restoredYear = exactLunarAge && retainedDate ? Number(retainedDate.slice(0, 4)) : year;
+    const conversionDate = selected?.birthDate || draft.selected || pendingModeDate;
+    const restoredYear = exactLunarAge && conversionDate ? Number(conversionDate.slice(0, 4)) : year;
+    let conversionReferenceDate = clock.localDate;
     let primary = mode === 'year' ? restoredYear : retainedAge ?? age;
     const ageBeforeYear = mode === 'year' && pinnedYear === undefined ? draft.primary || undefined : undefined;
     enterIntent.current = undefined;
     setFeedback(undefined);
     setDateChanged(false);
     const enteredYear = !ageMode && /^\d{4}$/.test(draft.primary) ? Number(draft.primary) : undefined;
-    if (mode === 'age' && (retainedDate || (enteredYear !== undefined && retainedAge === undefined))) {
+    if (mode === 'age' && (conversionDate || (enteredYear !== undefined && retainedAge === undefined))) {
       // The minute poll may still be showing yesterday, even with just a year or month.
       checkingRef.current = true;
       setCheckingDate(true);
       try {
         const freshDate = await clock.readFreshDate();
         if (!mounted.current || !freshDate) return;
+        conversionReferenceDate = freshDate;
         const reference = birthReferenceDate(freshDate);
         const freshYear = birthYear(draft, reference);
-        primary = retainedDate ? attainedAge(retainedDate, reference)
+        primary = conversionDate ? attainedAge(conversionDate, reference)
           : freshYear === undefined ? undefined : approximateBirthAge(draft, freshYear, reference);
         if (primary === undefined || primary < 0 || primary > 120) return;
         focusAfterSwitch.current = true;
@@ -282,8 +289,10 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
         if (mounted.current) setCheckingDate(false);
       }
     }
-    onEdit({ ...draft, mode, primary: primary === undefined ? '' : String(primary), selected: retainedDate,
-      ageBeforeYear, yearBeforeAge: mode === 'age' && draft.ageBeforeYear === undefined ? enteredYear : undefined });
+    const nextDraft = { ...draft, mode, primary: primary === undefined ? '' : String(primary),
+      ageBeforeYear, yearBeforeAge: mode === 'age' && draft.ageBeforeYear === undefined ? enteredYear : undefined };
+    setModeConversion(conversionDate ? { draft: nextDraft, date: conversionDate, referenceDate: conversionReferenceDate } : undefined);
+    onEdit(nextDraft);
     if (!focusAfterSwitch.current) focus('primary');
   }
   const yearPrefix = pinnedYear !== undefined ? '公历' : exactLunarAge ? '对应公历' : adjustment ? '按' + adjustment + '修正' : draft.calendar === 'lunar' ? '推算公历' : '推算';
@@ -366,16 +375,17 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
                 {inline && badge && (!ageMode || adjustment || draft.calendar === 'lunar') && <> · <span>{badge}</span></>}
               </> : hint}
           </div>
-          {!failure && !inputBlocked && timeAvailable && <button type="button" className="birth-entry__time-toggle" aria-expanded={draft.knowsTime}
-            onClick={() => onEdit({ ...draft, selected: selected?.birthDate ?? '', knowsTime: !draft.knowsTime, time: '' })}>{draft.knowsTime ? '时刻不详' : '补录时刻 ›'}</button>}
+          {!failure && !inputBlocked && timeAvailable && <button type="button" className="birth-entry__time-toggle" aria-expanded={knowsTime}
+            onClick={() => onEdit({ ...draft, timeFor: knowsTime ? undefined : selected?.birthDate, time: '' })}>{knowsTime ? '时刻不详' : '补录时刻 ›'}</button>}
         </div>
         {!failure && hasChoices && matches && <fieldset className="birth-entry__matches"><legend>选择对应公历日期</legend>
           {matches.map(item => <label key={item.birthDate}><input type="radio" name={monthGroup} checked={draft.selected === item.birthDate}
-            onChange={() => update({ selected: item.birthDate })} />{item.lunarLabel} · {item.birthDate}</label>)}
+            onChange={() => update({ selected: item.birthDate,
+              ...(draft.timeFor === item.birthDate ? { timeFor: draft.timeFor, time: draft.time } : {}) })} />{item.lunarLabel} · {item.birthDate}</label>)}
           {!selected && !ageMode && <Button variant="text" disabled={inputBlocked} onClick={() => year && onConfirm({ year })}>仅按年份对照</Button>}
         </fieldset>}
-        {!failure && timeAvailable && draft.knowsTime && <p className="birth-entry__boundaries">{selected?.boundaries.map(item => item.label + ' ' + item.at.localTime.slice(11, 19)).join(' · ')}</p>}
-        {!failure && !inputBlocked && timeAvailable && draft.knowsTime && <label className="birth-entry__time">出生时刻<input ref={hourField} type="time" step="1" value={draft.time}
+        {!failure && timeAvailable && knowsTime && <p className="birth-entry__boundaries">{selected?.boundaries.map(item => item.label + ' ' + item.at.localTime.slice(11, 19)).join(' · ')}</p>}
+        {!failure && !inputBlocked && timeAvailable && knowsTime && <label className="birth-entry__time">出生时刻<input ref={hourField} type="time" step="1" value={draft.time}
           onChange={event => onEdit({ ...draft, time: event.target.value })} /></label>}
       </fieldset>
       </div>

@@ -124,6 +124,34 @@ describe('inline birth entry', () => {
     await user.click(key('确认并对照'));
     expect(confirm).toHaveBeenCalledExactlyOnceWith({ birthDate: '1981-03-21' });
   });
+  it.each(['2023-02-20', '2023-03-22'])('requires a choice after a unique preview with a time, then confirms %s', async birthDate => {
+    const getCurrent = dateReference('2023-03-22').mockResolvedValueOnce(await dateReference('2023-03-21')());
+    const regular = { ...match('2023-02-20', '二月初一'),
+      boundaries: [{ label: '交界', at: createYunQiCalculationDto().interval.start }] };
+    const leap = { ...match('2023-03-22', '闰二月初一'), leap: true };
+    const client = createClientStub({ getCurrent, previewBirthDate: vi.fn()
+      .mockResolvedValueOnce({ matches: [regular] })
+      .mockResolvedValue({ matches: [regular, leap] }) });
+    const { user, confirm } = setup(client,
+      { ...emptyBirthDraft, mode: 'year', primary: '2023', calendar: 'lunar', month: '02', day: '01' });
+    await user.click(await screen.findByRole('button', { name: /补录时刻/ }));
+    fireEvent.change(screen.getByLabelText('出生时刻'), { target: { value: '09:30' } });
+    await user.click(key('确认并对照'));
+    const next = await screen.findByRole('radio', { name: /2023-03-22/ });
+    expect(screen.getByRole('radio', { name: /2023-02-20/ })).not.toBeChecked();
+    expect(next).not.toBeChecked();
+    expect(key('确认并对照')).toBeDisabled();
+    expect(confirm).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('radio', { name: new RegExp(birthDate) }));
+    const birthTime = screen.queryByLabelText('出生时刻');
+    if (birthDate === regular.birthDate) expect(birthTime).toHaveValue('09:30');
+    else expect(birthTime).not.toBeInTheDocument();
+    await user.click(key('确认并对照'));
+    expect(confirm).toHaveBeenCalledExactlyOnceWith({
+      birthDate, ...(birthDate === regular.birthDate ? { birthTime: '09:30:00' } : {}),
+    }, '2023-03-22');
+  });
+
   it('keeps February 3 confirmable when any appended digit is rejected', async () => {
     const { user, confirm } = setup();
     await user.type(slot('年龄'), '52');
