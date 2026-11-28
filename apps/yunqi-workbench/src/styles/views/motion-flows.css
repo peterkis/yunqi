@@ -146,17 +146,3 @@
     background-color var(--motion-fast) var(--ease-standard),
     border-color var(--motion-fast) var(--ease-standard);
 }
-/* Preserve M1-a's pill arrival fade while adding press feedback. */
-:is(.theme-root[data-motion="full"], .theme-root[data-motion="reduced"]) button.panel-pill {
-  transition: opacity var(--motion-base) var(--ease-linear),
-    color var(--motion-fast) var(--ease-standard),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard);
-}
-.theme-root[data-motion="full"] button.panel-pill {
-  transition: opacity var(--motion-base) var(--ease-linear),
-    color var(--motion-fast) var(--ease-standard),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
-    transform var(--motion-fast) var(--ease-standard);
-}

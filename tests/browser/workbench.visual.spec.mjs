@@ -3,7 +3,7 @@ import { fillBirthDate, expectBirthMirror, expectBirthDetailSegments } from './b
 import { test, expect, settle, screenshot, expectPanelLayout, expectTypeScale, expectCompactTimes, scanAccessibility } from './fixtures.mjs';
 import { answerConstitution, constitutionResultValues, expectConstitutionAnswerLayout, expectConstitutionResults, expectConstitutionResultLayout, expectConstitutionDisclosures, expectConstitutionSegments, expectSnapshotInkAlignment } from './constitution-helpers.mjs';
 import { expectClassicsCards, expectFocusRings, expectViewControls } from './visual-assertions.mjs';
-import { expectClassicsAlignment, expectMoreRows, expectPillGeometry } from './consistency-helpers.mjs';
+import { expectClassicsAlignment, expectMoreRows, expectNotchGeometry } from './consistency-helpers.mjs';
 import { expectCurrentStageFacts, useCalculatedCurrentSnapshot } from './stage-facts-helpers.mjs';
 
 const cases = [
@@ -33,7 +33,7 @@ const cases = [
   { name: 'constitution-last-question', path: '/yunqi/constitution', ready: '中医体质测评', questionnaire: true, constitutionLastQuestion: true },
   { name: 'constitution-result', path: '/yunqi/constitution', ready: '中医体质测评', questionnaire: true, constitutionResult: true, snapshot: '2026-11-18T08:44:00+08:00' },
   { name: 'not-found', path: '/yunqi/inquiry/new', ready: '页面未找到' },
-  { name: 'collapsed-pill', path: '/yunqi/current', current: true, collapsed: true, snapshot: '2026-11-18T08:44:00+08:00' },
+  { name: 'compact-notch', path: '/yunqi/current', current: true, collapsed: true, snapshot: '2026-11-18T08:44:00+08:00' },
 ];
 
 async function expectSingleTextLine(locator) {
@@ -213,11 +213,9 @@ for (const state of cases) {
     // F6: the six requested dark references all use the same application
     // toggle, screenshot, typography, local-resource and axe gates.
     if (state.collapsed) {
-      await page.getByRole('button', { name: '收起为胶囊条', exact: true }).click();
-      await page.setViewportSize({ width: 424, height: 88 });
-      const pill = page.getByRole('button', { name: /^展开运气通/ });
-      await expect(pill).toBeVisible();
-      await expectPillGeometry(page, pill);
+      await page.getByRole('button', { name: '收起为贴顶刘海', exact: true }).click();
+      await page.setViewportSize({ width: 196, height: 28 });
+      await expectNotchGeometry(page, 'compact');
       await screenshot(page, testInfo, state.name);
       const scan = await scanAccessibility(page);
       await testInfo.attach('axe-results', { body: JSON.stringify(scan), contentType: 'application/json' });

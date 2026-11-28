@@ -8,18 +8,22 @@ describe('mapPanelSummary', () => {
     const learning = mapLearning(createLearningDto());
     const summary = mapPanelSummary(learning.facts.summary);
     expect(summary.ganzhi).toBe(learning.facts.summary.stemBranch.ganzhi);
-    expect(summary.annual).toBe(`${learning.facts.summary.suiYun.element}运${learning.facts.summary.suiYun.state} · ${learning.facts.summary.sitian}司天 · ${learning.facts.summary.zaiquan}在泉`);
+    expect(summary.annual).toBe(`${learning.facts.summary.suiYun.element}运${learning.facts.summary.suiYun.state}`);
+    expect(summary.sitian).toBe(learning.facts.summary.sitian);
+    expect(summary.zaiquan).toBe(learning.facts.summary.zaiquan);
     expect(summary.stage).toBeUndefined();
+    expect(summary.guestQi).toBeUndefined();
     expect(summary.relation).toBeUndefined();
   });
 
-  it.each([['相得', 'favorable'], ['不和', 'adverse'], ['同五行', 'neutral'], ['顺 · 客胜主', 'favorable'], ['逆 · 臣位君', 'adverse'], ['未知', 'neutral']])('retains the API term %s and its explanation with only a visual tone', (label, tone) => {
+  it.each([['相生 · 相得', 'favorable'], ['相得', 'favorable'], ['不和', 'adverse'], ['同五行', 'neutral'], ['顺 · 客胜主', 'favorable'], ['逆 · 臣位君', 'adverse'], ['未知', 'neutral']])('retains the API term %s and its explanation with only a visual tone', (label, tone) => {
     const dto = createLearningDto();
     const learning = mapLearning({ ...dto, currentQi: { ...dto.currentQi, label } });
     const summary = mapPanelSummary(learning.facts.summary, {
       step: learning.facts.currentStep, relation: learning.currentQi,
     });
-    expect(summary.stage).toBe(`${learning.facts.currentStep.name} · 客气${learning.facts.currentStep.guestQi}`);
-    expect(summary.relation).toEqual({ label, tone, explanation: learning.currentQi.explanation });
+    expect(summary.stage).toBe(learning.facts.currentStep.name);
+    expect(summary.guestQi).toBe(learning.facts.currentStep.guestQi);
+    expect(summary.relation).toMatchObject({ label, tone, badgeLabel: label === '相生 · 相得' ? '相得' : label, explanation: learning.currentQi.explanation });
   });
 });

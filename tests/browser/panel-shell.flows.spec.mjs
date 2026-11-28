@@ -1,6 +1,6 @@
 import { fillBirthDate, expectBirthDate } from './birth-helpers.mjs';
 import { test, expect, loadCurrent, settle, screenshot, expectPanelLayout, scanAccessibility } from './fixtures.mjs';
-import { expectPillGeometry } from './consistency-helpers.mjs';
+import { expectNotchGeometry } from './consistency-helpers.mjs';
 
 test('annual absolute descriptions remain inside the scrolling content without growing the document', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1366, height: 900 });
@@ -62,7 +62,7 @@ test('control-free inquiry content has a named Tab stop, visible focus and keybo
 
 for (const viewport of [{ width: 1366, height: 900 }, { width: 400, height: 860 }, { width: 400, height: 640 }]) {
   for (const theme of ['light', 'dark']) {
-    test(`panel ${viewport.width}x${viewport.height} ${theme}: fixed shell, pill and keyboard recovery`, async ({ page, diagnostics }, testInfo) => {
+    test(`panel ${viewport.width}x${viewport.height} ${theme}: fixed shell, notch and keyboard recovery`, async ({ page, diagnostics }, testInfo) => {
       await page.setViewportSize(viewport);
       const responsePromise = page.waitForResponse(response => response.url().endsWith('/learning/current'));
       await loadCurrent(page);
@@ -114,32 +114,26 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 400, height: 860 
       const url = page.url();
       const storageBefore = await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } }));
       const requestCount = diagnostics.requests.length;
-      const collapse = page.getByRole('button', { name: '收起为胶囊条', exact: true });
+      const collapse = page.getByRole('button', { name: '收起为贴顶刘海', exact: true });
       await collapse.focus();
       await page.keyboard.press('Enter');
-      // Simulate the future host resizing instead of compressing the pill.
-      const collapsedViewport = { width: Math.max(424, viewport.width), height: viewport.height };
-      await page.setViewportSize(collapsedViewport);
-      const expand = page.getByRole('button', { name: /^展开运气通/ });
+      const compact = page.getByRole('button', { name: '速览运气通', exact: true });
+      const expand = page.getByRole('button', { name: '展开运气通', exact: true });
+      await expect(compact).toBeFocused();
+      await expectNotchGeometry(page, 'compact');
+      await compact.press('Enter');
       await expect(expand).toBeFocused();
-      await expect(expand).toHaveCSS('outline-width', '2px');
-      await expect(expand).toHaveCSS('outline-offset', '2px');
-      await expect(expand).toHaveCSS('border-radius', '999px');
-      await expect(expand).not.toHaveCSS('box-shadow', 'none');
-      const pill = await expectPillGeometry(page, expand);
-      expect(pill.height).toBe(64);
-      await testInfo.attach('pill-geometry', { body: JSON.stringify(pill, null, 2), contentType: 'application/json' });
-      await expect(expand).toContainText(data.facts.stemBranch.ganzhi);
-      await expect(expand).toContainText(`${data.facts.suiYun.element}运${data.facts.suiYun.state}`);
-      await expect(expand).toContainText(`${data.facts.sixQi.sitian}司天`);
-      await expect(expand).toContainText(`${data.facts.sixQi.zaiquan}在泉`);
-      const step = data.facts.sixQi.steps.find(step => step.index === data.facts.currentStep.index);
-      await expect(expand).toContainText(`客气${step.guestQi}`);
-      await expect(expand.locator('.ds-relation__chip')).toHaveText(data.currentQi.label);
+      await expectNotchGeometry(page, 'preview');
+      const preview = page.locator('.yqt-notch');
+      const step = data.facts.sixQi.steps.find(item => item.index === data.facts.currentStep.index);
+      for (const text of [data.facts.stemBranch.ganzhi, `${data.facts.suiYun.element}运${data.facts.suiYun.state}`,
+        data.facts.sixQi.sitian, data.facts.sixQi.zaiquan, step.guestQi, data.currentQi.label]) {
+        await expect(preview).toContainText(text);
+      }
       await expect(page.getByRole('main')).toHaveCount(0);
-      await screenshot(page, testInfo, 'panel-pill');
+      await screenshot(page, testInfo, 'panel-notch');
       const scan = await scanAccessibility(page);
-      await testInfo.attach('pill-axe-results', { body: JSON.stringify(scan, null, 2), contentType: 'application/json' });
+      await testInfo.attach('notch-axe-results', { body: JSON.stringify(scan, null, 2), contentType: 'application/json' });
       expect(scan.violations).toEqual([]);
       await page.keyboard.press('Space');
       await page.setViewportSize(viewport);
@@ -152,13 +146,11 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 400, height: 860 
       expect(page.url()).toBe(url);
       expect(await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } }))).toEqual(storageBefore);
       await collapse.click();
-      await page.setViewportSize(collapsedViewport);
-      // Mouse activation anywhere on the pill also expands it.
-      await expand.click({ position: { x: 180, y: 32 } });
-      await page.setViewportSize(viewport);
+      await page.mouse.move(viewport.width / 2, 0);
+      await expectNotchGeometry(page, 'preview');
+      await expand.click();
       await expect(collapse).toBeFocused();
       await collapse.click();
-      await page.setViewportSize(collapsedViewport);
       await page.reload();
       await page.setViewportSize(viewport);
       await expect(page.getByRole('main')).toBeVisible();
@@ -176,9 +168,10 @@ test('segments move focus to content and collapse preserves a birth draft withou
   await fillBirthDate(page, '1990-05-12');
   await expect(nav.locator('[aria-current="page"]')).toHaveText('先天对照');
   const count = diagnostics.requests.length;
-  await page.getByRole('button', { name: '收起为胶囊条' }).click();
+  await page.getByRole('button', { name: '收起为贴顶刘海' }).click();
   const expand = page.getByRole('button', { name: /^展开运气通/ });
-  await expect(expand).toContainText('本视图暂无运气摘要');
+  await page.getByRole('button', { name: '速览运气通', exact: true }).press('Enter');
+  await expect(page.locator('.yqt-notch')).toContainText('本视图暂无运气摘要');
   await expand.press('Enter');
   await settle(page);
   expect(diagnostics.requests).toHaveLength(count);

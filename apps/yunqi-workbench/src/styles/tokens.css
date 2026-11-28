@@ -2,6 +2,13 @@
 :root,
 [data-theme="light"] {
   --surface-page: #fbfaf7;
+  --notch-bg: #000000;
+  --notch-ink: #ffffff;
+  --notch-muted: #b3c7ba;
+  --notch-mint: #bcd8ca;
+  --notch-badge: #9acbf8;
+  --notch-on-mint: #0f211a;
+  --notch-on-badge: #0e2c47;
   --confirm-hud-surface: #1e332b;
   --confirm-hud-text: #f5f8f6;
   --confirm-hud-muted: #aec1b7;
@@ -110,9 +117,13 @@
   --panel-min-height: 640px;
   --header-height: 52px;
   --footer-height: 36px;
-  --pill-height: 64px;
-  --pill-window-width: 424px;
-  --pill-window-height: 88px;
+  --notch-ear: 12px;
+  --notch-compact-width: 172px;
+  --notch-compact-height: 28px;
+  --notch-preview-width: 348px;
+  --notch-preview-height: 88px;
+  --notch-compact-radius: 12px;
+  --notch-preview-radius: 22px;
   --control-height: 40px;
   --input-height: 36px;
   --option-height: 48px;
@@ -124,7 +135,6 @@
   --stage-node-ring-thin: 1.5px;
   --stage-node-ring-strong: 2.5px;
   --z-panel: 1000;
-  --z-pill: 1010;
   --z-popover: 1020;
   --font-mono: "Lucida Console", "Courier New", ui-monospace, Consolas, "Liberation Mono", "Noto Sans SC", monospace;
   --font-sans: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif;
@@ -196,6 +206,13 @@
 
 [data-theme="dark"] {
   --surface-page: #151816;
+  --notch-bg: #000000;
+  --notch-ink: #ffffff;
+  --notch-muted: #b3c7ba;
+  --notch-mint: #bcd8ca;
+  --notch-badge: #9acbf8;
+  --notch-on-mint: #0f211a;
+  --notch-on-badge: #0e2c47;
   --confirm-hud-surface: #274036;
   --confirm-hud-text: #f5f8f6;
   --confirm-hud-muted: #b8c9bf;
@@ -304,9 +321,13 @@
   --panel-min-height: 640px;
   --header-height: 52px;
   --footer-height: 36px;
-  --pill-height: 64px;
-  --pill-window-width: 424px;
-  --pill-window-height: 88px;
+  --notch-ear: 12px;
+  --notch-compact-width: 172px;
+  --notch-compact-height: 28px;
+  --notch-preview-width: 348px;
+  --notch-preview-height: 88px;
+  --notch-compact-radius: 12px;
+  --notch-preview-radius: 22px;
   --control-height: 40px;
   --input-height: 36px;
   --option-height: 48px;
@@ -318,7 +339,6 @@
   --stage-node-ring-thin: 1.5px;
   --stage-node-ring-strong: 2.5px;
   --z-panel: 1000;
-  --z-pill: 1010;
   --z-popover: 1020;
   --font-mono: "Lucida Console", "Courier New", ui-monospace, Consolas, "Liberation Mono", "Noto Sans SC", monospace;
   --font-sans: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif;

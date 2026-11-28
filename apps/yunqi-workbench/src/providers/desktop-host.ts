@@ -17,7 +17,7 @@ declare global {
 }
 
 // A 6px auto-hidden Windows strip still reports document.visibilityState === 'visible'.
-// Releasing the override delegates ordinary expanded and pill views to TanStack's document policy.
+// Releasing the override delegates the panel and notch views to TanStack's document policy.
 export function trackDesktopFoldedWindow(strip: MediaQueryList) {
   const update = () => focusManager.setFocused(strip.matches ? false : undefined);
   update();
@@ -66,7 +66,7 @@ export function connectDesktop(host: DesktopHost, events: DesktopEvents) {
     } satisfies DesktopUpdates,
     onBeforeCollapse: () => host.invoke<void>('set_collapsed', { collapsed: true }),
     onAfterExpand: () => host.invoke<void>('set_collapsed', { collapsed: false }),
-    onDragMargin: dragWindow,
+    onNotchPreview: (expanded: boolean) => host.invoke<void>('set_notch_preview', { expanded }),
     onTitleDrag: dragWindow,
     onResizeHeight: (step?: -1 | 1) => host.invoke<void>('resize_panel_height', step ? { step } : undefined),
   };

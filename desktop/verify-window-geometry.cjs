@@ -1,11 +1,10 @@
 // Drive ordinary UI actions against the installed WebView, for the native Windows test.
 const {chromium} = require('playwright-core');
-const fs = require('node:fs');
 const {setTimeout:delay} = require('node:timers/promises');
 (async () => {
   let browser;
   for (let i=0;i<70 && !browser;i++) {
-    try { browser=await chromium.connectOverCDP('http://127.0.0.1:19382',{timeout:1500}); }
+    try { browser=await chromium.connectOverCDP(process.env.YUNQI_TEST_DEBUG_ENDPOINT || 'http://127.0.0.1:19382',{timeout:1500}); }
     catch { await delay(250); }
   }
   if (!browser) throw Error('WebView unavailable');
@@ -18,20 +17,25 @@ const {setTimeout:delay} = require('node:timers/promises');
     if (!page) throw Error('No local sidebar page');
     page.setDefaultTimeout(8000);
     const op=process.argv[2];
-    if(op==='collapse'){
+    // The Legacy phase runs against an installed pre-notch binary to seed its old position.
+    if(op==='legacy-collapse'){
       await page.getByRole('button',{name:'收起为胶囊条',exact:true}).click();
       await page.getByRole('button',{name:/展开运气通/}).waitFor();
-    }else if(op==='expand'){
+    }else if(op==='legacy-expand'){
       await page.getByRole('button',{name:/展开运气通/}).click();
       await page.getByRole('button',{name:'收起为胶囊条',exact:true}).waitFor();
+    }else if(op==='collapse'){
+      await page.getByRole('button',{name:'收起为贴顶刘海',exact:true}).click();
+      await page.locator('.yqt-notch[data-state="compact"]').waitFor();
+    }else if(op==='expand'){
+      const compact=page.getByRole('button',{name:'速览运气通',exact:true});
+      if(await compact.isVisible()) await compact.press('Enter');
+      await page.getByRole('button',{name:'展开运气通',exact:true}).press('Enter');
+      await page.getByRole('button',{name:'收起为贴顶刘海',exact:true}).waitFor();
     }else if(op==='dark'||op==='light'){
       if(await page.locator('.theme-root').getAttribute('data-theme')!==op)
         await page.getByRole('button',{name:/切换至.*主题/}).click();
       await page.locator('.theme-root[data-theme="'+op+'"]').waitFor();
-    }else if(op==='pill'){
-      const box=await page.getByRole('button',{name:/展开运气通/}).boundingBox();
-      if (!box) throw Error('No pill geometry');
-      fs.writeFileSync(process.argv[3],JSON.stringify(box));
     }else if(op==='ready'){
       await page.getByRole('region',{name:'当步运',exact:true}).waitFor();
     }else throw Error('Unknown check');

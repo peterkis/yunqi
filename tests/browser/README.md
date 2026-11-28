@@ -103,10 +103,9 @@ the installed-browser run separately. CI keeps its default bundled Chromium.
 
 ### Visual states
 
-`workbench.visual.spec.mjs` has 27 panel states and one collapsed-pill capture,
-each run in all six panel / workstation projects. The collapsed-pill spec adds two theme states at its
-424 × 88 host viewport, containing the unchanged 400 × 64 pill with 12px
-left/right, 10px top and 14px bottom margins. The seven prototype boards are represented as follows:
+`workbench.visual.spec.mjs` covers 27 panel states and one compact notch capture
+in each panel/workstation project. The dedicated notch suite captures the
+compact and preview states in both themes.
 
 | Prototype / area | Test states |
 | --- | --- |
@@ -115,7 +114,7 @@ left/right, 10px top and 14px bottom margins. The seven prototype boards are rep
 | ③ Birth/current | `birth-entry`, `birth-result` (also captures the expanded relation matrix and shared citation), `birth-boundary`, `birth-classics`, `birth-annual-classics` |
 | ④ Questionnaire in progress | `constitution-entry`, `constitution-questions`, `birth-assessment`, `constitution-snapshots-expanded` (current and birth cards with a leap-day interval) |
 | ⑤ Constitution result / last question | `constitution-last-question`, `constitution-result`, `birth-assessment-last-question`, `birth-assessment-result` |
-| ⑥ Collapsed pill | `collapsed-pill` in the panel matrix, plus `collapsed pill light` / `collapsed pill dark` in the pill project |
+| ⑥ Top-edge notch | `compact-notch` in the panel matrix and both notch states in `top-notch` |
 | ⑦ Workstation placement | All 27 panel states in `workstation-light`, `workstation-768` and `workstation-1080`; submitted birth first-screen check at 768 high and both current cards visible at heights ≥ 900 |
 | Annual drill-down | `annual-entry`, `annual-result`, `annual-invalid`, `annual-error` |
 | Specified-time drill-down | `calculate-entry`, `calculate-result`, `calculate-error`, `calculate-dirty` |
@@ -124,7 +123,7 @@ left/right, 10px top and 14px bottom margins. The seven prototype boards are rep
 ## UI refactor migration
 
 Migration is complete: projects use the panel matrix below; only the
-`collapsed-pill` capture resizes to its 424×88 host. There are no demo responsive projects. Historical screenshots
+`compact-notch` capture resizes to its 196×28 host. There are no demo responsive projects. Historical screenshots
 are retained as evidence only, not as an approved visual baseline.
 
 | Project | Viewport | Theme / states |
@@ -132,37 +131,34 @@ are retained as evidence only, not as an approved visual baseline.
 | `panel-light` | 400 × 860 | Light, 27 panel states |
 | `panel-dark` | 400 × 860 | Dark, 27 panel states |
 | `panel-min-height` | 400 × 640 | Light, 27 panel states; current content scrolls while header, navigation and footer stay fixed |
-| `collapsed-pill` | 424 × 88 host | Light and dark, two states; 400 × 64 pill, 12/10/14px margins, transparent host |
+| `top-notch` | 196 × 28 compact, 372 × 88 preview | Both themes, fixed black body and transparent host |
 | `workstation-light` | 1366 × 900 | Light, 27 states; 400px panel at the right edge |
 | `workstation-768` | 1366 × 768 | Light, 27 states; same right-edge panel, submitted birth headings and annual-movement row fit in the first screen |
 | `workstation-1080` | 1920 × 1080 | Light, 27 states; same right-edge panel |
 
-F6 adds a pill capture to each of the six panel/workstation projects. The
+F6 adds a compact notch capture to each of the six panel/workstation projects. The
 `panel-dark` project collects all six requested references: current, current-stage
-classics, submitted birth (`1980-03-12`), answering, result and pill. It switches
+classics, submitted birth (`1980-03-12`), answering, result and compact notch. It switches
 themes with the application button and asserts `data-theme`, independently of
 system preference. Constitution checks retain the shared disclosure order and
 left edges, whole current-qi phrases, full accessible type lists, and seven-match
 reference cells of equal height with at most two summary lines.
 
-Collapsed host contract for the standalone Tauri window: **424×88 = 胶囊 400×64 +
-左右各 12、上 10、下 14 外边距**, transparent background. Browser tests simulate
-this host size; the pill retains `pill-height` and `shadow-pill` at every viewport size.
-At that size its bounds are x12/y10/right12/bottom14. The host, theme root,
-`#root`, `html` and `body` have transparent backgrounds without background images,
-including the Vite DEV body's sunken surface; expanding restores the DEV backdrop.
-Expanded panels use a 1px inset left hairline without a layout border, keeping
-16px content padding on both sides and retaining `shadow-dock` for browser hosts.
+The Tauri notch stays centered on the monitor's physical top edge. Compact and preview
+hosts measure 196 × 28 and 372 × 88 logical pixels. Each includes two 12px concave
+ears outside its 172px or 348px pure-black body. The browser suite checks both
+themes, transparent corners, top-edge hover, rapid re-entry, keyboard opening,
+Escape, restoration and WCAG 2.1 A/AA. Windows checks measure native position
+and input separately from the browser's logical geometry. On an isolated Windows
+test desktop with the installed WebView smoke-test kit, start the tested binary
+with its local CDP endpoint and run `desktop/verify-window-geometry.ps1 -Phase Notch`.
+Set `YUNQI_TEST_EXE` to that executable and `YUNQI_TEST_DEBUG_ENDPOINT` when the
+endpoint differs from `http://127.0.0.1:19382`. The check moves the physical pointer
+to the top edge, verifies both native sizes and transparent hit regions, and restores
+the panel.
 
-Pill geometry attaches a shadow measurement with each screenshot. It checks the
-computed outer shadow against `shadow-pill` and rejects CSS ancestors that clip
-its estimated paint envelope. The envelope uses `1.5 × blur + spread` (three
-Gaussian standard deviations), with signed viewport clearances. At the 424×88
-host every clearance must be ≥ 0: the margins hold the full tail of `0 2px 8px`.
-Larger panel viewports still record clearances as evidence only.
-
-The suite discovers **109 flow/foundation/oracle tests in each of three motion
-projects + 22 capability tests + 170 visual/accessibility tests = 519 tests in
+The suite discovers **132 flow/foundation/oracle tests in each of three motion
+projects + 22 capability tests + 170 visual/accessibility tests = 588 tests in
 17 files**. These are test cases and repeated state checks,
 not independent clinical samples. Reproduce the inventory without launching a
 browser (global setup and browser assertions do not run):
@@ -269,8 +265,7 @@ button scaling or delayed focus rings. The real API is observed, not replaced,
 to record old/new content commits, tab directions and named snapshot regions.
 The sex selector folds immediately in the questionnaire, so its shared design
 fixture retains the choice for settled geometry checks. Duration scans include
-live view-transition pseudo-element effects. Pill checks retain the existing
-arrival opacity timing alongside the newly added fast press properties.
+live view-transition pseudo-element effects. Notch preview obeys the same motion-mode budgets.
 Personal-data URL assertions use `expectNoPersonalDataInUrl`: no query parameters
 are allowed except one exact `motion=off` in the off fixture. Its absence after
 SPA navigation is valid because the product reads the setting once at startup.

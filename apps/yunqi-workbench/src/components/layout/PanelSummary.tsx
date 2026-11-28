@@ -6,19 +6,20 @@ export const PanelSummaryContext = createContext<
 >(undefined);
 
 /** Publish only the snapshot already visible in this view. Unmounting or hiding
- * a result releases it; the shell never starts a query to populate its pill. */
+ * a result releases it; the shell never starts a query to populate the notch. */
 export function PanelSummary({ viewModel }: { readonly viewModel: PanelSummaryViewModel }) {
   const publish = useContext(PanelSummaryContext);
-  const { ganzhi, annual, stage, relation } = viewModel;
+  const { ganzhi, annual, sitian, zaiquan, stage, guestQi, relation } = viewModel;
   const label = relation?.label;
+  const badgeLabel = relation?.badgeLabel;
   const explanation = relation?.explanation;
   const tone = relation?.tone;
   useEffect(() => {
     publish?.({
-      ganzhi, annual, stage,
-      relation: label && explanation && tone ? { label, explanation, tone } : undefined,
+      ganzhi, annual, sitian, zaiquan, stage, guestQi,
+      relation: label && badgeLabel && explanation && tone ? { label, badgeLabel, explanation, tone } : undefined,
     });
     return () => publish?.(undefined);
-  }, [publish, ganzhi, annual, stage, label, explanation, tone]);
+  }, [publish, ganzhi, annual, sitian, zaiquan, stage, guestQi, label, badgeLabel, explanation, tone]);
   return null;
 }

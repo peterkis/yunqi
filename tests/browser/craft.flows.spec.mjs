@@ -34,7 +34,7 @@ for (const theme of ['light', 'dark']) {
     await expect(toggle).toHaveCSS('outline-style', 'none');
 
     await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: '收起为胶囊条' })).toBeFocused();
+    await expect(page.getByRole('button', { name: '收起为贴顶刘海' })).toBeFocused();
     await page.keyboard.press('Shift+Tab');
     await expect(toggle).toBeFocused();
     await expect.poll(() => toggle.evaluate(element => element.matches(':focus-visible'))).toBe(true);
@@ -98,16 +98,14 @@ for (const theme of ['light', 'dark']) {
     await expectTransitionDuration(page, page.locator('.panel-shell'));
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', motionMode === 'off' ? 'off' : 'full');
-    await page.getByRole('button', { name: '收起为胶囊条' }).click();
-    const pill = page.getByRole('button', { name: /^展开运气通/ });
+    await page.getByRole('button', { name: '收起为贴顶刘海' }).click();
+    const compact = page.getByRole('button', { name: '速览运气通', exact: true });
     for (const selector of ['html', 'body', '#root', '.theme-root', '.panel-viewport']) {
       await expect(page.locator(selector)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     }
-    await expectTransitionDuration(page, pill, 'base', true);
-    await expect.poll(() => pill.evaluate(element => getComputedStyle(element).transitionTimingFunction.split(',')[0].trim()))
-      .toBe((await page.locator('.theme-root').getAttribute('data-motion')) === 'off' ? 'ease' : 'linear');
-    await expect(pill).toHaveCSS('opacity', '1');
-    await pill.click();
+    await compact.press('Enter');
+    await expectMotionDurations(page, testInfo, 'notch-preview-durations');
+    await page.getByRole('button', { name: '展开运气通', exact: true }).press('Enter');
     await expect(page.locator('body')).toHaveCSS('background-color', rgb(surface('surface-sunken').light));
     await expectTransitionDuration(page, page.locator('.panel-shell'));
     await expect(page.locator('.panel-shell')).toHaveCSS('opacity', '1');
@@ -179,7 +177,7 @@ test('jade surface falls back to a plain canvas when higher contrast is requeste
       await expect(scroller).toHaveCSS('scrollbar-color', 'auto');
       await expect(card).toHaveCSS('box-shadow', 'none');
       await expect(card).not.toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
-      await expect(panel.getByRole('button', { name: '收起为胶囊条' })).toBeVisible();
+      await expect(panel.getByRole('button', { name: '收起为贴顶刘海' })).toBeVisible();
     }
     await page.emulateMedia({ contrast: 'no-preference', forcedColors: 'none' });
     await expect(panel).toHaveCSS('background-image', /radial-gradient/);

@@ -630,10 +630,11 @@ describe('AppRoutes', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText('丙午')).not.toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: '分析年份' })).toHaveFocus();
-    await user.click(screen.getByRole('button', { name: '收起为胶囊条' }));
-    const expand = screen.getByRole('button', { name: /^展开运气通/ });
-    expect(expand).toHaveTextContent('本视图暂无运气摘要');
-    expect(expand).not.toHaveTextContent('丙午');
+    await user.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
+    await user.keyboard('{Enter}');
+    const expand = screen.getByRole('button', { name: '展开运气通' });
+    expect(expand).toHaveAccessibleDescription('本视图暂无运气摘要');
+    expect(expand).not.toHaveAccessibleDescription(expect.stringContaining('丙午'));
     await user.click(expand);
 
     await user.click(screen.getByRole('button', { name: '测试后退' }));

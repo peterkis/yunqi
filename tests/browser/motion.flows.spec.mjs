@@ -85,7 +85,7 @@ test('back to top follows the panel and the active classics reader', async ({ pa
   await expect(back).toHaveCount(0);
 });
 
-test('motion matrix preserves current, drilldown, birth, scoring, edit, destruction and capsule focus', async ({ page, motionMode, diagnostics }, testInfo) => {
+test('motion matrix preserves current, drilldown, birth, scoring, edit, destruction and notch focus', async ({ page, motionMode, diagnostics }, testInfo) => {
   const current = await loadCurrent(page);
   await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', expectedMotionLevel(motionMode));
   if (motionMode === 'missing-transition') expect(await page.evaluate(() => 'startViewTransition' in document)).toBe(false);
@@ -129,12 +129,13 @@ test('motion matrix preserves current, drilldown, birth, scoring, edit, destruct
   await confirmConstitutionDestruction(page, true);
   await expect(page).toHaveURL(/\/yunqi\/constitution(?:\?motion=off)?$/);
   await expect(session.getByRole('radio', { name: '男性量表', exact: true })).toBeFocused();
-  await page.getByRole('button', { name: '收起为胶囊条' }).press('Enter');
-  const pill = page.getByRole('button', { name: /^展开运气通/ });
-  await expect(pill).toBeFocused();
-  await expectMotionDurations(page, testInfo, 'pill-durations');
-  await pill.press('Enter');
-  await expect(page.getByRole('button', { name: '收起为胶囊条' })).toBeFocused();
+  await page.getByRole('button', { name: '收起为贴顶刘海' }).press('Enter');
+  const compact = page.getByRole('button', { name: '速览运气通', exact: true });
+  await expect(compact).toBeFocused();
+  await compact.press('Enter');
+  await expectMotionDurations(page, testInfo, 'notch-durations');
+  await page.getByRole('button', { name: '展开运气通', exact: true }).press('Enter');
+  await expect(page.getByRole('button', { name: '收起为贴顶刘海' })).toBeFocused();
   await testInfo.attach('motion-functional-oracle', { body: JSON.stringify({
     mode: motionMode, current: current.facts.input.localTime,
     birth: birth.data, assessment,

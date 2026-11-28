@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -22,9 +22,9 @@ function renderShell(route = '/yunqi/current', children: ReactNode = <h2>页面�
 }
 
 const snapshot: PanelSummaryViewModel = {
-  ganzhi: '丙午', annual: '水运太过 · 少阴君火司天 · 阳明燥金在泉',
-  stage: '五之气 · 客气少阳相火',
-  relation: { label: '从', tone: 'favorable', explanation: '客火克主金，客胜主为从。' },
+  ganzhi: '丙午', annual: '水运太过', sitian: '少阴君火', zaiquan: '阳明燥金',
+  stage: '五之气', guestQi: '少阳相火',
+  relation: { label: '从', badgeLabel: '从', tone: 'favorable', explanation: '客火克主金，客胜主为从。' },
 };
 
 describe('PanelShell', () => {
@@ -122,18 +122,19 @@ describe('PanelShell', () => {
     </>);
     const main = screen.getByRole('main');
     main.scrollTop = 200;
-    const collapse = screen.getByRole('button', { name: '收起为胶囊条' });
+    const collapse = screen.getByRole('button', { name: '收起为贴顶刘海' });
     collapse.focus();
     await user.keyboard('{Enter}');
-    const expand = screen.getByRole('button', { name: /^展开运气通/ });
-    expect(expand.parentElement).toHaveClass('panel-viewport--collapsed');
-    expect(expand.querySelector('.panel-pill__ganzhi')).toHaveTextContent(snapshot.ganzhi);
+    const glance = screen.getByRole('button', { name: '速览运气通' });
+    expect(glance.closest('.panel-viewport')).toHaveClass('panel-viewport--collapsed');
+    expect(glance).toHaveFocus();
+    expect(glance).toHaveAttribute('aria-expanded', 'false');
+    await user.keyboard(' ');
+    const expand = screen.getByRole('button', { name: '展开运气通' });
     expect(expand).toHaveFocus();
-    expect(expand).toHaveAttribute('aria-expanded', 'false');
-    expect(expand).toHaveTextContent(snapshot.annual);
-    expect(expand).toHaveTextContent(snapshot.stage!);
-    expect(expand).toHaveTextContent('从');
-    expect(expand).toHaveAccessibleName(expect.stringContaining(snapshot.relation!.explanation));
+    expect(expand.closest('.yqt-notch')).toHaveAttribute('data-state', 'preview');
+    expect(expand).toHaveAccessibleDescription(expect.stringContaining(snapshot.relation!.explanation));
+    expect(expand.closest('.yqt-notch')).toHaveTextContent(snapshot.annual);
     expect(screen.queryByRole('main')).not.toBeInTheDocument();
     expect(screen.getByLabelText('测试地址')).toHaveTextContent('/yunqi/birth?mode=local');
     expect(storage).not.toHaveBeenCalled();
@@ -143,7 +144,9 @@ describe('PanelShell', () => {
     expect(screen.getByLabelText('本地草稿')).toHaveValue('会话内容');
     expect(main.scrollTop).toBe(200);
     await user.click(collapse);
-    await user.click(screen.getByRole('button', { name: /^展开运气通/ }));
+    await user.keyboard('{Enter}{Escape}');
+    expect(screen.getByRole('button', { name: '速览运气通' })).toHaveFocus();
+    await user.keyboard('{Enter}{Enter}');
     expect(collapse).toHaveFocus();
     // A fresh page instance starts expanded, irrespective of the last local state.
     await user.click(collapse);
@@ -154,13 +157,13 @@ describe('PanelShell', () => {
     storage.mockRestore();
   });
 
-  it('releases edited/unmounted snapshots and shows a neutral empty pill without adding data', async () => {
+  it('releases edited/unmounted snapshots and shows an empty preview without adding data', async () => {
     const user = userEvent.setup();
     function Result() {
       const [visible, setVisible] = useState(true);
       const [updated, setUpdated] = useState(false);
       return <>
-        {visible && <PanelSummary viewModel={updated ? { ganzhi: '丁未', annual: '年度新摘要' } : snapshot} />}
+        {visible && <PanelSummary viewModel={updated ? { ganzhi: '丁未', annual: '年度新摘要', sitian: '太阴湿土', zaiquan: '太阳寒水' } : snapshot} />}
         <button onClick={() => setUpdated(true)}>更新摘要</button>
         <button onClick={() => setVisible(false)}>编辑输入</button>
       </>;
@@ -168,15 +171,65 @@ describe('PanelShell', () => {
     renderShell('/yunqi/current', <Result />, <button>可选操作</button>);
     expect(screen.getByRole('button', { name: '可选操作' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '更新摘要' }));
-    await user.click(screen.getByRole('button', { name: '收起为胶囊条' }));
-    expect(screen.getByRole('button', { name: /^展开运气通/ })).toHaveTextContent('丁未年度新摘要');
-    expect(screen.getByRole('button', { name: /^展开运气通/ })).not.toHaveTextContent('五之气');
+    await user.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: '展开运气通' })).toHaveAccessibleDescription(expect.stringContaining('丁未，年度新摘要'));
+    expect(screen.getByRole('button', { name: '展开运气通' })).not.toHaveAccessibleDescription(expect.stringContaining('五之气'));
     await user.click(screen.getByRole('button', { name: /^展开运气通/ }));
     await user.click(screen.getByRole('button', { name: '编辑输入' }));
-    await user.click(screen.getByRole('button', { name: '收起为胶囊条' }));
-    expect(screen.getByRole('button', { name: /^展开运气通/ })).toHaveTextContent('本视图暂无运气摘要');
-    expect(screen.getByRole('button', { name: /^展开运气通/ })).not.toHaveTextContent('丁未');
-    expect(screen.getByRole('button', { name: /^展开运气通/ }).querySelector('.panel-pill__ganzhi')).toBeNull();
+    await user.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
+    await user.keyboard('{Enter}');
+    const empty = screen.getByRole('button', { name: '展开运气通' });
+    expect(empty).toHaveAccessibleDescription('本视图暂无运气摘要');
+    expect(empty.closest('.yqt-notch')!.querySelector('.yqt-notch__seal')).toBeNull();
+  });
+
+  it('grows the native canvas before preview and cancels a pending leave on re-entry', async () => {
+    const user = userEvent.setup();
+    let finishResize!: () => void;
+    const resize = vi.fn().mockImplementationOnce(() => new Promise<void>(resolve => { finishResize = resolve; }))
+      .mockResolvedValue(undefined);
+    render(<MemoryRouter><ThemeProvider><PanelShell onNotchPreview={resize}>内容</PanelShell></ThemeProvider></MemoryRouter>);
+    await user.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
+    const notch = screen.getByRole('button', { name: '速览运气通' }).closest('.yqt-notch')!;
+    fireEvent.pointerEnter(notch, { pointerType: 'mouse' });
+    await waitFor(() => expect(resize).toHaveBeenCalledWith(true));
+    expect(notch).toHaveAttribute('data-state', 'compact');
+    fireEvent.pointerLeave(notch, { pointerType: 'mouse' });
+    fireEvent.pointerEnter(notch, { pointerType: 'mouse' });
+    await act(async () => finishResize());
+    expect(notch).toHaveAttribute('data-state', 'preview');
+    fireEvent.pointerLeave(notch, { pointerType: 'mouse' });
+    await waitFor(() => expect(resize.mock.calls).toEqual([[true], [false]]));
+    expect(notch).toHaveAttribute('data-state', 'compact');
+  });
+
+  it('closes a touch preview by tapping its body and a hover preview when the window loses focus', async () => {
+    const user = userEvent.setup();
+    renderShell();
+    await user.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
+    const glance = screen.getByRole('button', { name: '速览运气通' });
+    const notch = glance.closest('.yqt-notch')!;
+    await user.pointer([{ keys: '[TouchA>]', target: glance }, { keys: '[/TouchA]' }]);
+    expect(notch).toHaveAttribute('data-state', 'preview');
+    await user.pointer([{ keys: '[TouchA>]', target: notch }, { keys: '[/TouchA]' }]);
+    expect(notch).toHaveAttribute('data-state', 'compact');
+    fireEvent.pointerEnter(notch, { pointerType: 'mouse' });
+    expect(notch).toHaveAttribute('data-state', 'preview');
+    act(() => { window.dispatchEvent(new Event('blur')); });
+    expect(notch).toHaveAttribute('data-state', 'compact');
+  });
+
+  it('keeps a working restore action if the native preview resize fails', async () => {
+    const user = userEvent.setup();
+    const restore = vi.fn<() => void>();
+    render(<MemoryRouter><ThemeProvider><PanelShell onAfterExpand={restore}
+      onNotchPreview={async () => { throw new Error('resize failed'); }}>内容</PanelShell></ThemeProvider></MemoryRouter>);
+    await user.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('alert')).toHaveTextContent('窗口调整失败');
+    await user.keyboard('{Enter}');
+    expect(restore).toHaveBeenCalledOnce();
   });
 
   it('renders session actions outside scrolling content and releases hidden or unmounted result navigation', async () => {

@@ -1,5 +1,5 @@
 # Only for the interactive, isolated Windows test desktop.
-param([Parameter(Mandatory)][ValidateSet('Legacy','Upgrade','Default','Restore','RestoreEdge','Colors')][string]$Phase)
+param([Parameter(Mandatory)][ValidateSet('Legacy','Upgrade','Default','Restore','RestoreEdge','Colors','Notch')][string]$Phase)
 $ErrorActionPreference='Stop'
 $out=$env:YUNQI_TEST_EVIDENCE
 $exe = if ($env:YUNQI_TEST_EXE) { (Resolve-Path $env:YUNQI_TEST_EXE).Path } else { (Resolve-Path (Join-Path $PSScriptRoot 'src-tauri/target/release/yunqi-sidebar.exe')).Path }
@@ -16,6 +16,10 @@ public static class Probe {
  [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a,uint n,out Rect r,uint f);
  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+ [StructLayout(LayoutKind.Sequential)] public struct Pt { public int X,Y; public Pt(int x,int y){X=x;Y=y;} }
+ [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Pt point);
+ [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h,uint flags);
+ public static IntPtr Hit(int x,int y){return GetAncestor(WindowFromPoint(new Pt(x,y)),2);}
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint data,UIntPtr extra);
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -109,34 +113,62 @@ if($Phase -eq 'Colors'){
  exit
 }
 if($Phase -eq 'Legacy') {
- Ui collapse
+ Ui legacy-collapse
  DragPill ($work.L+(Px 150)) ($work.T+(Px 80))
  $pill=Bounds
  $visual=[pscustomobject]@{Left=$pill.L+(Px 12);Top=$pill.T+(Px 10)}
  $visual | ConvertTo-Json | Set-Content "$out\old-pill.json"
- Ui expand; DragTitle ($work.L+(Px 320)) ($work.T+2)
+ Ui legacy-expand; DragTitle ($work.L+(Px 320)) ($work.T+2)
  Picture 'before' light $darkBg $false; Picture 'before' dark $brightBg $false
  Enter; Ui light; DragTitle ($work.L+(Px 100)) ($work.T+(Px 45))
  exit
 }
-if($Phase -eq 'Upgrade'){
+function RequireNotch([int]$width,[int]$height) {
+ $until=(Get-Date).AddSeconds(4)
+ do{
+   $r=Bounds
+   if([Math]::Abs($r.W-(Px $width)) -le 1 -and [Math]::Abs($r.H-(Px $height)) -le 1){break}
+   Start-Sleep -Milliseconds 15
+ }while((Get-Date) -lt $until)
+ $screen=[Windows.Forms.Screen]::FromHandle($hwnd).Bounds
+ Require ([Math]::Abs($r.W-(Px $width)) -le 1 -and [Math]::Abs($r.H-(Px $height)) -le 1) "native notch host ${width}x${height} DIP"
+ Require ([Math]::Abs($r.L+$r.W/2-($screen.Left+$screen.Width/2)) -le 1 -and $r.T -eq $screen.Top) 'notch centered on physical monitor top'
+}
+if($Phase -eq 'Notch'){
+ $panel=Bounds
+ $screen=[Windows.Forms.Screen]::FromHandle($hwnd).Bounds
+ $center=$screen.Left+[int]($screen.Width/2)
  Ui collapse
- $path="$out\pill-upgraded.json";Ui pill $path
- $box=Get-Content $path -Raw | ConvertFrom-Json
- $old=Get-Content "$out\old-pill.json" -Raw|ConvertFrom-Json; $r=Bounds
- Require (([Math]::Abs($r.L+(Px $box.x)-$old.Left) -le 1) -and ([Math]::Abs($r.T+(Px $box.y)-$old.Top) -le 1)) 'old manual visible pill anchor preserved'
+ try{
+   RequireNotch 196 28
+   foreach($width in @(196,372)){
+     if($width -eq 372){
+       MovePointer $center $screen.Top
+       RequireNotch 372 88
+     }
+     $r=Bounds
+     Require ([Probe]::Hit($center,$r.T) -eq $hwnd) 'physical top row belongs to the notch'
+     foreach($x in @(($r.L+(Px 2)),($r.R-(Px 2)))){
+       Require ([Probe]::Hit($x,$r.T+(Px 10)) -ne $hwnd) 'transparent ear cutout passes input'
+     }
+     Require ([Probe]::Hit($center,$r.B-2) -eq $hwnd) 'bottom center remains interactive'
+   }
+   MovePointer $center ($screen.Top+(Px 110))
+   RequireNotch 196 28
+ }finally{Ui expand}
+ $r=Bounds
+ Require ($r.L -eq $panel.L -and $r.T -eq $panel.T -and $r.W -eq $panel.W -and $r.H -eq $panel.H) 'restored original panel bounds'
+ exit
+}
+if($Phase -eq 'Upgrade'){
+ Ui collapse;RequireNotch 196 28
  Ui expand;exit
 }
 if($Phase -eq 'Default'){
  $r=Bounds;$max=[Math]::Min((Px 1020),$work.H)
  Require ($r.W -eq (Px 400) -and $r.H -eq $max) "fresh default height $max width $($r.W)"
  if($work.H -le (Px 1020)){Require ($r.T -eq $work.T) 'default fills available work area from top'}
- Ui collapse;$r=Bounds;$path="$out\pill-default.json";Ui pill $path;$box=Get-Content $path -Raw|ConvertFrom-Json
- $screen=[Windows.Forms.Screen]::FromHandle($hwnd).Bounds
- Require ([Math]::Abs($r.L+(Px $box.x)+(Px 200)-($screen.Left+$screen.Width/2)) -le 1) 'visible pill centered on display'
- Require ($r.T+(Px $box.y) -eq $work.T -and $box.height -eq 64 -and $box.width -eq 400) 'visible pill flush with work area'
- DragPill ($work.L+(Px 165)) ($work.T+(Px 70));$r=Bounds
- Require ([Math]::Abs($r.T-($work.T+(Px 70))) -le 2) 'first default-to-manual drag without jump'
+ Ui collapse;RequireNotch 196 28
  Ui expand
  $r=Bounds; $min=[Math]::Min((Px 680),$work.H)
  Resize ($min-(Px 80));$r=Bounds
@@ -148,8 +180,7 @@ if($Phase -eq 'Default'){
 }
 if($Phase -eq 'Restore'){
  $r=Bounds; Require ([Math]::Abs($r.H-(Px 720)) -le 2) 'manual height restored'
- Ui collapse;$r=Bounds
- Require ([Math]::Abs($r.L-($work.L+(Px 165))) -le 2 -and [Math]::Abs($r.T-($work.T+(Px 70))) -le 2) 'new manual pill restored'
+ Ui collapse;RequireNotch 196 28
  Ui expand;DragTitle ($work.L+(Px 310)) ($work.T+2)
  Resize (Px 700);Require ([Math]::Abs((Bounds).H-(Px 700)) -le 2) 'can resize while docked'
  Picture 'after' light $darkBg $true; Picture 'after' dark $brightBg $true
