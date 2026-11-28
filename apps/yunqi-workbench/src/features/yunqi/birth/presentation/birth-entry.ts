@@ -47,6 +47,15 @@ export function birthdayAdjustment(draft: BirthDraft, today: BirthReferenceDate 
   return undefined;
 }
 
+/** Find the field that places an actual Gregorian birth in the future.
+ * Lunar months require a converted candidate and must not be compared as civil months.
+ */
+export function futureSolarBirthSlot(draft: BirthDraft, year: number | undefined, today: BirthReferenceDate | undefined): 'month' | 'day' | undefined {
+  if (!today || year !== today.year) return undefined;
+  const adjustment = birthdayAdjustment(draft, today);
+  return adjustment === '月' ? 'month' : adjustment === '日' ? 'day' : undefined;
+}
+
 /** Age estimate for an entered year when an exact Gregorian birthday is not known. */
 export function approximateBirthAge(draft: BirthDraft, year: number, today: BirthReferenceDate): number {
   return today.year - year - Number(Boolean(birthdayAdjustment(draft, today)));

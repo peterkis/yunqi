@@ -253,6 +253,47 @@ test('returning to age mode just after Beijing midnight refreshes before recalcu
   expect(response.request().postDataJSON()).toEqual({ birthDate: '2000-09-12' });
 });
 
+for (const mode of ['age', 'year']) {
+  test(`rejects a future Gregorian birth month without losing the entered year in ${mode} mode`, async ({ page }) => {
+    await routeBirthClock(page, { current: '2023-03-21T12:00:00+08:00' });
+    await page.goto('/yunqi/birth');
+    const form = page.getByRole('form', { name: '出生运气输入' });
+    const year = form.getByRole('textbox', { name: '年', exact: true });
+    const age = form.getByRole('textbox', { name: '年龄' });
+    const month = form.getByRole('textbox', { name: '月', exact: true });
+    const submit = form.getByRole('button', { name: '仅按年份对照' });
+    await form.getByRole('radio', { name: '按出生年份' }).click();
+    await year.fill('2023');
+    if (mode === 'age') {
+      await form.getByRole('radio', { name: '按年龄推算' }).click();
+      await expect(age).toHaveValue('0');
+    }
+    const sent = [];
+    page.on('request', r => {
+      if (/\/learning\/birth-(year-)?comparison$/.test(r.url())) sent.push(r.postDataJSON());
+    });
+    await month.fill('04');
+    await expect(form.getByText('出生年月晚于当前北京日期')).toBeVisible({ timeout: 3000 });
+    await expect(month).toHaveValue('04');
+    await expect(month).toHaveAttribute('aria-invalid', 'true');
+    if (mode === 'age') await expect(age).toHaveValue('');
+    else await expect(year).toHaveValue('2023');
+    await expect(submit).toBeDisabled();
+    await month.press('Enter');
+    await form.evaluate(element => element.requestSubmit());
+    expect(sent).toEqual([]);
+
+    await month.fill('03');
+    await expect(form.getByText('出生年月晚于当前北京日期')).toHaveCount(0);
+    if (mode === 'age') await expect(age).toHaveValue('0');
+    await expect(submit).toBeEnabled();
+    const posted = page.waitForResponse(r => r.url().endsWith('/learning/birth-year-comparison'));
+    await submit.click();
+    expect((await posted).ok()).toBe(true);
+    expect(sent).toEqual([{ year: 2023 }]);
+  });
+}
+
 test('a month-only birth keeps the entered year across Beijing date changes', async ({ page }) => {
   await page.clock.install();
   const clock = { current: '2026-08-31T23:59:50+08:00' };

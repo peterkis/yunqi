@@ -6,7 +6,7 @@ import { Button } from '../../../../components/design/Button';
 import { NumericKeypad } from '../../../../components/design/NumericKeypad';
 import { SegmentedControl } from '../../../../components/design/SegmentedControl';
 import { useBirthPreview, useBirthReferenceDate } from '../hooks/useBirthEntry';
-import { approximateBirthAge, attainedAge, birthdayAdjustment, birthReferenceDate, birthYear, dayError, lunarAgeBirthYears, sharedBirthYear, slotError, type BirthSlot, type BirthDraft, type BirthSubmission } from '../presentation/birth-entry';
+import { approximateBirthAge, attainedAge, birthdayAdjustment, birthReferenceDate, birthYear, dayError, futureSolarBirthSlot, lunarAgeBirthYears, sharedBirthYear, slotError, type BirthSlot, type BirthDraft, type BirthSubmission } from '../presentation/birth-entry';
 import { BirthYearSeal } from './BirthYearSeal';
 import '../../../../styles/views/birth-entry.css';
 
@@ -55,6 +55,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
   const adjustment = pinnedYear === undefined ? birthdayAdjustment(storedDraft, clock.today) : undefined;
   const yearAge = inferredYear !== undefined && clock.today ? approximateBirthAge(storedDraft, inferredYear, clock.today) : undefined;
   const invalid = dayError(storedDraft, inferredYear);
+  const futureSlot = futureSolarBirthSlot(storedDraft, inferredYear, clock.today);
   const { primary: enteredPrimary, calendar, month, day, selected: pinnedDate } = storedDraft;
   const complete = Boolean(Number(month) && Number(day) && !invalid);
   // An entered year remains authoritative even when lunar month/day are added later.
@@ -90,7 +91,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
   // When age is derived, editing the date or a clock refresh recalculates the
   // displayed age, not the explicitly entered Gregorian year.
   const draft = pinnedYear !== undefined && age !== undefined
-    ? { ...storedDraft, primary: String(age) }
+    ? { ...storedDraft, primary: futureSlot ? '' : String(age) }
     : storedDraft;
   // A previously typed age is only a round-trip aid while the exact date remains unresolved.
   const retainedAge = knownBirthDate ? undefined : draft.ageBeforeYear;
@@ -102,7 +103,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
   const timeAvailable = Boolean(selected?.boundaries.length);
   const knowsTime = Boolean(selected && draft.timeFor === selected.birthDate);
   const annualOnly = !draft.day && rejected?.key !== 'day' && !invalid && (!draft.month || Number(draft.month) > 0);
-  const allow = Boolean(!inputBlocked && year && (!confirmWithFreshDate || !clock.failed) &&
+  const allow = Boolean(!inputBlocked && !futureSlot && year && (!confirmWithFreshDate || !clock.failed) &&
     (annualOnly || (selected && (!timeAvailable || !knowsTime || draft.time))));
 
   function focus(key: BirthSlot) {
@@ -138,7 +139,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
     enterIntent.current = undefined;
     setFeedback(undefined);
     setDateChanged(false);
-    onEdit({ ...draft, selected: '', timeFor: undefined, time: '', ageBeforeYear: undefined, yearBeforeAge: patch.primary === undefined ? pinnedYear : undefined, ...patch });
+    onEdit({ ...storedDraft, selected: '', timeFor: undefined, time: '', ageBeforeYear: undefined, yearBeforeAge: patch.primary === undefined ? pinnedYear : undefined, ...patch });
   }
   function reject(key: BirthSlot, message: string, kind: 'error' | 'retained' = 'error') {
     enterIntent.current = undefined;
@@ -301,7 +302,8 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
     : undefined;
   const inline = variant === 'inline';
   const primaryLabel = ageMode ? '当前年龄' : '公历出生年';
-  const inputProblem = rejected?.message || invalid;
+  const inputProblem = rejected?.message || invalid || (futureSlot === 'month' ? '出生年月晚于当前北京日期'
+    : futureSlot === 'day' ? '出生日期晚于当前北京日期' : '');
   const yearProblem = draft.primary && (exactLunarAge ? !requests : !year) && (ageMode || draft.primary.length === 4)
     ? '请核对年龄或出生年份' : '';
   const failure = inputProblem || error || (clock.failed ? '获取当前北京日期失败' : '') || yearProblem
@@ -336,11 +338,11 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
         {inline && <BirthYearSeal year={year} hint={badge} annualLabels={selected?.annualLabels} multipleDates={ambiguous} />}
         <div className="birth-slots" role="group" aria-label={draft.calendar === 'solar' ? '出生日期（公历）' : '出生月日（农历）'}>
           {slots.map((key, index) => <label key={key} className="birth-slot" data-year={key === 'primary' && !ageMode || undefined}
-            data-three-digits={key === 'primary' && ageMode && draft.primary.length === 3 || undefined} data-active={slot === key} data-invalid={rejected?.key === key || key === 'day' && !!invalid || undefined}>
+            data-three-digits={key === 'primary' && ageMode && draft.primary.length === 3 || undefined} data-active={slot === key} data-invalid={rejected?.key === key || futureSlot === key || key === 'day' && !!invalid || undefined}>
             <span>{[primaryLabel, '出生月', '出生日'][index]}</span>
             <span className="birth-slot__value"><input ref={node => { if (node) inputs.current[key] = node; }}
               aria-label={key === 'primary' ? (ageMode ? '年龄' : '年') : key === 'month' ? '月' : '日'}
-              aria-invalid={rejected?.key === key || key === 'day' && !!invalid || undefined} aria-describedby={statusId}
+              aria-invalid={rejected?.key === key || futureSlot === key || key === 'day' && !!invalid || undefined} aria-describedby={statusId}
               inputMode="none" autoComplete="off" type="text" value={draft[key]} placeholder="—"
               onFocus={event => {
                 setFeedback(previous => previous?.kind === 'prefix' && previous.key !== key ? undefined : previous);
