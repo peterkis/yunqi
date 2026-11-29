@@ -123,7 +123,7 @@ compact and preview states in both themes.
 ## UI refactor migration
 
 Migration is complete: projects use the panel matrix below; only the
-`compact-notch` capture resizes to its 196×28 host. There are no demo responsive projects. Historical screenshots
+`compact-notch` capture uses the fixed 372×88 notch host. There are no demo responsive projects. Historical screenshots
 are retained as evidence only, not as an approved visual baseline.
 
 | Project | Viewport | Theme / states |
@@ -131,7 +131,7 @@ are retained as evidence only, not as an approved visual baseline.
 | `panel-light` | 400 × 860 | Light, 27 panel states |
 | `panel-dark` | 400 × 860 | Dark, 27 panel states |
 | `panel-min-height` | 400 × 640 | Light, 27 panel states; current content scrolls while header, navigation and footer stay fixed |
-| `top-notch` | 196 × 28 compact, 372 × 88 preview | Both themes, fixed black body and transparent host |
+| `top-notch` | 372 × 88 in both states | Both themes, fixed black body and transparent host |
 | `workstation-light` | 1366 × 900 | Light, 27 states; 400px panel at the right edge |
 | `workstation-768` | 1366 × 768 | Light, 27 states; same right-edge panel, submitted birth headings and annual-movement row fit in the first screen |
 | `workstation-1080` | 1920 × 1080 | Light, 27 states; same right-edge panel |
@@ -144,9 +144,9 @@ system preference. Constitution checks retain the shared disclosure order and
 left edges, whole current-qi phrases, full accessible type lists, and seven-match
 reference cells of equal height with at most two summary lines.
 
-The Tauri notch stays centered on the monitor's physical top edge. Compact and preview
-hosts measure 196 × 28 and 372 × 88 logical pixels. Each includes two 12px concave
-ears outside its 172px or 348px pure-black body. The browser suite checks both
+The Tauri notch stays centered on the monitor's physical top edge. Compact and preview share a fixed
+372 × 88 logical-pixel host. The compact silhouette occupies 196 × 28 at its top center.
+Both shapes include two 12px concave ears outside the pure-black body. The browser suite checks both
 themes, transparent corners, top-edge hover, compact seal and badge at 11px/400,
 whole-surface activation, rapid re-entry, keyboard opening,
 Escape, restoration and WCAG 2.1 A/AA. Windows checks measure native position
@@ -155,7 +155,7 @@ test desktop with the installed WebView smoke-test kit, start the tested binary
 with its local CDP endpoint and run `desktop/verify-window-geometry.ps1 -Phase Notch`.
 Set `YUNQI_TEST_EXE` to that executable and `YUNQI_TEST_DEBUG_ENDPOINT` when the
 endpoint differs from `http://127.0.0.1:19382`. The check moves the physical pointer
-to the top edge, verifies both native sizes and transparent hit regions, then single-clicks
+to the top edge, verifies stable window bounds and the transparent hit regions in both states, then single-clicks
 the seal, summary, bottom padding and painted ear to restore the panel.
 
 The suite discovers **133 flow/foundation/oracle tests in each of three motion

@@ -306,7 +306,7 @@ fn layout(hwnd: HWND) -> Result<(), &'static str> {
         }
         .ok_or("无法读取显示器工作区")?;
         let r = match notch {
-            Some(shape) => shape.bounds(&screen),
+            Some(_) => Notch::canvas_bounds(&screen),
             None => CONFIG.with_borrow(|(_, p)| panel_bounds(&screen, p, FOLDED.get())),
         };
         if unsafe {
@@ -323,7 +323,7 @@ fn layout(hwnd: HWND) -> Result<(), &'static str> {
         {
             return Err("Windows 未能移动窗口");
         }
-        notch::apply_region(hwnd, notch, &r, screen.dpi)?;
+        notch::apply_region(hwnd, notch, &r, &screen, true)?;
         sync_memory(hwnd);
         cancel_hide(hwnd);
         if at_edge() && !FOLDED.get() && cursor_inside(hwnd) == Some(false) {
@@ -378,6 +378,14 @@ fn set_notch(hwnd: HWND, next: Option<Notch>) -> Result<(), &'static str> {
     }
     if DRAGGING.get() || RESIZE.get().is_some() || LAYOUT.get() {
         return Err("窗口正在移动或调整大小");
+    }
+    if NOTCH.get().is_some() && next.is_some() {
+        // WebView2 keeps the same surface, origin and viewport on hover. CSS paints
+        // inside it; forcing a native redraw here can expose an old surface frame.
+        let screen = current_screen(hwnd).ok_or("无法读取显示器工作区")?;
+        notch::apply_region(hwnd, next, &Notch::canvas_bounds(&screen), &screen, false)?;
+        NOTCH.set(next);
+        return Ok(());
     }
     let previous = NOTCH.replace(next);
     if let Err(error) = reveal(hwnd) {
@@ -644,13 +652,15 @@ fn differs_from_anchor(pos: &WINDOWPOS, anchor: RECT) -> bool {
 // Shell shortcuts or an external window manager can move the HWND to another
 // monitor with the same scale factor. That sends no DPI/display-change message.
 fn check_external_move(hwnd: HWND, pos: &WINDOWPOS) {
-    let Some(shape) = NOTCH.get() else { return };
+    if !collapsed() {
+        return;
+    }
     if pos.flags & (SWP_NOMOVE | SWP_NOSIZE) == (SWP_NOMOVE | SWP_NOSIZE)
         || unsafe { IsIconic(hwnd) } != 0
     {
         return;
     }
-    if current_screen(hwnd).is_some_and(|s| differs_from_anchor(pos, shape.bounds(&s))) {
+    if current_screen(hwnd).is_some_and(|s| differs_from_anchor(pos, Notch::canvas_bounds(&s))) {
         queue_reflow(hwnd);
     }
 }

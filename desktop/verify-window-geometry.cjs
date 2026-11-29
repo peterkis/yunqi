@@ -1,7 +1,49 @@
 // Drive ordinary UI actions against the installed WebView, for the native Windows test.
 const {chromium} = require('playwright-core');
 const {setTimeout:delay} = require('node:timers/promises');
-(async () => {
+async function waitForNotch(page, state) {
+  await page.waitForFunction(expected => {
+    const notch = document.querySelector('.yqt-notch');
+    if (notch?.dataset.state !== expected) return false;
+    // Fractional DPI can shift an endpoint by a fraction of a CSS pixel.
+    // A near-final frame still has a running shell transition.
+    if (notch.getAnimations().some(animation => animation.pending || animation.playState === 'running')) return false;
+    const rect = notch.getBoundingClientRect();
+    const width = expected === 'compact' ? 172 : 348;
+    const height = expected === 'compact' ? 28 : 88;
+    return Math.abs(innerWidth - 372) <= 1 && Math.abs(innerHeight - 88) <= 1
+      && Math.abs(rect.width - width) <= 1 && Math.abs(rect.height - height) <= 1
+      && Math.abs(rect.left + rect.right - innerWidth) <= 1 && Math.abs(rect.top) <= 1;
+  }, state, { timeout: 8000 });
+}
+
+// Observe the real WebView viewport across the hover boundaries, including a
+// transient size that could be missed by checking only the two endpoint sizes.
+async function watchNotchViewport(page) {
+  await page.evaluate(() => {
+    const width = innerWidth, height = innerHeight;
+    let changed;
+    const check = () => {
+      if (innerWidth !== width || innerHeight !== height) changed ??= [innerWidth, innerHeight];
+    };
+    addEventListener('resize', check);
+    window.finishNotchViewportCheck = () => {
+      check();
+      removeEventListener('resize', check);
+      delete window.finishNotchViewportCheck;
+      return changed ?? null;
+    };
+  });
+}
+
+async function checkNotchViewport(page) {
+  const changed = await page.evaluate(() => window.finishNotchViewportCheck());
+  if (changed) throw Error('Notch WebView resized during hover: ' + changed.join('x'));
+}
+
+module.exports = { waitForNotch, watchNotchViewport, checkNotchViewport };
+
+async function run() {
   let browser;
   for (let i=0;i<70 && !browser;i++) {
     try { browser=await chromium.connectOverCDP(process.env.YUNQI_TEST_DEBUG_ENDPOINT || 'http://127.0.0.1:19382',{timeout:1500}); }
@@ -32,11 +74,12 @@ const {setTimeout:delay} = require('node:timers/promises');
       if(await compact.isVisible()) await compact.press('Enter');
       await page.getByRole('button',{name:/^展开运气通/}).press('Enter');
       await page.getByRole('button',{name:'收起为贴顶刘海',exact:true}).waitFor();
-    }else if(op==='preview-settled'){
-      await page.waitForFunction(() => {
-        const notch=document.querySelector('.yqt-notch[data-state="preview"]');
-        return notch && Math.abs(notch.getBoundingClientRect().width-348)<0.05;
-      });
+    }else if(op==='preview-settled' || op==='compact-settled'){
+      await waitForNotch(page, op.split('-')[0]);
+    }else if(op==='watch-viewport'){
+      await watchNotchViewport(page);
+    }else if(op==='check-viewport'){
+      await checkNotchViewport(page);
     }else if(op==='restored'){
       await page.getByRole('button',{name:'收起为贴顶刘海',exact:true}).waitFor();
     }else if(op==='dark'||op==='light'){
@@ -47,4 +90,5 @@ const {setTimeout:delay} = require('node:timers/promises');
       await page.getByRole('region',{name:'当步运',exact:true}).waitFor();
     }else throw Error('Unknown check');
   }finally{await browser.close();}
-})().catch(e=>{console.error(e.message);process.exitCode=1});
+}
+if (require.main === module) run().catch(e=>{console.error(e.message);process.exitCode=1});

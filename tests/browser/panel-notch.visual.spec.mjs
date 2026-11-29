@@ -65,7 +65,7 @@ for (const theme of ['light', 'dark']) {
     const expand = page.getByRole('button', { name: /^展开运气通/ });
     const notch = page.locator('.yqt-notch');
     await collapse.press('Enter');
-    await page.setViewportSize({ width: 196, height: 28 });
+    await page.setViewportSize({ width: 372, height: 88 });
     await expect(compact).toBeFocused();
     await expect(notch).toContainText(data.facts.stemBranch.ganzhi);
     await expect(page.getByRole('main')).toHaveCount(0);
@@ -78,7 +78,6 @@ for (const theme of ['light', 'dark']) {
     await screenshot(page, testInfo, `notch-compact-${theme}`);
     expect((await scanAccessibility(page)).violations).toEqual([]);
     await compact.press('Space');
-    await page.setViewportSize({ width: 372, height: 88 });
     await expect(expand).toBeFocused();
     await expect(notch).toContainText(`${data.facts.suiYun.element}运${data.facts.suiYun.state}`);
     await expectContour(page, 'preview');

@@ -214,7 +214,7 @@ for (const state of cases) {
     // toggle, screenshot, typography, local-resource and axe gates.
     if (state.collapsed) {
       await page.getByRole('button', { name: '收起为贴顶刘海', exact: true }).click();
-      await page.setViewportSize({ width: 196, height: 28 });
+      await page.setViewportSize({ width: 372, height: 88 });
       await expectNotchGeometry(page, 'compact');
       await screenshot(page, testInfo, state.name);
       const scan = await scanAccessibility(page);

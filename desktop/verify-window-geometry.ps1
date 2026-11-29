@@ -13,6 +13,19 @@ using System.Runtime.InteropServices;
 public static class Probe {
  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L,T,R,B; public int W{get{return R-L;}}public int H{get{return B-T;}} }
  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Rect r);
+ [DllImport("user32.dll")] static extern int GetWindowRgn(IntPtr h,IntPtr region);
+ [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l,int t,int r,int b);
+ [DllImport("gdi32.dll")] static extern int GetRgnBox(IntPtr region,out Rect bounds);
+ [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr handle);
+ public static Rect RegionBounds(IntPtr hwnd){
+   var region=CreateRectRgn(0,0,0,0);
+   if(region==IntPtr.Zero)throw new Exception("Cannot allocate region probe");
+   try{
+     Rect bounds;
+     if(GetWindowRgn(hwnd,region)<=1 || GetRgnBox(region,out bounds)<=1)return new Rect();
+     return bounds;
+   }finally{DeleteObject(region);}
+ }
  [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a,uint n,out Rect r,uint f);
  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
@@ -123,16 +136,28 @@ if($Phase -eq 'Legacy') {
  Enter; Ui light; DragTitle ($work.L+(Px 100)) ($work.T+(Px 45))
  exit
 }
-function RequireNotch([int]$width,[int]$height) {
+function RequireNotch([ValidateSet('compact','preview')][string]$state) {
+ Ui "$state-settled"
+ $width=if($state -eq 'compact'){196}else{372}
+ $height=if($state -eq 'compact'){28}else{88}
+ # On closing the DOM may reach its endpoint just before the native commit.
  $until=(Get-Date).AddSeconds(4)
  do{
    $r=Bounds
-   if([Math]::Abs($r.W-(Px $width)) -le 1 -and [Math]::Abs($r.H-(Px $height)) -le 1){break}
+   $region=[Probe]::RegionBounds($hwnd)
+   $settled=[Math]::Abs($region.W-(Px $width)) -le 1 -and [Math]::Abs($region.H-(Px $height)) -le 1
+   if($settled){break}
    Start-Sleep -Milliseconds 15
  }while((Get-Date) -lt $until)
+ Require $settled "$state native hit region is ${width}x${height} DIP"
+ Require ([Math]::Abs($r.W-(Px 372)) -le 1 -and [Math]::Abs($r.H-(Px 88)) -le 1) 'stable 372x88 DIP native notch host'
+ Require ([Math]::Abs($region.L+$region.R-$r.W) -le 1 -and $region.T -eq 0) "$state hit region centered on the host top"
  $screen=[Windows.Forms.Screen]::FromHandle($hwnd).Bounds
- Require ([Math]::Abs($r.W-(Px $width)) -le 1 -and [Math]::Abs($r.H-(Px $height)) -le 1) "native notch host ${width}x${height} DIP"
  Require ([Math]::Abs($r.L+$r.W/2-($screen.Left+$screen.Width/2)) -le 1 -and $r.T -eq $screen.Top) 'notch centered on physical monitor top'
+}
+function RequirePassThrough([int]$x,[int]$y,[string]$label) {
+ $hit=[Probe]::Hit($x,$y)
+ Require ($hit -ne [IntPtr]::Zero -and $hit -ne $hwnd) "$label passes input to the window underneath"
 }
 if($Phase -eq 'Notch'){
  $panel=Bounds
@@ -140,29 +165,47 @@ if($Phase -eq 'Notch'){
  $center=$screen.Left+[int]($screen.Width/2)
  Ui collapse
  try{
-   RequireNotch 196 28
-   foreach($width in @(196,372)){
-     if($width -eq 372){
+   RequireNotch compact
+   $canvas=Bounds
+   Ui watch-viewport
+   foreach($state in @('compact','preview','compact')){
+     if($state -eq 'preview'){
        MovePointer $center $screen.Top
-       RequireNotch 372 88
+       RequireNotch preview
      }
      $r=Bounds
+     Require ($r.L -eq $canvas.L -and $r.T -eq $canvas.T -and $r.R -eq $canvas.R -and $r.B -eq $canvas.B) "$state keeps the original native canvas bounds"
+     $region=[Probe]::RegionBounds($hwnd)
+     $left=$r.L+$region.L
+     $right=$r.L+$region.R
+     $bottom=$r.T+$region.B
      Require ([Probe]::Hit($center,$r.T) -eq $hwnd) 'physical top row belongs to the notch'
-     foreach($x in @(($r.L+(Px 2)),($r.R-(Px 2)))){
-       Require ([Probe]::Hit($x,$r.T+(Px 10)) -ne $hwnd) 'transparent ear cutout passes input'
+     foreach($x in @(($left+(Px 9)),($right-(Px 9)))){
+       Require ([Probe]::Hit($x,$r.T+(Px 1)) -eq $hwnd) 'painted ear is interactive'
      }
-     Require ([Probe]::Hit($center,$r.B-2) -eq $hwnd) 'bottom center remains interactive'
+     foreach($x in @(($left+(Px 2)),($right-(Px 2)))){
+       RequirePassThrough $x ($r.T+(Px 10)) 'transparent ear cutout'
+     }
+     foreach($x in @(($left+(Px 13)),($right-(Px 13)))){
+       RequirePassThrough $x ($bottom-1) 'transparent bottom cutout'
+     }
+     Require ([Probe]::Hit($center,$bottom-2) -eq $hwnd) 'bottom center remains interactive'
+     if($state -eq 'compact'){
+       RequirePassThrough ($r.L+(Px 8)) $r.T 'left transparent host padding'
+       RequirePassThrough ($r.R-(Px 8)) $r.T 'right transparent host padding'
+       RequirePassThrough $center ($r.T+(Px 48)) 'lower transparent host padding'
+     }else{
+       MovePointer $center ($screen.Top+(Px 110))
+       RequireNotch compact
+     }
    }
-   MovePointer $center ($screen.Top+(Px 110))
-   RequireNotch 196 28
+   Ui check-viewport
  }finally{Ui expand}
  foreach($point in @(@(44,44),@(100,35),@(186,84),@(10,1))){
    MovePointer ($center+(Px 230)) ($screen.Top+(Px 110))
    Ui collapse
    MovePointer $center $screen.Top
-   RequireNotch 372 88
-   # The host reserves its final bounds before the web content finishes growing.
-   Ui preview-settled
+   RequireNotch preview
    $r=Bounds
    $x=$r.L+(Px $point[0]); $y=$r.T+(Px $point[1])
    Require ([Probe]::Hit($x,$y) -eq $hwnd) "painted surface receives input at $($point -join ',') DIP"
@@ -176,14 +219,14 @@ if($Phase -eq 'Notch'){
  exit
 }
 if($Phase -eq 'Upgrade'){
- Ui collapse;RequireNotch 196 28
+ Ui collapse;RequireNotch compact
  Ui expand;exit
 }
 if($Phase -eq 'Default'){
  $r=Bounds;$max=[Math]::Min((Px 1020),$work.H)
  Require ($r.W -eq (Px 400) -and $r.H -eq $max) "fresh default height $max width $($r.W)"
  if($work.H -le (Px 1020)){Require ($r.T -eq $work.T) 'default fills available work area from top'}
- Ui collapse;RequireNotch 196 28
+ Ui collapse;RequireNotch compact
  Ui expand
  $r=Bounds; $min=[Math]::Min((Px 680),$work.H)
  Resize ($min-(Px 80));$r=Bounds
@@ -195,7 +238,7 @@ if($Phase -eq 'Default'){
 }
 if($Phase -eq 'Restore'){
  $r=Bounds; Require ([Math]::Abs($r.H-(Px 720)) -le 2) 'manual height restored'
- Ui collapse;RequireNotch 196 28
+ Ui collapse;RequireNotch compact
  Ui expand;DragTitle ($work.L+(Px 310)) ($work.T+2)
  Resize (Px 700);Require ([Math]::Abs((Bounds).H-(Px 700)) -le 2) 'can resize while docked'
  Picture 'after' light $darkBg $true; Picture 'after' dark $brightBg $true

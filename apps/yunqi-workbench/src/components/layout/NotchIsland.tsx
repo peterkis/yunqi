@@ -7,21 +7,21 @@ interface Props {
   readonly summary?: PanelSummaryViewModel;
   readonly buttonRef: RefObject<HTMLButtonElement | null>;
   readonly onRestore: () => void;
-  readonly onResize?: (expanded: boolean) => Promise<void>;
+  readonly onPreviewChange?: (expanded: boolean) => Promise<void>;
   readonly restoring: boolean;
   readonly restoreFailed: boolean;
 }
 
-export function NotchIsland({ summary, buttonRef, onRestore, onResize, restoring, restoreFailed }: Props) {
+export function NotchIsland({ summary, buttonRef, onRestore, onPreviewChange, restoring, restoreFailed }: Props) {
   const description = useId();
   const previewId = useId();
   const motion = useNotchMotion();
   const [phase, setPhase] = useState<'compact' | 'opening' | 'preview' | 'closing'>('compact');
-  const [resizeFailed, setResizeFailed] = useState(false);
+  const [regionFailed, setRegionFailed] = useState(false);
   const preview = phase === 'preview';
   const leave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hold = useRef(false);
-  // Keep the native resize commands in order even across rapid leave/re-entry.
+  // Serialize native region updates across rapid leave and re-entry.
   const pending = useRef(Promise.resolve());
   useEffect(() => () => clearTimeout(leave.current), []);
 
@@ -30,19 +30,19 @@ export function NotchIsland({ summary, buttonRef, onRestore, onResize, restoring
     let active = true;
     const opening = phase === 'opening';
     const settle = () => {
-      if (!onResize) { setPhase(opening ? 'preview' : 'compact'); return; }
+      if (!onPreviewChange) { setPhase(opening ? 'preview' : 'compact'); return; }
       pending.current = pending.current.then(async () => {
         if (!active) return;
         try {
-          await onResize(opening);
+          await onPreviewChange(opening);
           if (active) setPhase(opening ? 'preview' : 'compact');
         } catch {
-          if (active) { setResizeFailed(true); setPhase(opening ? 'compact' : 'preview'); }
+          if (active) { setRegionFailed(true); setPhase(opening ? 'compact' : 'preview'); }
         }
       });
     };
-    // Enlarge before painting. On the way out, keep the full native canvas
-    // until the shrinking silhouette and its ears fit the compact region.
+    // Widen the native clip before painting. On exit, retain the preview clip
+    // until the shell and both ears fit inside the compact outline.
     const shell = buttonRef.current;
     const delay = !opening && shell && motion !== 'none'
       ? motionMilliseconds(shell, '--notch-shell-lead') + motionMilliseconds(shell, '--notch-shell-duration')
@@ -50,11 +50,11 @@ export function NotchIsland({ summary, buttonRef, onRestore, onResize, restoring
     const timer = delay ? setTimeout(settle, delay) : undefined;
     if (!delay) settle();
     return () => { active = false; clearTimeout(timer); };
-  }, [phase, motion, onResize, restoring, buttonRef]);
+  }, [phase, motion, onPreviewChange, restoring, buttonRef]);
 
   function open() {
     clearTimeout(leave.current);
-    if (restoring || resizeFailed) return;
+    if (restoring || regionFailed) return;
     setPhase(current => current === 'preview' ? current : 'opening');
   }
   function close() {
@@ -68,7 +68,7 @@ export function NotchIsland({ summary, buttonRef, onRestore, onResize, restoring
     return () => window.removeEventListener('blur', close);
   }, [phase]);
 
-  const failed = resizeFailed || restoreFailed;
+  const failed = regionFailed || restoreFailed;
   const restoreAction = preview || failed;
   return (
     <button type="button" className="yqt-notch" ref={buttonRef}
@@ -85,7 +85,7 @@ export function NotchIsland({ summary, buttonRef, onRestore, onResize, restoring
       onPointerLeave={event => {
         if (event.pointerType === 'touch' || hold.current || restoring) return;
         clearTimeout(leave.current);
-        // Moving/resizing an HWND can briefly release the pointer at the top edge.
+        // Allow a short exit and re-entry without interrupting the current morph.
         leave.current = setTimeout(close, 120);
       }}
       onKeyDown={event => {

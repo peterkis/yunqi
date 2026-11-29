@@ -191,7 +191,7 @@ describe('PanelShell', () => {
     expect(empty.closest('.yqt-notch')!.querySelector('.yqt-notch__seal')).toBeNull();
   });
 
-  it('grows the native canvas before preview and cancels a pending leave on re-entry', async () => {
+  it('widens the native clip before preview and cancels a pending leave on re-entry', async () => {
     const user = userEvent.setup();
     let finishResize!: () => void;
     const resize = vi.fn().mockImplementationOnce(() => new Promise<void>(resolve => { finishResize = resolve; }))
@@ -240,7 +240,7 @@ describe('PanelShell', () => {
     expect(collapse).toHaveFocus();
   });
 
-  it('keeps a working restore action if the native preview resize fails', async () => {
+  it('keeps a working restore action if updating the native preview clip fails', async () => {
     const user = userEvent.setup();
     const restore = vi.fn<() => void>();
     render(<MemoryRouter><ThemeProvider><PanelShell onAfterExpand={restore}

@@ -124,7 +124,7 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
       <div className={`panel-viewport${collapsed ? ' panel-viewport--collapsed' : ''}`} data-panel-phase={phase}>
         {hostError && !collapsed && <span role="alert">窗口调整失败，请重试</span>}
         {collapsed && <NotchIsland summary={summary} buttonRef={expandRef} onRestore={expand}
-          onResize={onNotchPreview} restoring={phase === 'notch-exit'} restoreFailed={hostError} />}
+          onPreviewChange={onNotchPreview} restoring={phase === 'notch-exit'} restoreFailed={hostError} />}
         {/* Keep the route mounted so collapsing cannot destroy local form state. */}
         <div className="panel-shell jade-surface" id="yunqi-panel" data-route={route.id} ref={shellRef} hidden={collapsed}>
           <a className="panel-shell__skip-link" href="#workbench-content" onClick={() => mainRef.current?.focus()}>跳至主要内容</a>
