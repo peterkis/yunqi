@@ -117,8 +117,8 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 400, height: 860 
       const collapse = page.getByRole('button', { name: '收起为贴顶刘海', exact: true });
       await collapse.focus();
       await page.keyboard.press('Enter');
-      const compact = page.getByRole('button', { name: '速览运气通', exact: true });
-      const expand = page.getByRole('button', { name: '展开运气通', exact: true });
+      const compact = page.getByRole('button', { name: /^速览运气通/ });
+      const expand = page.getByRole('button', { name: /^展开运气通/ });
       await expect(compact).toBeFocused();
       await expectNotchGeometry(page, 'compact');
       await compact.press('Enter');
@@ -170,7 +170,7 @@ test('segments move focus to content and collapse preserves a birth draft withou
   const count = diagnostics.requests.length;
   await page.getByRole('button', { name: '收起为贴顶刘海' }).click();
   const expand = page.getByRole('button', { name: /^展开运气通/ });
-  await page.getByRole('button', { name: '速览运气通', exact: true }).press('Enter');
+  await page.getByRole('button', { name: /^速览运气通/ }).press('Enter');
   await expect(page.locator('.yqt-notch')).toContainText('本视图暂无运气摘要');
   await expand.press('Enter');
   await settle(page);

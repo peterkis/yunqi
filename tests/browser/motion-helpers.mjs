@@ -74,6 +74,17 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
     const illegalReduced = [];
     const cssOverBudget = [];
     const budget = { full: 320, reduced: 120, off: 0 }[level];
+    // The two-state notch has its own measured window/geometry budget. Only
+    // its physical silhouette may exceed the regular page-transition limits.
+    const notchProperties = new Set(['width', 'height', 'border-radius',
+      'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius']);
+    function notchBudget(target, pseudo, properties) {
+      if (pseudo || !target?.matches?.('.yqt-notch') || !properties.length
+        || !properties.every(property => notchProperties.has(property))) return undefined;
+      if (target.dataset.notchMotion === 'standard' && level === 'full') return { duration: 500, end: 520 };
+      if (target.dataset.notchMotion === 'light' && level === 'reduced') return { duration: 320, end: 320 };
+      return undefined;
+    }
     const timelines = document.getAnimations().map(animation => {
       const timing = animation.effect?.getTiming();
       const end = animation.effect?.getComputedTiming().endTime;
@@ -82,10 +93,16 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
       // SVG.className is an SVGAnimatedString and serializes as {}. Preserve
       // the actual element and property when a live downgrade leaves motion.
       return { target: target?.getAttribute?.('class'), tag: target?.tagName, id: target?.id, pseudo: animation.effect?.pseudoElement,
+        notch: notchBudget(target, animation.effect?.pseudoElement, properties),
         duration: Number(timing?.duration ?? 0), delay: timing?.delay ?? 0, end: Number(end ?? 0), properties };
     });
-    samples.push(...timelines.map(timeline => timeline.duration));
-    if (level === 'reduced') for (const timeline of timelines) {
+    const pageTimelines = timelines.filter(timeline => !timeline.notch);
+    const notchTimelines = timelines.filter(timeline => timeline.notch);
+    for (const timeline of notchTimelines) {
+      if (timeline.duration > timeline.notch.duration || timeline.end > timeline.notch.end) cssOverBudget.push(timeline);
+    }
+    samples.push(...pageTimelines.map(timeline => timeline.duration));
+    if (level === 'reduced') for (const timeline of pageTimelines) {
       if (timeline.properties.some(property => !['opacity', 'color', 'backgroundColor', 'borderColor', 'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor'].includes(property))) illegalReduced.push(timeline);
     }
     // Include live browser-generated snapshot groups, not just DOM elements.
@@ -96,23 +113,25 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
       for (const pseudo of [null, '::before', '::after', ...(element.tagName === 'DETAILS' ? ['::details-content'] : [])]) {
         const style = getComputedStyle(element, pseudo);
         const durations = [style.transitionDuration, style.animationDuration].flatMap(value => value.split(',').map(part => Number.parseFloat(part) * (part.trim().endsWith('ms') ? 1 : 1000)));
-        samples.push(...durations);
-        if (durations.some(value => value > budget)) cssOverBudget.push({ tag: element.tagName, element: element.getAttribute('class'), id: element.id, pseudo,
+        const properties = style.transitionProperty.split(',').map(value => value.trim());
+        const notch = style.animationName === 'none' && notchBudget(element, pseudo, properties);
+        if (!notch) samples.push(...durations);
+        if (durations.some(value => value > (notch ? notch.duration : budget))) cssOverBudget.push({ tag: element.tagName, element: element.getAttribute('class'), id: element.id, pseudo,
           transitionProperty: style.transitionProperty, transitionDuration: style.transitionDuration, animation: style.animationName, animationDuration: style.animationDuration });
-        if (level === 'reduced' && durations.some(value => value > 0)) {
-          const properties = style.transitionProperty.split(',').map(value => value.trim());
+        if (level === 'reduced' && !notch && durations.some(value => value > 0)) {
           if (properties.some(property => !allowed.includes(property))) illegalReduced.push({ element: element.className, pseudo, properties });
           if (style.animationName !== 'none') illegalReduced.push({ element: element.className, pseudo, animation: style.animationName });
         }
       }
     }
-    return { level, count: samples.length, maximum: Math.max(...samples), maximumEnd: Math.max(0, ...timelines.map(timeline => timeline.end)), illegalReduced, cssOverBudget, viewTransitions, timelines };
+    return { level, count: samples.length, maximum: Math.max(...samples), maximumEnd: Math.max(0, ...pageTimelines.map(timeline => timeline.end)), illegalReduced, cssOverBudget, viewTransitions, timelines };
   });
   if (testInfo) await testInfo.attach(name, { body: JSON.stringify(snapshot), contentType: 'application/json' });
   expect(snapshot.count).toBeGreaterThan(0);
   expect(snapshot.maximum).toBeLessThanOrEqual({ full: 320, reduced: 120, off: 0 }[snapshot.level]);
   expect(snapshot.maximumEnd, 'Duration plus stagger/delay stays within the whole-page budget').toBeLessThanOrEqual({ full: 400, reduced: 120, off: 0 }[snapshot.level]);
   expect(snapshot.illegalReduced).toEqual([]);
+  expect(snapshot.cssOverBudget).toEqual([]);
   return snapshot;
 }
 

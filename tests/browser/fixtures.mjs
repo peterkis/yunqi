@@ -5,13 +5,19 @@ export const test = base.extend({
   acceptanceTheme: ['light', { option: true }],
   motionMode: ['full', { option: true }],
   inFlightProbe: [false, { option: true }],
-  page: async ({ page, motionMode, inFlightProbe }, use) => {
+  cachedIdleFrames: ['full', { option: true }],
+  motionPreference: ['auto', { option: true }],
+  page: async ({ page, motionMode, motionPreference, inFlightProbe, cachedIdleFrames }, use) => {
     await page.emulateMedia({ reducedMotion: motionMode === 'reduced' ? 'reduce' : 'no-preference' });
-    await page.addInitScript(({ mode, sampleInFlight }) => {
+    await page.addInitScript(({ mode, preference, sampleInFlight, idleFrames }) => {
+      // The compatibility matrix exercises Automatic. First-run cases leave storage empty.
+      if (preference !== null && localStorage.getItem('yunqi-motion') === null) {
+        localStorage.setItem('yunqi-motion', preference);
+      }
       // Frame-rate behavior is tested with fake timestamps in unit tests.
-      // Reuse a successful session sample so host load cannot change the
-      // selected browser matrix halfway through a functional flow.
-      sessionStorage.setItem('yunqi-motion-frame-rate', 'full');
+      // Pin the requested session sample so host load cannot change the
+      // motion setting under test halfway through a functional flow.
+      sessionStorage.setItem('yunqi-motion-frame-rate', idleFrames);
       sessionStorage.setItem('yunqi-motion-frame-in-flight', 'full');
       if (sampleInFlight) {
         // The CPU case owns this opt-in. Clear before the provider reads its
@@ -28,7 +34,7 @@ export const test = base.extend({
         delete document.startViewTransition;
         delete Document.prototype.startViewTransition;
       }
-    }, { mode: motionMode, sampleInFlight: inFlightProbe });
+    }, { mode: motionMode, preference: motionPreference, sampleInFlight: inFlightProbe, idleFrames: cachedIdleFrames });
     await use(page);
   },
   baseURL: async ({}, use) => {
@@ -164,7 +170,8 @@ export async function expectTypeScale(page, testInfo, name = 'type-scale') {
         Math.min(rect.bottom, bounds.bottom) > Math.max(rect.top, bounds.top))) return;
       samples.push({
         element: `${element.tagName.toLowerCase()}.${element.getAttribute('class') || ''}`,
-        countdown: element.matches('.current-period-grid .current-period-cell--remaining'),
+        smallSize: element.matches('.current-period-grid .current-period-cell--remaining, ' +
+          '.yqt-notch[data-state="compact"] .yqt-notch__compact > :is(.yqt-notch__seal, .yqt-notch__badge)'),
         text: text.trim().slice(0, 100), size: Number.parseFloat(getComputedStyle(element).fontSize),
       });
     };
@@ -187,8 +194,8 @@ export async function expectTypeScale(page, testInfo, name = 'type-scale') {
   if (testInfo) await testInfo.attach(`typography-${name}`, { body: JSON.stringify(typography, null, 2), contentType: 'application/json' });
   const allowed = [40, 30, 24, 20, 15, 14, 12];
   expect(typography.samples.length, 'Typography gate must inspect visible text').toBeGreaterThan(0);
-  expect(typography.samples.filter(sample => sample.countdown ? sample.size !== 11 : !allowed.includes(sample.size)), 'Visible text uses only the approved type sizes').toEqual([]);
-  const tiers = new Set(typography.samples.map(sample => sample.countdown ? 12 : sample.size));
+  expect(typography.samples.filter(sample => sample.smallSize ? sample.size !== 11 : !allowed.includes(sample.size)), 'Visible text uses only the approved type sizes').toEqual([]);
+  const tiers = new Set(typography.samples.map(sample => sample.smallSize ? 12 : sample.size));
   expect(tiers.size, 'Each screen uses at most five sizes').toBeLessThanOrEqual(5);
   expect(typography.sizes.filter(size => [40, 30, 24].includes(size)).length, 'Each screen uses only one display size').toBeLessThanOrEqual(1);
   return typography;

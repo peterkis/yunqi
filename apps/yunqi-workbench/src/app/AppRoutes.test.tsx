@@ -632,7 +632,7 @@ describe('AppRoutes', () => {
     expect(screen.getByRole('combobox', { name: '分析年份' })).toHaveFocus();
     await user.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
     await user.keyboard('{Enter}');
-    const expand = screen.getByRole('button', { name: '展开运气通' });
+    const expand = screen.getByRole('button', { name: /^展开运气通/ });
     expect(expand).toHaveAccessibleDescription('本视图暂无运气摘要');
     expect(expand).not.toHaveAccessibleDescription(expect.stringContaining('丙午'));
     await user.click(expand);

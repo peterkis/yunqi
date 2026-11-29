@@ -62,13 +62,13 @@ async function verify() {
     assert.ok(Math.abs(expanded[0]-400)<=1, JSON.stringify(expanded));
     await page.getByRole('button',{name:'收起为贴顶刘海',exact:true}).click();
     for (const [state,width,height] of [['compact',196,28],['preview',372,88]]) {
-      if (state==='preview') await page.getByRole('button',{name:'速览运气通',exact:true}).press('Enter');
+      if (state==='preview') await page.getByRole('button',{name:/^速览运气通/}).press('Enter');
       await page.waitForFunction(([w,h])=>Math.abs(innerWidth-w)<=1 && Math.abs(innerHeight-h)<=1,[width,height]);
       await page.locator(`.yqt-notch[data-state="${state}"]`).waitFor();
       console.log(`notch ${state} client dimensions`,await size());
       if (process.env.YUNQI_TEST_EVIDENCE) await page.screenshot({path:`${process.env.YUNQI_TEST_EVIDENCE}/notch-${state}.png`});
     }
-    await page.getByRole('button',{name:'展开运气通',exact:true}).press('Enter');
+    await page.getByRole('button',{name:/^展开运气通/}).press('Enter');
     await page.waitForFunction(()=>Math.abs(innerWidth-400)<=1 && innerHeight>100);
     await page.locator('.current-all-stages > summary').click();
     const timeline=page.getByRole('region',{name:'六气交接时间线'});

@@ -156,6 +156,21 @@ if($Phase -eq 'Notch'){
    MovePointer $center ($screen.Top+(Px 110))
    RequireNotch 196 28
  }finally{Ui expand}
+ foreach($point in @(@(44,44),@(100,35),@(186,84),@(10,1))){
+   MovePointer ($center+(Px 230)) ($screen.Top+(Px 110))
+   Ui collapse
+   MovePointer $center $screen.Top
+   RequireNotch 372 88
+   # The host reserves its final bounds before the web content finishes growing.
+   Ui preview-settled
+   $r=Bounds
+   $x=$r.L+(Px $point[0]); $y=$r.T+(Px $point[1])
+   Require ([Probe]::Hit($x,$y) -eq $hwnd) "painted surface receives input at $($point -join ',') DIP"
+   MovePointer $x $y
+   [Probe]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+   [Probe]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+   Ui restored
+ }
  $r=Bounds
  Require ($r.L -eq $panel.L -and $r.T -eq $panel.T -and $r.W -eq $panel.W -and $r.H -eq $panel.H) 'restored original panel bounds'
  exit

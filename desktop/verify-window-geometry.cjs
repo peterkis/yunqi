@@ -28,9 +28,16 @@ const {setTimeout:delay} = require('node:timers/promises');
       await page.getByRole('button',{name:'收起为贴顶刘海',exact:true}).click();
       await page.locator('.yqt-notch[data-state="compact"]').waitFor();
     }else if(op==='expand'){
-      const compact=page.getByRole('button',{name:'速览运气通',exact:true});
+      const compact=page.getByRole('button',{name:/^速览运气通/});
       if(await compact.isVisible()) await compact.press('Enter');
-      await page.getByRole('button',{name:'展开运气通',exact:true}).press('Enter');
+      await page.getByRole('button',{name:/^展开运气通/}).press('Enter');
+      await page.getByRole('button',{name:'收起为贴顶刘海',exact:true}).waitFor();
+    }else if(op==='preview-settled'){
+      await page.waitForFunction(() => {
+        const notch=document.querySelector('.yqt-notch[data-state="preview"]');
+        return notch && Math.abs(notch.getBoundingClientRect().width-348)<0.05;
+      });
+    }else if(op==='restored'){
       await page.getByRole('button',{name:'收起为贴顶刘海',exact:true}).waitFor();
     }else if(op==='dark'||op==='light'){
       if(await page.locator('.theme-root').getAttribute('data-theme')!==op)

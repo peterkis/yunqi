@@ -201,10 +201,10 @@ describe('M1-d host sequencing', () => {
       act(() => vi.advanceTimersByTime(1));
     }
     expect(collapseHost).toHaveBeenCalledOnce();
-    const glance = screen.getByRole('button', { name: '速览运气通' });
+    const glance = screen.getByRole('button', { name: /^速览运气通/ });
     expect(glance).toHaveFocus();
     fireEvent.click(glance);
-    fireEvent.click(screen.getByRole('button', { name: '展开运气通' }));
+    fireEvent.click(screen.getByRole('button', { name: /^展开运气通/ }));
     if (level !== 'off') {
       act(() => vi.advanceTimersByTime(119));
       expect(expandHost).not.toHaveBeenCalled();
@@ -226,8 +226,8 @@ describe('M1-d host sequencing', () => {
     motion.level = 'off';
     view.rerender(<Content />);
     expect(host).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole('button', { name: '速览运气通' }));
-    fireEvent.click(screen.getByRole('button', { name: '展开运气通' }));
+    fireEvent.click(screen.getByRole('button', { name: /^速览运气通/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^展开运气通/ }));
     motion.level = 'full';
     view.rerender(<Content />);
     fireEvent.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));

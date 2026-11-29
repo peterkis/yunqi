@@ -39,8 +39,8 @@ async function verify() {
       await pin.click();
       await waitForPin(true);
       await page.getByRole('button',{name:'收起为贴顶刘海'}).click();
-      await page.getByRole('button',{name:'速览运气通',exact:true}).press('Enter');
-      await page.getByRole('button',{name:'展开运气通',exact:true}).press('Enter');
+      await page.getByRole('button',{name:/^速览运气通/}).press('Enter');
+      await page.getByRole('button',{name:/^展开运气通/}).press('Enter');
       await waitForPin(true);
       checkStack('pinned');
       if (process.env.YUNQI_TEST_EVIDENCE) await page.screenshot({path:join(process.env.YUNQI_TEST_EVIDENCE,'pinned-light.png')});

@@ -175,6 +175,11 @@
   position: relative;
   flex: none;
   isolation: isolate;
+  appearance: none;
+  padding: 0;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
   color-scheme: dark;
   width: min(var(--notch-compact-width), calc(100% - 2 * var(--notch-ear)));
   height: var(--notch-compact-height);
@@ -240,7 +245,7 @@
   font-weight: var(--type-body-strong-weight);
   line-height: 1;
 }
-.yqt-notch__compact-title { font-size: var(--ts-body); font-weight: var(--type-body-strong-weight); }
+.yqt-notch__compact-title { font-size: var(--ts-small); font-weight: var(--ts-small-weight); }
 .yqt-notch__ring {
   display: inline-block; flex: none;
   width: var(--space-1_5); height: var(--space-1_5);
@@ -253,6 +258,12 @@
   background: var(--notch-badge); color: var(--notch-on-badge);
   font-size: var(--ts-small); line-height: 1.15; font-weight: var(--type-body-strong-weight);
 }
+.yqt-notch__compact .yqt-notch__seal,
+.yqt-notch__compact .yqt-notch__badge {
+  font-size: var(--ts-notch-meta);
+  font-weight: var(--type-meta-weight);
+}
+.yqt-notch__compact .yqt-notch__seal { width: var(--chip-height); height: var(--chip-height); }
 .yqt-notch__preview .yqt-notch__seal { width: var(--control-height); height: var(--control-height); font-size: var(--ts-body); }
 .yqt-notch__facts { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-1_5); color: var(--notch-muted); }
 .yqt-notch__annual, .yqt-notch__stage { display: flex; align-items: center; gap: var(--space-1); }
@@ -260,35 +271,74 @@
 .yqt-notch__stage > span { flex: none; }
 .yqt-notch__stage > .yqt-notch__badge { margin-inline-start: var(--space-0_5); padding-inline: var(--space-1); flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .yqt-notch__facts strong { color: var(--notch-ink); font-size: var(--ts-body); }
-.yqt-notch__action {
-  position: absolute; inset: 0; width: 100%; height: 100%; padding: 0;
-  border: 0; border-radius: inherit; background: transparent; color: var(--notch-ink);
-  --control-interaction-surface: transparent;
-  cursor: pointer; touch-action: manipulation;
-}
-.yqt-notch:is([data-state="preview"], [data-error]) .yqt-notch__action {
-  inset: auto var(--space-1_5) var(--space-4) auto;
-  width: auto; min-width: var(--control-height); height: var(--space-6);
+.yqt-notch__hint {
+  position: absolute; inset: auto var(--space-1_5) var(--space-4) auto;
+  min-width: var(--control-height); height: var(--space-6);
+  display: grid; place-items: center;
   padding-inline: var(--space-1_5); border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--notch-ink) 16%, var(--notch-bg));
-  --control-interaction-surface: color-mix(in srgb, var(--notch-ink) 28%, var(--notch-bg));
   font-size: var(--ts-small);
+  pointer-events: none;
 }
-.yqt-notch__action:focus-visible {
+.yqt-notch:not([data-error])[data-state="compact"] .yqt-notch__hint { opacity: 0; }
+.yqt-notch:focus-visible {
   outline: var(--space-0_5) solid var(--notch-badge);
   outline-offset: calc(-1 * var(--space-0_5));
 }
 .yqt-notch[data-error] .yqt-notch__clip { visibility: hidden; }
-.yqt-notch[data-error] .yqt-notch__action { bottom: 50%; translate: 0 50%; }
+.yqt-notch[data-error] > .yqt-notch__hint { bottom: 50%; translate: 0 50%; }
 .yqt-notch__error { position: absolute; left: var(--space-3); top: 50%; translate: 0 -50%; pointer-events: none; }
-[data-motion="full"] .yqt-notch {
-  transition: width var(--motion-slow) cubic-bezier(.18,.92,.25,1), height var(--motion-slow) cubic-bezier(.18,.92,.25,1),
-    border-radius var(--motion-slow) var(--ease-standard);
+/* The host reserves the preview canvas first. Keep the bottom edge at a
+   monotonic height as the shoulders spread; text moves independently at 1:1. */
+.yqt-notch[data-notch-motion="standard"] {
+  --notch-shell-duration: var(--notch-close);
+  --notch-shell-lead: var(--motion-stagger);
 }
-[data-motion="full"] :is(.yqt-notch__compact, .yqt-notch__preview) { transition: opacity var(--motion-fast) var(--ease-standard); }
+.yqt-notch[data-notch-motion="standard"][data-state="preview"] {
+  --notch-shell-duration: var(--notch-open);
+  --notch-shell-lead: var(--motion-result-stagger);
+}
+.yqt-notch[data-notch-motion="light"] {
+  --notch-shell-duration: var(--notch-light-close);
+  --notch-shell-lead: 0ms;
+}
+.yqt-notch[data-notch-motion="light"][data-state="preview"] {
+  --notch-shell-duration: var(--notch-light-open);
+}
+.yqt-notch:is([data-notch-motion="standard"], [data-notch-motion="light"]) {
+  transition:
+    width var(--notch-shell-duration) cubic-bezier(.26,.48,.20,1) var(--notch-shell-lead),
+    height calc(var(--notch-shell-duration) * .8) cubic-bezier(.20,.72,.22,1) var(--notch-shell-lead),
+    border-radius calc(var(--notch-shell-duration) * .8) var(--ease-standard) var(--notch-shell-lead);
+}
+.yqt-notch[data-notch-motion="standard"] :is(.yqt-notch__compact, .yqt-notch__preview, .yqt-notch__hint) {
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+.yqt-notch[data-notch-motion="standard"] .yqt-notch__preview {
+  translate: 0 calc(-1 * var(--space-1));
+  transition-property: opacity, translate;
+}
+.yqt-notch[data-notch-motion="standard"][data-state="preview"] .yqt-notch__preview {
+  translate: 0 0;
+  transition-duration: var(--motion-base);
+  transition-delay: var(--motion-result-start);
+}
+.yqt-notch[data-notch-motion="standard"][data-state="preview"] .yqt-notch__hint {
+  transition-delay: var(--motion-fast);
+}
+.yqt-notch[data-notch-motion="standard"][data-state="compact"] .yqt-notch__compact {
+  transition-delay: var(--motion-fast);
+}
+.yqt-notch[data-notch-motion="light"] :is(.yqt-notch__compact, .yqt-notch__preview) {
+  transition: opacity var(--motion-result-start) linear;
+}
+.yqt-notch[data-notch-motion="light"][data-state="preview"] .yqt-notch__preview,
+.yqt-notch[data-notch-motion="light"][data-state="compact"] .yqt-notch__compact {
+  transition-delay: var(--motion-result-start);
+}
 @media (forced-colors: active) {
   .yqt-notch { forced-color-adjust: none; }
-  .yqt-notch__action:focus-visible { outline-color: Highlight; }
+  .yqt-notch:focus-visible { outline-color: Highlight; }
 }
 
 /* Keep actions reachable on small Windows work areas at high display scaling. */

@@ -49,7 +49,7 @@ is 640px. The 1366 × 900 workstation viewport places it on the right; its annua
 and current cards fit without scrolling at height 900 or above. This is browser
 layout. The Windows host also positions and resizes its native window.
 
-The collapse control opens a black notch at the physical top center of the current monitor. Its body is 172 × 28 logical pixels. Hovering expands it downward to 348 × 88; each side has a 12px concave ear. Both themes share this silhouette. Activate the expand control to restore the panel and return focus to its collapse control.
+The collapse control opens a black notch at the physical top center of the current monitor. Its body is 172 × 28 logical pixels. Hovering expands it downward to 348 × 88; each side has a 12px concave ear. Both themes share this silhouette. The entire visible preview is one button. Click the year seal, text, black space or flared ear to restore the panel. Enter and Space activate the same button, and focus returns to the collapse control.
 The mounted route retains its draft and scroll. Collapse state remains in page
 memory, outside the URL and browser storage, and resets on reload.
 Both notch states receive only an already loaded ViewModel: current context for the

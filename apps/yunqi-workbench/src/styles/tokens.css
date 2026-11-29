@@ -190,6 +190,10 @@
   --type-micro-line: 1.2;
   --type-micro-weight: 400;
   --motion-instant: 0ms;
+  --notch-open: 500ms;
+  --notch-close: 320ms;
+  --notch-light-open: 320ms;
+  --notch-light-close: 220ms;
   --motion-fast: 120ms;
   --motion-base: 180ms;
   --motion-slow: 240ms;
@@ -394,6 +398,10 @@
   --type-micro-line: 1.2;
   --type-micro-weight: 400;
   --motion-instant: 0ms;
+  --notch-open: 500ms;
+  --notch-close: 320ms;
+  --notch-light-open: 320ms;
+  --notch-light-close: 220ms;
   --motion-fast: 120ms;
   --motion-base: 180ms;
   --motion-slow: 240ms;

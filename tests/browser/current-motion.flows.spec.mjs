@@ -128,8 +128,8 @@ for (const input of ['keyboard', 'mouse']) {
     if (motionMode === 'off') await observeOffAction(page, '[aria-label="收起为贴顶刘海"]', '.yqt-notch');
     await activate(page, collapse, input);
     if (motionMode === 'off') expect(await page.evaluate(() => window.motionActionTime)).toBeLessThanOrEqual(290);
-    const compact = page.getByRole('button', { name: '速览运气通', exact: true });
-    const expand = page.getByRole('button', { name: '展开运气通', exact: true });
+    const compact = page.getByRole('button', { name: /^速览运气通/ });
+    const expand = page.getByRole('button', { name: /^展开运气通/ });
     await expect(compact).toBeFocused();
     if (input === 'mouse') await page.mouse.move(page.viewportSize().width / 2, 0);
     else await compact.press('Enter');

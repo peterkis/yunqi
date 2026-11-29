@@ -15,11 +15,12 @@ export interface SegmentedControlProps<Value extends string> {
   readonly onChange: (value: Value) => void;
   readonly compact?: boolean;
   readonly slidingIndicator?: boolean;
+  readonly allowReselect?: boolean;
   readonly disabled?: boolean;
 }
 
 /** Local selection only; navigation remains SegmentedNav's responsibility. */
-export function SegmentedControl<Value extends string>({ label, describedBy, segments, value, onChange, compact = false, disabled = false, slidingIndicator = true }: SegmentedControlProps<Value>) {
+export function SegmentedControl<Value extends string>({ label, describedBy, segments, value, onChange, compact = false, disabled = false, slidingIndicator = true, allowReselect = false }: SegmentedControlProps<Value>) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const trackRef = useSegmentIndicator(value, slidingIndicator);
   const enabled = segments.map((segment, index) => ({ ...segment, index })).filter((segment) => !segment.disabled);
@@ -52,7 +53,7 @@ export function SegmentedControl<Value extends string>({ label, describedBy, seg
         <button key={segment.value} ref={(button) => { buttons.current[index] = button; }}
           type="button" role="radio" aria-checked={value === segment.value}
           disabled={disabled || segment.disabled} tabIndex={tabStop?.index === index ? 0 : -1}
-          onClick={() => { if (segment.value !== value) onChange(segment.value); }} onKeyDown={(event) => keyDown(event, index)}>
+          onClick={() => { if (allowReselect || segment.value !== value) onChange(segment.value); }} onKeyDown={(event) => keyDown(event, index)}>
           {segment.label}
         </button>
       ))}

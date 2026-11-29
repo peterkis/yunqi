@@ -24,7 +24,7 @@ function renderShell(route = '/yunqi/current', children: ReactNode = <h2>页面�
 const snapshot: PanelSummaryViewModel = {
   ganzhi: '丙午', annual: '水运太过', sitian: '少阴君火', zaiquan: '阳明燥金',
   stage: '五之气', guestQi: '少阳相火',
-  relation: { label: '从', badgeLabel: '从', tone: 'favorable', explanation: '客火克主金，客胜主为从。' },
+  relation: { label: '相生 · 相得', badgeLabel: '相得', tone: 'favorable', explanation: '主气生客气，保留方向并说明相得。' },
 };
 
 describe('PanelShell', () => {
@@ -125,13 +125,18 @@ describe('PanelShell', () => {
     const collapse = screen.getByRole('button', { name: '收起为贴顶刘海' });
     collapse.focus();
     await user.keyboard('{Enter}');
-    const glance = screen.getByRole('button', { name: '速览运气通' });
+    const glance = screen.getByRole('button', { name: /^速览运气通/ });
     expect(glance.closest('.panel-viewport')).toHaveClass('panel-viewport--collapsed');
     expect(glance).toHaveFocus();
     expect(glance).toHaveAttribute('aria-expanded', 'false');
+    expect(glance).toHaveAccessibleName(/^速览运气通.*丙午.*五之气.*相得/);
+    expect(glance).not.toHaveAccessibleName(/水运太过|司天|在泉|客气|相生/);
     await user.keyboard(' ');
-    const expand = screen.getByRole('button', { name: '展开运气通' });
+    const expand = screen.getByRole('button', { name: /^展开运气通/ });
+    expect(expand).toBe(glance);
     expect(expand).toHaveFocus();
+    expect(expand).toHaveAccessibleName(/^展开运气通.*丙午.*水运太过.*少阴君火.*阳明燥金.*五之气.*少阳相火.*相生/);
+    expect(expand).not.toHaveAccessibleName(/丙午.*丙午|速览运气通/);
     expect(expand.closest('.yqt-notch')).toHaveAttribute('data-state', 'preview');
     expect(expand).toHaveAccessibleDescription(expect.stringContaining(snapshot.relation!.explanation));
     expect(expand.closest('.yqt-notch')).toHaveTextContent(snapshot.annual);
@@ -145,7 +150,7 @@ describe('PanelShell', () => {
     expect(main.scrollTop).toBe(200);
     await user.click(collapse);
     await user.keyboard('{Enter}{Escape}');
-    expect(screen.getByRole('button', { name: '速览运气通' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: /^速览运气通/ })).toHaveFocus();
     await user.keyboard('{Enter}{Enter}');
     expect(collapse).toHaveFocus();
     // A fresh page instance starts expanded, irrespective of the last local state.
@@ -173,13 +178,15 @@ describe('PanelShell', () => {
     await user.click(screen.getByRole('button', { name: '更新摘要' }));
     await user.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
     await user.keyboard('{Enter}');
-    expect(screen.getByRole('button', { name: '展开运气通' })).toHaveAccessibleDescription(expect.stringContaining('丁未，年度新摘要'));
-    expect(screen.getByRole('button', { name: '展开运气通' })).not.toHaveAccessibleDescription(expect.stringContaining('五之气'));
+    expect(screen.getByRole('button', { name: /^展开运气通/ })).toHaveAccessibleDescription(expect.stringContaining('丁未，年度新摘要'));
+    expect(screen.getByRole('button', { name: /^展开运气通/ })).not.toHaveAccessibleDescription(expect.stringContaining('五之气'));
     await user.click(screen.getByRole('button', { name: /^展开运气通/ }));
     await user.click(screen.getByRole('button', { name: '编辑输入' }));
     await user.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
     await user.keyboard('{Enter}');
-    const empty = screen.getByRole('button', { name: '展开运气通' });
+    const empty = screen.getByRole('button', { name: /^展开运气通/ });
+    expect(empty).toHaveAccessibleName(/^展开运气通.*本视图暂无运气摘要/);
+    expect(empty).not.toHaveAccessibleName(/教学参考/);
     expect(empty).toHaveAccessibleDescription('本视图暂无运气摘要');
     expect(empty.closest('.yqt-notch')!.querySelector('.yqt-notch__seal')).toBeNull();
   });
@@ -191,7 +198,7 @@ describe('PanelShell', () => {
       .mockResolvedValue(undefined);
     render(<MemoryRouter><ThemeProvider><PanelShell onNotchPreview={resize}>内容</PanelShell></ThemeProvider></MemoryRouter>);
     await user.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
-    const notch = screen.getByRole('button', { name: '速览运气通' }).closest('.yqt-notch')!;
+    const notch = screen.getByRole('button', { name: /^速览运气通/ }).closest('.yqt-notch')!;
     fireEvent.pointerEnter(notch, { pointerType: 'mouse' });
     await waitFor(() => expect(resize).toHaveBeenCalledWith(true));
     expect(notch).toHaveAttribute('data-state', 'compact');
@@ -204,20 +211,33 @@ describe('PanelShell', () => {
     expect(notch).toHaveAttribute('data-state', 'compact');
   });
 
-  it('closes a touch preview by tapping its body and a hover preview when the window loses focus', async () => {
+  it('opens a touch preview and restores the panel on a second tap anywhere on it', async () => {
     const user = userEvent.setup();
     renderShell();
-    await user.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
-    const glance = screen.getByRole('button', { name: '速览运气通' });
-    const notch = glance.closest('.yqt-notch')!;
-    await user.pointer([{ keys: '[TouchA>]', target: glance }, { keys: '[/TouchA]' }]);
-    expect(notch).toHaveAttribute('data-state', 'preview');
+    const collapse = screen.getByRole('button', { name: '收起为贴顶刘海' });
+    await user.click(collapse);
+    const notch = screen.getByRole('button', { name: /^速览运气通/ });
     await user.pointer([{ keys: '[TouchA>]', target: notch }, { keys: '[/TouchA]' }]);
-    expect(notch).toHaveAttribute('data-state', 'compact');
+    expect(notch).toHaveAccessibleName(/^展开运气通/);
+    await user.pointer([{ keys: '[TouchA>]', target: notch }, { keys: '[/TouchA]' }]);
+    expect(collapse).toHaveFocus();
+    expect(screen.getByRole('main')).toBeVisible();
+  });
+
+  it('restores on a single click in the preview body and retracts on window blur', async () => {
+    const user = userEvent.setup();
+    renderShell('/yunqi/current', <PanelSummary viewModel={snapshot} />);
+    const collapse = screen.getByRole('button', { name: '收起为贴顶刘海' });
+    await user.click(collapse);
+    const notch = screen.getByRole('button', { name: /^速览运气通/ });
     fireEvent.pointerEnter(notch, { pointerType: 'mouse' });
-    expect(notch).toHaveAttribute('data-state', 'preview');
+    expect(notch).toHaveAccessibleName(/^展开运气通/);
     act(() => { window.dispatchEvent(new Event('blur')); });
     expect(notch).toHaveAttribute('data-state', 'compact');
+    fireEvent.pointerEnter(notch, { pointerType: 'mouse' });
+    expect(notch).toHaveAccessibleName(/^展开运气通/);
+    fireEvent.click(within(notch).getByText(snapshot.annual));
+    expect(collapse).toHaveFocus();
   });
 
   it('keeps a working restore action if the native preview resize fails', async () => {

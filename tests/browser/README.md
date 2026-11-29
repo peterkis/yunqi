@@ -147,18 +147,19 @@ reference cells of equal height with at most two summary lines.
 The Tauri notch stays centered on the monitor's physical top edge. Compact and preview
 hosts measure 196 × 28 and 372 × 88 logical pixels. Each includes two 12px concave
 ears outside its 172px or 348px pure-black body. The browser suite checks both
-themes, transparent corners, top-edge hover, rapid re-entry, keyboard opening,
+themes, transparent corners, top-edge hover, compact seal and badge at 11px/400,
+whole-surface activation, rapid re-entry, keyboard opening,
 Escape, restoration and WCAG 2.1 A/AA. Windows checks measure native position
 and input separately from the browser's logical geometry. On an isolated Windows
 test desktop with the installed WebView smoke-test kit, start the tested binary
 with its local CDP endpoint and run `desktop/verify-window-geometry.ps1 -Phase Notch`.
 Set `YUNQI_TEST_EXE` to that executable and `YUNQI_TEST_DEBUG_ENDPOINT` when the
 endpoint differs from `http://127.0.0.1:19382`. The check moves the physical pointer
-to the top edge, verifies both native sizes and transparent hit regions, and restores
-the panel.
+to the top edge, verifies both native sizes and transparent hit regions, then single-clicks
+the seal, summary, bottom padding and painted ear to restore the panel.
 
-The suite discovers **132 flow/foundation/oracle tests in each of three motion
-projects + 22 capability tests + 170 visual/accessibility tests = 588 tests in
+The suite discovers **133 flow/foundation/oracle tests in each of three motion
+projects + 23 capability tests + 170 visual/accessibility tests + 2 notch motion tests = 594 tests in
 17 files**. These are test cases and repeated state checks,
 not independent clinical samples. Reproduce the inventory without launching a
 browser (global setup and browser assertions do not run):
@@ -222,8 +223,16 @@ explicit tabindex target in keyboard modality without activation. Exact 2px
 solid outline / 2px offset assertions retry automatically, including C1/C5's
 original regression assertions. Question and result announcement headings (both `tabindex="-1"`) omit the outline. On the specified-time route, the gate checks a visible underline on the focused control, its picker icon or the main heading instead of a rectangular ring.
 M1-a replaces D5's local values with shared motion tokens. Standard mode uses
-120ms interaction and 180ms disclosure transitions; reduced mode only permits
-opacity and color transitions up to 120ms, and off mode has zero durations.
+120ms interaction and 180ms disclosure transitions. Reduced page transitions
+use opacity or color for up to 120ms. A separate window geometry check
+covers the top-edge notch. A fresh profile starts with Standard selected.
+A real hover must paint intermediate widths on opening and closing even with
+a saved slow-frame sample. A separate flow checks that choosing Automatic
+survives a reload. In Standard the shell expands over 500ms after a 20ms
+lead. An automatic frame-rate or view-transition capability
+downgrade permits a 320ms opening and 220ms closing on the notch itself.
+System reduced motion in automatic mode and explicit reduced/off choices
+switch the silhouette immediately. Off mode sets all transitions to zero.
 Native disclosure remains instant outside full mode or when intrinsic-size
 interpolation is unavailable. The previously observed not-found initial stylesheet timing
 issue remains unconfirmed until a real browser run; the layout retry is kept.
