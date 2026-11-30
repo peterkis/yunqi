@@ -76,8 +76,9 @@
 
   --notch-content-enter: 320ms;
   --notch-content-exit: 120ms;
-  --notch-content-delay: 90ms;
+  --notch-content-delay: 80ms;
   --notch-content-stagger: 40ms;
+  --notch-light-fade: 120ms;
   --notch-light-open: 320ms;
   --notch-light-close: 220ms;
 }

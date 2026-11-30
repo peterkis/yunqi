@@ -1,7 +1,9 @@
 import { test, expect, expectTypeScale } from './fixtures.mjs';
 
+const invalidSizeMessage = 'Visible text uses the type scale for its surface and role';
+
 for (const [name, sizes, message] of [
-  ['an unapproved size', [13], 'Visible text uses only the approved type sizes'],
+  ['an unapproved size', [13], invalidSizeMessage],
   ['six approved sizes', [12, 14, 15, 20, 24, 30], 'Each screen uses at most five sizes'],
   ['mixed display alternatives', [24, 40], 'Each screen uses only one display size'],
 ]) {
@@ -30,5 +32,5 @@ test('typography gate ignores hidden and clipped text but includes closed summar
   expect(typography.samples.some(sample => sample.text === '可见摘要')).toBe(true);
   expect(typography.samples.some(sample => sample.text === '可见控件值')).toBe(true);
   await page.locator('input').evaluate(input => { input.style.fontSize = '13px'; });
-  await expect(expectTypeScale(page)).rejects.toThrow('Visible text uses only the approved type sizes');
+  await expect(expectTypeScale(page)).rejects.toThrow(invalidSizeMessage);
 });

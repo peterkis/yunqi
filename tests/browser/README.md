@@ -231,8 +231,8 @@ covers the top-edge notch. A fresh profile starts with Standard selected.
 A real hover must paint intermediate widths on opening and closing even with
 a saved slow-frame sample. A separate flow checks that choosing Automatic
 survives a reload. In Standard, separate width and height springs briefly overshoot before settling.
-The entering content starts after 90ms with a 40ms row stagger. An automatic frame-rate or view-transition capability
-downgrade permits a 320ms opening and 220ms closing on the notch itself.
+The entering content starts after 80ms with a 40ms row stagger. An automatic frame-rate or view-transition capability
+downgrade permits a 320ms opening and 220ms closing on the notch itself, while content fades using opacity over 120ms.
 System reduced motion in automatic mode and explicit reduced/off choices
 switch the silhouette immediately. Off mode sets all transitions to zero.
 Native disclosure remains instant outside full mode or when intrinsic-size

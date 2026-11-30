@@ -70,18 +70,24 @@ function animateLayer(layer: HTMLElement, entering: boolean, opening: boolean, m
     }
   }
   if (motion === 'none' || !layer.animate) return;
+  const easing = entering ? 'cubic-bezier(.2,.8,.2,1)' : 'cubic-bezier(.4,0,1,1)';
+  if (motion === 'light') {
+    layer.animate([{ opacity: from.opacity }, { opacity: layer.style.opacity }], {
+      duration: motionMilliseconds(layer, '--notch-light-fade'), easing,
+    });
+    return;
+  }
   const atRest = { filter: 'blur(0px)', transform: 'translateY(0px) scale(1)' };
-  const hidden = standard ? {
+  const hidden = {
     filter: `blur(${entering ? 12 : opening ? 6 : 8}px)`,
     transform: entering ? 'translateY(8px) scale(.96)' : opening ? 'translateY(0px) scale(.96)' : 'translateY(0px) scale(1)',
-  } : atRest;
-  const start = interrupted ? { ...from, ...(standard ? {} : atRest) }
+  };
+  const start = interrupted ? from
     : { ...(entering ? hidden : atRest), opacity: entering ? '0' : from.opacity };
   const end = { ...(entering ? atRest : hidden), opacity: entering ? '1' : '0' };
   const duration = motionMilliseconds(layer, entering ? '--notch-content-enter' : '--notch-content-exit');
-  layer.animate([start, end], { duration, delay, fill: 'backwards',
-    easing: entering ? 'cubic-bezier(.2,.8,.2,1)' : 'cubic-bezier(.4,0,1,1)' });
-  if (entering && standard) {
+  layer.animate([start, end], { duration, delay, fill: 'backwards', easing });
+  if (entering) {
     const stagger = motionMilliseconds(layer, '--notch-content-stagger');
     rows.forEach((row, index) => {
       for (const animation of row.getAnimations?.() ?? []) animation.cancel();
