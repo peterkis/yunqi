@@ -25,10 +25,11 @@
   /* Paint the viewport-sized surface itself. The nested main scrolls while
      this background stays continuous from the header through the footer. */
   background-color: var(--jade-canvas);
-  background-image:
+  --jade-backdrop:
     radial-gradient(ellipse 112% 46% at 99% 5%, var(--jade-glow-top), transparent 78%),
     radial-gradient(ellipse 124% 56% at -11% 43%, var(--jade-glow-mid), transparent 82%),
     radial-gradient(ellipse 108% 38% at 95% 80%, var(--jade-glow-low), transparent 85%);
+  background-image: var(--jade-backdrop);
 }
 
 /* Keep theme specificity equal to the base so contrast preferences win. */
@@ -73,7 +74,7 @@
     --jade-card-edge: var(--border-strong);
     --jade-card-shadow: none;
     --jade-segment-track: var(--surface-sunken);
-    background-image: none;
+    --jade-backdrop: none;
   }
 }
 

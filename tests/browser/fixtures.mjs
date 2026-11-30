@@ -292,6 +292,7 @@ export async function expectPanelLayout(page) {
         viewport: { width: innerWidth, height: innerHeight },
         panel: rect(panel), header: rect(panel.querySelector(':scope > header')),
         navigation: rect(panel.querySelector(':scope > .panel-shell__navigation')),
+        tabOverlap: panel.hasAttribute('data-tabs-overlay') ? panel.querySelector('.panel-shell__tabs').offsetHeight : 0,
         main: rect(main), footer: rect(panel.querySelector(':scope > footer')),
         actions: panel.querySelector(':scope > .panel-shell__actions') ? rect(panel.querySelector(':scope > .panel-shell__actions')) : null,
         mainClientWidth: main.clientWidth, mainScrollWidth: main.scrollWidth,
@@ -307,7 +308,7 @@ export async function expectPanelLayout(page) {
     expect(layout.header.height).toBe(52);
     expect(layout.footer.height).toBe(36);
     expect(layout.footer.bottom).toBe(layout.panel.bottom);
-    expect(layout.main.y).toBe(layout.navigation.bottom);
+    expect(layout.main.y).toBe(layout.navigation.bottom - layout.tabOverlap);
     if (layout.actions) {
       // 1-layout.md: optional action area = 40 button + 12 above and below, fixed between content and footer.
       expect(layout.main.bottom).toBe(layout.actions.y);

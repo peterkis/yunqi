@@ -19,15 +19,31 @@ export function BirthEditSheet({ children, closing, pending, onReturn, onExited 
   useLayoutEffect(() => {
     const node = dialog.current!;
     if (!closing) {
-      if (!node.open) {
-        if (node.showModal) node.showModal(); else node.setAttribute('open', '');
+      if (node.open) return;
+      // A second click on 修改 can reopen this same dialog while its pixels are leaving.
+      const interrupted = node.hasAttribute('data-closing') && motion === 'full';
+      if (interrupted) {
+        const amount = getComputedStyle(node).getPropertyValue('--birth-sheet-amount');
+        node.style.setProperty('--birth-sheet-amount', amount);
+        node.dataset.dragging = '';
+      }
+      delete node.dataset.closing;
+      if (node.showModal) node.showModal(); else node.setAttribute('open', '');
+      if (interrupted) {
+        // Commit the captured position before retargeting the entry transition.
+        getComputedStyle(node).getPropertyValue('--birth-sheet-amount');
+        delete node.dataset.dragging;
+        node.style.removeProperty('--birth-sheet-amount');
       }
       return;
     }
     drag.current = undefined;
-    delete node.dataset.dragging;
-    node.style.removeProperty('--birth-sheet-amount');
     if (node.open) {
+      const release = getComputedStyle(node).getPropertyValue('--birth-sheet-amount');
+      node.style.setProperty('--birth-sheet-release', release);
+      node.dataset.closing = '';
+      delete node.dataset.dragging;
+      node.style.removeProperty('--birth-sheet-amount');
       if (node.close) node.close(); else node.removeAttribute('open');
     }
     const duration = motion === 'full' ? motionMilliseconds(node, '--birth-sheet-close') : 0;
@@ -65,14 +81,17 @@ export function BirthEditSheet({ children, closing, pending, onReturn, onExited 
     if (!cancelled) move(event);
     drag.current = undefined;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-    const node = dialog.current!;
-    delete node.dataset.dragging;
-    node.style.removeProperty('--birth-sheet-amount');
-    // Cross a third of the sheet, capped for taller forms. Short pulls settle back.
-    if (!cancelled && !pending && active.travel >= Math.min(120, active.height / 3)) onReturn?.();
+    // On dismissal, keep the released position until the close animation captures it.
+    if (!cancelled && !pending && onReturn && active.travel >= Math.min(120, active.height / 3)) {
+      onReturn();
+    } else {
+      const node = dialog.current!;
+      delete node.dataset.dragging;
+      node.style.removeProperty('--birth-sheet-amount');
+    }
   }
 
-  return <dialog ref={dialog} className="birth-edit-sheet" data-lenis-prevent="" data-pending={pending || undefined} data-closing={closing || undefined}
+  return <dialog ref={dialog} className="birth-edit-sheet" data-lenis-prevent="" data-pending={pending || undefined}
     inert={closing || undefined} aria-hidden={closing || undefined} aria-label="修改出生信息" aria-modal="true"
     onCancel={event => { event.preventDefault(); if (!pending) onReturn?.(); }}
     onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); if (!pending) onReturn?.(); } }}

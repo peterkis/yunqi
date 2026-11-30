@@ -4,6 +4,7 @@ import { Moon, Sun } from 'lucide-react';
 import { getPanelRoute, navigationItems } from '../../app/routes';
 import { PanelNavigation } from '../../app/PanelNavigation';
 import { BackToTop } from './BackToTop';
+import { attachScrollTabs } from '../../lib/scroll-tabs';
 import { attachDisclosureScroll } from '../../lib/disclosure-scroll';
 import type { PanelSummaryViewModel } from '../../features/yunqi/presentation/panel-summary';
 import { useTheme } from '../../providers/ThemeProvider';
@@ -65,10 +66,17 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
   const title = view?.drilldown?.title ?? route.title;
   const viewActions = view?.actions ?? actions;
   const mainRef = useRef<HTMLElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
   const collapseRef = useRef<HTMLButtonElement>(null);
   const expandRef = useRef<HTMLButtonElement>(null);
   const wasCollapsed = useRef(false);
   const [hostError, setHostError] = useState(false);
+
+  useLayoutEffect(() => {
+    if (phase === 'expanded' && mainRef.current && tabsRef.current) {
+      return attachScrollTabs(mainRef.current, tabsRef.current);
+    }
+  }, [phase, pathname]);
 
   useLayoutEffect(() => {
     if (mainRef.current && phase === 'expanded') return attachDisclosureScroll(mainRef.current, level);
@@ -124,6 +132,15 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
     wasCollapsed.current = collapsed;
   }, [collapsed]);
 
+  const secondaryHeader = view?.drilldown
+    ? <section className="panel-shell__drilldown" aria-label="页面导航">
+        <PanelHeader variant="drilldown" title={view.drilldown.toolbarActions ? '' : view.drilldown.title}
+          actions={view.drilldown.toolbarActions} onBack={view.drilldown.onBack} />
+      </section>
+    : route.kind === 'drilldown' && <section className="panel-shell__drilldown" aria-label="页面导航">
+        <PanelHeader variant="drilldown" title={route.title} subtitle={route.subtitle} onBack={() => navigate(route.backTo, { state: route.backState })} />
+      </section>;
+
   return (
     <PanelSummaryContext.Provider value={setSummary}>
     <PanelViewContext.Provider value={setView}>
@@ -144,15 +161,14 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
             </Button>
           </>} />
           <div className="panel-shell__navigation">
-            {route.kind === 'segment' && <SegmentedNav segments={navigationItems} label="工作台导航" />}
-            {view?.drilldown
-              ? <section className="panel-shell__drilldown" aria-label="页面导航">
-                  <PanelHeader variant="drilldown" title={view.drilldown.toolbarActions ? '' : view.drilldown.title}
-                    actions={view.drilldown.toolbarActions} onBack={view.drilldown.onBack} />
-                </section>
-              : route.kind === 'drilldown' && <section className="panel-shell__drilldown" aria-label="页面导航">
-                  <PanelHeader variant="drilldown" title={route.title} subtitle={route.subtitle} onBack={() => navigate(route.backTo, { state: route.backState })} />
-                </section>}
+            {route.kind === 'segment'
+              ? <div className="panel-shell__nav-surface">
+                  <div ref={tabsRef} className="panel-shell__tabs">
+                    <SegmentedNav segments={navigationItems} label="工作台导航" />
+                  </div>
+                  {secondaryHeader}
+                </div>
+              : secondaryHeader}
           </div>
           <main className="panel-shell__content" id="workbench-content" ref={mainRef} tabIndex={0} aria-label={title}>{children}</main>
           {viewActions && <div className="panel-shell__actions">{viewActions}</div>}

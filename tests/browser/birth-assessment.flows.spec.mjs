@@ -222,6 +222,14 @@ test('birth overlay motion keeps the modal centred and the edit sheet follows th
   await compareBirth(page);
   await page.evaluate(() => {
     window.birthOverlayTimings = [];
+    document.addEventListener('animationstart', event => {
+      if (event.animationName !== 'birth-sheet-dismiss') return;
+      const effect = event.target.getAnimations().find(animation => animation.animationName === event.animationName)?.effect;
+      if (effect) {
+        window.birthOverlayTimings.push([event.animationName, effect.getTiming().duration, effect.getTiming().delay]);
+        window.birthSheetRelease = Number(getComputedStyle(event.target).getPropertyValue('--birth-sheet-release'));
+      }
+    });
     document.addEventListener('transitionrun', event => {
       if (!['--birth-modal-amount', '--birth-sheet-amount'].includes(event.propertyName)) return;
       const effect = event.target.getAnimations().find(animation => animation.transitionProperty === event.propertyName)?.effect;
@@ -270,12 +278,79 @@ test('birth overlay motion keeps the modal centred and the edit sheet follows th
   await expect(page.locator('.birth-edit-sheet')).toHaveCount(0);
   const timings = await page.evaluate(() => window.birthOverlayTimings);
   if (motionMode === 'full') {
+    expect(await page.evaluate(() => window.birthSheetRelease)).toBeCloseTo(1 - 140 / original.height, 3);
     expect(timings).toEqual(expect.arrayContaining([
       ['--birth-modal-amount', 320, 0], ['--birth-modal-amount', 280, 0],
-      ['--birth-sheet-amount', 400, 50], ['--birth-sheet-amount', 600, 0],
+      ['--birth-sheet-amount', 400, 50], ['birth-sheet-dismiss', 600, 0],
     ]));
   } else expect(timings).toEqual([]);
   await expect(page.getByRole('table').first()).toBeVisible();
+});
+
+test('focused birth sheet follows the reference position and scrim throughout entry and dismissal', async ({ page, motionMode }) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await page.goto('/yunqi/birth');
+  await compareBirth(page);
+  const modify = page.getByRole('button', { name: '修改', exact: true });
+  if (motionMode !== 'full') {
+    await modify.click();
+    const sheet = page.getByRole('dialog', { name: '修改出生信息' });
+    await expect(sheet.getByRole('textbox', { name: '年', exact: true })).toBeFocused();
+    expect(await sheet.evaluate(node => node.getAnimations().length)).toBe(0);
+    await expect(sheet).toHaveCSS('background-color', 'rgba(18, 20, 28, 0.36)');
+    await page.keyboard.press('Escape');
+    await expect(modify).toBeFocused();
+    return;
+  }
+  const curves = await modify.evaluate(async trigger => {
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    trigger.click();
+    await nextFrame();
+    const dialog = document.querySelector('.birth-edit-sheet');
+    const panel = dialog.querySelector('.birth-sheet__panel');
+    async function sample(find, times, holdAt) {
+      let animation;
+      for (let i = 0; i < 8 && !animation; i++) {
+        await nextFrame();
+        animation = dialog.getAnimations().find(find);
+      }
+      if (!animation) throw new Error(`Sheet has no ${dialog.open ? 'entry' : 'exit'} animation`);
+      await animation.ready;
+      animation.pause();
+      await animation.ready;
+      const samples = times.map(time => {
+        animation.currentTime = time;
+        const box = panel.getBoundingClientRect();
+        const alpha = getComputedStyle(dialog).backgroundColor.match(/([.\d]+)\)$/)[1];
+        return { time, height: box.height, top: box.top, bottom: dialog.getBoundingClientRect().bottom,
+          alpha: Number(alpha), scrollTop: dialog.scrollTop };
+      });
+      if (holdAt === undefined) animation.finish();
+      else animation.currentTime = holdAt;
+      return samples;
+    }
+    const opening = await sample(anim => anim.transitionProperty === '--birth-sheet-amount', [0, 50, 150, 250, 350, 450]);
+    const focused = document.activeElement.getAttribute('aria-label');
+    dialog.querySelector('[aria-label="关闭修改"]').click();
+    await nextFrame();
+    const closing = await sample(anim => anim.animationName === 'birth-sheet-dismiss', [0, 150, 300, 450, 599], 300);
+    const before = panel.getBoundingClientRect().top;
+    trigger.click();
+    await nextFrame();
+    const after = panel.getBoundingClientRect().top;
+    return { opening, closing, focused, reopenJump: after - before };
+  });
+  expect(curves.focused).toBe('年');
+  expect(Math.abs(curves.reopenJump), 'reopening midway preserves the painted position').toBeLessThan(.15);
+  for (const opening of [true, false]) {
+    for (const frame of opening ? curves.opening : curves.closing) {
+      const t = opening ? Math.max(0, (frame.time - 50) / 400) : frame.time / 600;
+      const amount = opening ? 1 - (1 - t) ** 3 : t < .5 ? 1 - 4 * t ** 3 : 4 * (1 - t) ** 3;
+      expect(frame.scrollTop).toBe(0);
+      expect(Math.abs(frame.top - (frame.bottom - frame.height * amount)), `top at ${frame.time}ms`).toBeLessThan(.15);
+      expect(Math.abs(frame.alpha - .36 * amount), `scrim at ${frame.time}ms`).toBeLessThan(.003);
+    }
+  }
 });
 
 test('the 542 by 191 reference sheet is 136px tall and the full birth form submits at 400 by 640', async ({ page }, testInfo) => {

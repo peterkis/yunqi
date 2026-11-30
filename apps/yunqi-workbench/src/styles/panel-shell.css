@@ -67,6 +67,60 @@
   padding: var(--space-3) var(--space-4) 0;
 }
 
+/* The bar paints above the native scroller once more reading room is needed.
+   Equal margin and padding keep every reading anchor and the scroll limit
+   unchanged as the scrollport takes over the space left by the bar. */
+.panel-shell__navigation:has(.panel-shell__tabs) {
+  position: relative;
+  z-index: 1;
+  overflow: clip;
+  padding: 0;
+  pointer-events: none;
+}
+.panel-shell__tabs {
+  padding: var(--space-3) var(--space-4) 0;
+  pointer-events: auto;
+}
+.panel-shell__nav-surface > .panel-shell__drilldown {
+  padding-inline: var(--space-4);
+  pointer-events: auto;
+}
+.panel-shell[data-tabs-overlay] .panel-shell__content {
+  margin-block-start: calc(-1 * var(--panel-tabs-height));
+  padding-block-start: calc(var(--space-3) + var(--panel-tabs-height));
+  scroll-padding-block-start: var(--panel-tabs-height);
+}
+.panel-shell[data-tabs-overlay] :is(.panel-shell__tabs, .panel-shell__nav-surface > .panel-shell__drilldown) {
+  background-color: var(--jade-canvas);
+  background-image: var(--jade-backdrop);
+  background-size: 100% max(var(--panel-min-height), 100dvh);
+  background-position-y: calc(-1 * var(--header-height));
+}
+.panel-shell[data-tabs-hidden] .panel-shell__nav-surface {
+  transform: translateY(calc(-1 * var(--panel-tabs-height)));
+}
+.panel-shell[data-tabs-hidden] .panel-shell__tabs { pointer-events: none; }
+.panel-shell[data-tabs-hidden] .panel-shell__content { scroll-padding-block-start: 0; }
+/* A user's OS setting applies to these tabs even if the rest of the panel
+   uses the explicit standard motion preset. The off preset stays immediate. */
+.panel-shell { --tabs-timing: 300ms cubic-bezier(0.2, 0.7, 0.3, 1); }
+[data-motion="full"] .panel-shell { --tabs-effect: slide; }
+[data-motion="reduced"] .panel-shell { --tabs-effect: fade; }
+@media (prefers-reduced-motion: reduce) {
+  [data-motion="full"] .panel-shell { --tabs-effect: fade; }
+}
+@container workbench style(--tabs-effect: slide) {
+  .panel-shell__nav-surface { transition: transform var(--tabs-timing); }
+}
+@container workbench style(--tabs-effect: fade) {
+  .panel-shell__nav-surface > .panel-shell__tabs { transition: opacity var(--tabs-timing); }
+  .panel-shell[data-tabs-hidden] .panel-shell__nav-surface { transform: none; }
+  [data-tabs-hidden] .panel-shell__tabs { opacity: 0; }
+  [data-tabs-hidden] .panel-shell__nav-surface > .panel-shell__drilldown {
+    transform: translateY(calc(-1 * var(--panel-tabs-height)));
+  }
+}
+
 .panel-shell__drilldown { margin: 0; }
 .panel-shell__drilldown .ds-panel-header { padding: 0; }
 

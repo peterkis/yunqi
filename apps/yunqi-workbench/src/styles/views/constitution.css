@@ -163,6 +163,7 @@
   inset: calc(-1 * var(--constitution-hairline));
   z-index: -1;
   overflow: hidden;
+  container-type: size;
   border-radius: inherit;
   pointer-events: none;
   color: var(--accent);
@@ -170,23 +171,28 @@
     color-mix(in srgb, currentColor 16%, transparent),
     color-mix(in srgb, currentColor 6%, transparent) 48%, transparent);
 }
-.constitution-edition-art[data-edition="female"] { color: var(--element-earth); }
+.constitution-edition-art[data-edition="female"] {
+  color: var(--element-earth);
+  /* Venus is narrower and its cross sits lower within the shared viewBox. */
+  --edition-hover-scale: 4.25;
+  --edition-hover-y: 20cqh;
+}
 .constitution-edition-art svg {
   position: absolute;
-  inset-block-start: calc(-1 * var(--space-1));
-  inset-inline-end: var(--space-0_5);
-  width: min(44%, calc(3 * var(--space-6)));
-  height: auto;
-  max-height: 44%;
+  left: 79%;
+  top: 18%;
+  width: 40cqmax;
+  height: 40cqmax;
+  translate: -50% -50%;
   opacity: .13;
 }
 /* MotionProvider resolves system preferences and the explicit app setting. */
 @media (hover: hover) and (pointer: fine) {
   [data-motion="full"] .constitution-edition-art svg {
-    transition: transform var(--motion-slow) var(--ease-standard);
+    transition: transform var(--motion-emphasis) var(--ease-standard);
   }
   [data-motion="full"] .constitution-sex button:hover .constitution-edition-art svg {
-    transform: translate(calc(-1 * var(--space-1)), var(--space-0_5)) scale(1.1);
+    transform: translate(-29cqw, var(--edition-hover-y, 32cqh)) scale(var(--edition-hover-scale, 3.5));
   }
 }
 @media (prefers-contrast: more), (forced-colors: active) {
