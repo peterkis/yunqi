@@ -281,6 +281,57 @@ test.describe('M1-e environment-related CPU sampling', () => {
   });
 });
 
+test('tab feedback settles on the latest selection when reversed mid-flight', async ({ page, motionMode }, testInfo) => {
+  await page.goto('/src/test/design-foundations.html');
+  const nav = page.getByRole('navigation', { name: '视图', exact: true });
+  await expectIndicatorAligned(page, nav);
+  const last = nav.getByRole('link', { name: '体质量表' });
+  if (motionMode !== 'full') {
+    await last.press('Enter');
+    await expect(last).toHaveAttribute('aria-current', 'page');
+    await expect(nav.locator('.ds-segmented-nav__thumb')).toHaveCSS('animation-name', 'none');
+    await expectIndicatorAligned(page, nav);
+    return;
+  }
+  // Seek the live CSS animations inside the start event so frame-rate variance
+  // cannot hide a short recoil. Reverse the actual navigation at its first peak.
+  const frames = await nav.evaluateHandle(track => {
+    const samples = [];
+    const indicator = track.querySelector('.motion-segment-indicator');
+    track.addEventListener('animationstart', event => {
+      if (event.animationName !== 'nav-thumb-settle') return;
+      const thumb = event.target;
+      const squash = thumb.getAnimations().find(animation => animation.animationName === event.animationName);
+      const slide = indicator.getAnimations().find(animation => animation.transitionProperty === 'transform');
+      if (!slide || !squash) { samples.push({ missingMotion: true }); return; }
+      const link = track.querySelector('[aria-current="page"]');
+      const target = link.getBoundingClientRect();
+      const frame = fraction => {
+        for (const animation of [slide, squash]) animation.currentTime = animation.effect.getTiming().duration * fraction;
+        return { offset: indicator.getBoundingClientRect().x - target.x, scale: getComputedStyle(thumb).scale };
+      };
+      samples.push({ label: link.textContent, moving: frame(.30), peak: frame(.62) });
+      if (samples.length === 1) track.querySelector('a').click();
+    });
+    return samples;
+  });
+  try {
+    await last.press('Enter');
+    await expect.poll(() => frames.evaluate(samples => samples.length)).toBe(2);
+    const samples = await frames.jsonValue();
+    await testInfo.attach('tab-rebound-frames', { body: JSON.stringify(samples), contentType: 'application/json' });
+    expect(samples.map(sample => sample.label)).toEqual(['体质量表', '当下运气']);
+    for (const sample of samples) {
+      expect(sample.moving.scale).toBe('1 0.98');
+      expect(sample.peak.scale).toBe('0.98 1');
+    }
+    expect(samples[0].peak.offset).toBeGreaterThan(0.5);
+    expect(samples[1].peak.offset).toBeLessThan(-0.5);
+    await expect(nav.getByRole('link', { name: '当下运气' })).toHaveAttribute('aria-current', 'page');
+    await expectIndicatorAligned(page, nav);
+  } finally { await frames.dispose(); }
+});
+
 test('segmented indicators align after selection and narrow resize across tabs, reading scopes and sex', async ({ page, motionMode }, testInfo) => {
   async function checkResize(track) {
     await expectIndicatorAligned(page, track);
@@ -302,7 +353,11 @@ test('segmented indicators align after selection and narrow resize across tabs, 
     } else await expect(page.getByRole('main')).toBeFocused();
     await expect.poll(() => page.getByRole('main').evaluate(element => element.scrollTop)).toBe(0);
     await expect(tabs.locator('.motion-segment-indicator')).toHaveCSS('transition-duration', motionMode === 'full' ? '0.18s, 0.18s' : '0s');
+    const thumb = tabs.locator('.ds-segmented-nav__thumb');
+    await expect(thumb).toHaveCSS('animation-name', motionMode === 'full' ? 'nav-thumb-settle' : 'none');
+    if (motionMode === 'full') await expect(thumb).toBeVisible();
     await checkResize(tabs);
+    await expect(thumb).toHaveCSS('animation-name', 'none');
     // Inspect retained-session rectangles after navigation and resize settle.
     await waitForAnimations(page);
     const hiddenSessions = page.locator('.retained-session[hidden]');

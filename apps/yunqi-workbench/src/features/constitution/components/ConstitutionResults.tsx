@@ -62,10 +62,12 @@ export function ConstitutionResults({ assessment, context, children, reveal = fa
             </div>;
           })}
         </div> : null}
-        <div className="constitution-standards constitution-meta num" id={standardsId} hidden={!standardsOpen}>
-          <p>转化分 = 100 ×（原始分 − 条目数）÷（4 × 条目数）</p>
-          <p>偏颇质：转化分 ≥40 为“是”，≥30 且 &lt;40 为“倾向是”。</p>
-          <p>平和质本类须 ≥60。在此前提下，其余均 &lt;30 为“是”；其余均 &lt;40 且未达前项为“基本是”。</p>
+        <div id={standardsId} data-disclosure-panel="" hidden={!standardsOpen} inert={!standardsOpen}>
+          <div className="constitution-standards constitution-meta num">
+            <p>转化分 = 100 ×（原始分 − 条目数）÷（4 × 条目数）</p>
+            <p>偏颇质：转化分 ≥40 为“是”，≥30 且 &lt;40 为“倾向是”。</p>
+            <p>平和质本类须 ≥60。在此前提下，其余均 &lt;30 为“是”；其余均 &lt;40 且未达前项为“基本是”。</p>
+          </div>
         </div>
       </section>
       <section className="constitution-card constitution-score-card" aria-label="九种体质转化分">

@@ -23,9 +23,10 @@ export function BirthComparisonPage({ comparison, onAssess, onDiscardAssessment 
 }) {
   const visible = useSessionVisible();
   const guideId = useId();
-  const [openGuides, setOpenGuides] = useState<readonly number[]>([]);
+  // A candidate's interpretation is mounted on first request and retained for a smooth close.
+  const [guides, setGuides] = useState<Record<number, boolean | undefined>>({});
   function toggleGuide(index: number) {
-    setOpenGuides(open => open.includes(index) ? open.filter(item => item !== index) : [...open, index]);
+    setGuides(previous => ({ ...previous, [index]: !previous[index] }));
   }
   const { result, isPending: pending } = comparison;
   const reading = useMatch('/yunqi/birth/classics') !== null;
@@ -55,7 +56,7 @@ export function BirthComparisonPage({ comparison, onAssess, onDiscardAssessment 
     setCleared(true);
   }
   function clearSession() {
-    setOpenGuides([]);
+    setGuides({});
     comparison.reset(); onDiscardAssessment(); setEditor(undefined); setSubmitted(undefined);
     clearDraft();
   }
@@ -91,7 +92,7 @@ export function BirthComparisonPage({ comparison, onAssess, onDiscardAssessment 
     setComparisonDateChanged(false);
     const onSuccess = () => {
       sheetOpener.current = null;
-      setOpenGuides([]);
+      setGuides({});
       setSubmitted(request);
       onDiscardAssessment();
       setEditor(undefined);
@@ -143,11 +144,11 @@ export function BirthComparisonPage({ comparison, onAssess, onDiscardAssessment 
                       </div>
                     ) : <p className="birth-candidate-time birth-note">出生时刻：<YunQiTimeDisplay value={candidate.birthTime!} variant="compact" /></p>)}
                     <BirthComparisonTable candidate={candidate} current={result} />
-                    <RelationReadingSummary expanded={openGuides.includes(index)} controls={`${guideId}-${index}`}
+                    <RelationReadingSummary expanded={Boolean(guides[index])} controls={`${guideId}-${index}`}
                       onToggle={() => toggleGuide(index)} />
                   </div>
-                  <div className="birth-relation-details" id={`${guideId}-${index}`} hidden={!openGuides.includes(index)}>
-                    {openGuides.includes(index) && <BirthRelationOverview rows={candidate.rows} />}
+                  <div data-disclosure-panel="" id={`${guideId}-${index}`} hidden={!guides[index]} inert={!guides[index]}>
+                    {guides[index] !== undefined && <div className="birth-relation-details"><BirthRelationOverview rows={candidate.rows} /></div>}
                   </div>
                 </article>
               ))}

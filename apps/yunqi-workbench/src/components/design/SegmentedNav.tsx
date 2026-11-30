@@ -30,7 +30,9 @@ export function SegmentedNav({
       className={`ds-segmented-nav motion-segments${compact ? ' ds-segmented-nav--compact' : ''}`}
       aria-label={label}
     >
-      <span className="motion-segment-indicator" aria-hidden="true" />
+      <span className="motion-segment-indicator" aria-hidden="true">
+        <span key={pathname} className="ds-segmented-nav__thumb" />
+      </span>
       {segments.map((segment) => (
         <NavLink
           className="ds-segmented-nav__link"

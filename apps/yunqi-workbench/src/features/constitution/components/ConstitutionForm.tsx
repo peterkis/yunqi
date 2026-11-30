@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { ArrowLeft, ArrowRight, Mars, Venus } from 'lucide-react';
 import { Button } from '../../../components/design/Button';
 import { InlineText } from '../../../components/design/InlineText';
@@ -36,6 +36,21 @@ const editions = ([
   </>,
 }));
 
+function frameAnswerPrompt(heading: HTMLHeadingElement, preservePosition: boolean) {
+  if (heading.ownerDocument.activeElement !== heading) return;
+  const screen = heading.closest<HTMLElement>('.constitution-question-screen');
+  const viewport = heading.closest<HTMLElement>('.panel-shell__content');
+  const slot = heading.parentElement;
+  if (!screen || !viewport || !slot) return;
+  const bounds = viewport.getBoundingClientRect();
+  const prompt = slot.getBoundingClientRect();
+  if (preservePosition && prompt.top >= bounds.top && prompt.bottom <= bounds.bottom) return;
+  // Frame the complete task when it fits. At large text sizes, reveal the
+  // prompt first and let the clinician scroll to the choices.
+  const target = screen.offsetHeight <= viewport.clientHeight ? screen : slot;
+  target.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+}
+
 export interface ConstitutionFormProps {
   readonly questionnaire: ConstitutionQuestionnaireViewModel;
   readonly context?: ConstitutionContextViewModel;
@@ -63,6 +78,7 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, acti
   // A delayed advance must not pull focus back if the user has moved elsewhere
   // (e.g. drilled into 原文 and returned) during ANSWER_HOLD_MS.
   const keepFocus = useRef(false);
+  const preserveAnswerPosition = useRef(false);
   const submitting = useRef(false);
   const revision = useRef(0);
   const questionId = useId();
@@ -87,12 +103,20 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, acti
     if (!visible) return;
     if (keepFocus.current) keepFocus.current = false;
     else if (sex !== '' && !mutation.result) {
-      headingRef.current?.focus();
+      const heading = headingRef.current;
+      if (heading) {
+        const preservePosition = preserveAnswerPosition.current;
+        heading.focus({ preventScroll: true });
+        // PanelView publishes the result header/footer in this layout commit.
+        // Measure after the shell has applied those slots, before next input.
+        queueMicrotask(() => frameAnswerPrompt(heading, preservePosition));
+      }
     }
     else if (sex === '' && focusSex.current) {
       sexRef.current?.querySelector('button')?.focus();
       focusSex.current = false;
     }
+    preserveAnswerPosition.current = false;
   }, [sex, questionIndex, mutation.result !== undefined]);
   const dismissSexChange = useCallback(() => setConfirmingSexChange(false), []);
   useEffect(() => { if (!visible) dismissSexChange(); }, [visible, dismissSexChange]);
@@ -125,7 +149,10 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, acti
     setQuestionIndex(0);
   }
 
-  function requestSexChange() {
+  function requestSexChange(event: MouseEvent<HTMLButtonElement>) {
+    // The native invoker is inside the light-dismiss boundary. Session state
+    // drives show/hide so a tab change can close the same confirmation.
+    event.preventDefault();
     cancelAdvance();
     setConfirmingEnd(false);
     if (completed === 0) clearSex();
@@ -152,6 +179,7 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, acti
     cancelEnd();
     cancelAdvance();
     resetScoring();
+    preserveAnswerPosition.current = Boolean(question);
     setDirection('backward');
     setQuestionIndex((index) => Math.max(0, index - 1));
   }
@@ -169,6 +197,7 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, acti
       timer.current = undefined;
       const focused = document.activeElement;
       keepFocus.current = focused !== null && focused !== document.body && !form?.contains(focused);
+      preserveAnswerPosition.current = true;
       setDirection('forward');
       setQuestionIndex(questionIndex + 1);
       if (questionIndex + 1 === questions.length) score(nextAnswers);
@@ -258,7 +287,7 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, acti
                 <span>体质维度 · </span>
                 <span className="constitution-edition-badge" data-edition={sex}>{sex === 'male' ? '男性版' : '女性版'}</span>
                 <Button ref={changeSexRef} variant="text" disabled={mutation.isPending} onClick={requestSexChange}
-                  aria-haspopup={completed ? 'dialog' : undefined} aria-expanded={completed ? confirmingSexChange : undefined}
+                  popoverTarget={completed ? confirmationId : undefined} aria-haspopup={completed ? 'dialog' : undefined} aria-expanded={completed ? confirmingSexChange : undefined}
                   aria-controls={completed ? confirmationId : undefined}>更换</Button>
               </div>
               <span className="constitution-position num" role="img" aria-label={progress.label} aria-live="polite">已答 <b>{progress.completed}</b> / {progress.total}</span>
@@ -283,13 +312,17 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, acti
           ) : question ? (
             <div className="constitution-question-screen" data-direction={direction} onKeyDownCapture={(event) => { if (event.key === 'ArrowLeft' || event.key === 'Backspace') questionKey(event); }} onKeyDown={questionKey}>
               <div className="constitution-question-header">
-                <h3 key={question.id} id={questionId} className="constitution-question-title" tabIndex={-1} ref={headingRef}>{question.text}</h3>
+                <div className="constitution-prompt-slot">
+                  {/* Overlay the edition's prompts for intrinsic sizing at the current font and width. */}
+                  {questions.map(item => <span key={item.id} aria-hidden="true" data-prompt={item.text} />)}
+                  <h3 key={'active-' + question.id} id={questionId} className="constitution-question-title" tabIndex={-1} ref={headingRef}>{question.text}</h3>
+                </div>
                 <p id={helpId} className="constitution-meta num">
                   <span>请患者根据近一年的体验和感觉作答</span>{' '}
                   <span className="constitution-question-shortcuts"><InlineText>数字键 1–5 · ← 上一题</InlineText></span>
                 </p>
               </div>
-              <div key={question.id} role="radiogroup" aria-labelledby={questionId} aria-describedby={helpId}>
+              <div role="radiogroup" aria-labelledby={questionId} aria-describedby={helpId}>
                 {questionnaire.options.map((option, index) => (
                   <ScaleOption key={option.value} shortcut={option.value} label={option.label} description={option.description} showDegree
                     checked={answers[question.id] === option.value}

@@ -4,6 +4,7 @@ import { Moon, Sun } from 'lucide-react';
 import { getPanelRoute, navigationItems } from '../../app/routes';
 import { PanelNavigation } from '../../app/PanelNavigation';
 import { BackToTop } from './BackToTop';
+import { attachDisclosureScroll } from '../../lib/disclosure-scroll';
 import type { PanelSummaryViewModel } from '../../features/yunqi/presentation/panel-summary';
 import { useTheme } from '../../providers/ThemeProvider';
 import { useMotionLevel, useMotionPreference } from '../../providers/MotionProvider';
@@ -68,6 +69,10 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
   const expandRef = useRef<HTMLButtonElement>(null);
   const wasCollapsed = useRef(false);
   const [hostError, setHostError] = useState(false);
+
+  useLayoutEffect(() => {
+    if (mainRef.current && phase === 'expanded') return attachDisclosureScroll(mainRef.current, level);
+  }, [level, phase, pathname]);
 
   useLayoutEffect(() => {
     const main = mainRef.current;

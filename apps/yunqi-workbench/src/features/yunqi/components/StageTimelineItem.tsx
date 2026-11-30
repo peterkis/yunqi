@@ -1,4 +1,3 @@
-import type { Ref } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { Button } from '../../../components/design/Button';
 import { ElementDot } from '../../../components/design/ElementDot';
@@ -11,12 +10,11 @@ import { CurrentElementValue, CurrentTimeRange } from './CurrentYunQiParts';
 interface StageTimelineItemProps {
   readonly isExpanded: boolean;
   readonly onToggle: () => void;
-  readonly rootRef: Ref<HTMLElement>;
   readonly step: CurrentSixQiStageViewModel | MovementViewModel;
   readonly rootId: string;
 }
 
-export function StageTimelineItem({ isExpanded, onToggle, rootRef, step, rootId }: StageTimelineItemProps) {
+export function StageTimelineItem({ isExpanded, onToggle, step, rootId }: StageTimelineItemProps) {
   const detailId = `${rootId}-details`;
   const labelId = `${rootId}-label`;
   const Chevron = isExpanded ? ChevronUp : ChevronDown;
@@ -26,7 +24,7 @@ export function StageTimelineItem({ isExpanded, onToggle, rootRef, step, rootId 
     label: step.relation.traditionalLabel.replace('，', ' · '),
     explanation: [step.relation.qi.label, step.relation.element.label, step.relation.direction.label].join(' · '),
   } : step.relation;
-  return <article id={rootId} ref={rootRef} className={isQi ? 'current-stage-row' : 'current-stage-row current-period'} data-expanded={isExpanded}>
+  return <article id={rootId} data-disclosure-row="" className={isQi ? 'current-stage-row' : 'current-stage-row current-period'} data-expanded={isExpanded}>
     <div className="current-stage-row__heading">
       <div className="current-stage-row__title">
         <h3>{step.guestElement ? <ElementDot compact semanticTitle element={step.guestElement} label={step.name} /> : step.name}</h3>
@@ -38,7 +36,7 @@ export function StageTimelineItem({ isExpanded, onToggle, rootRef, step, rootId 
         {isExpanded && '详情'}<Chevron aria-hidden="true" />
       </Button>
     </div>
-    <div id={detailId} role="region" aria-labelledby={labelId} hidden={!isExpanded}>
+    <div id={detailId} data-disclosure-panel="" role="region" aria-labelledby={labelId} hidden={!isExpanded} inert={!isExpanded}>
       <h4 id={labelId} className="visually-hidden">{step.name}详情</h4>
       <div className="current-stage-comparison">
         <dl><dt>{isQi ? '主气' : '主运'}</dt><dd><CurrentElementValue element={step.hostElement} label={isQi ? step.hostQi : step.hostLabel} /></dd></dl>

@@ -462,7 +462,7 @@ describe('ConstitutionForm', () => {
     expect(screen.getByRole('img', { name: /当前第 1 题/ })).toBeVisible();
   });
 
-  it('confirms before clearing, cancels with a button or Esc, and restores focus and the same answers', async () => {
+  it('retains confirmation, Escape and focus in clients without native anchored popovers', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { client } = renderForm();
     await user.click(screen.getByRole('radio', { name: '男性量表' }));

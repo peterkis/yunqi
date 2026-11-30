@@ -25,6 +25,27 @@
     width var(--motion-base) var(--ease-standard);
 }
 
+/* Keep the translation on a persistent layer so another selection retargets
+   it in flight. Only the painted thumb compresses; link geometry stays fixed. */
+[data-motion="full"] .ds-segmented-nav[data-indicator-animated="true"] > .motion-segment-indicator {
+  background: transparent;
+  box-shadow: none;
+  transition-timing-function: linear(0, .43 18%, .82 36%, 1.012 62%, .997 82%, 1), var(--ease-standard);
+}
+[data-motion="full"] .ds-segmented-nav[data-indicator-animated="true"] .ds-segmented-nav__thumb {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--jade-segment-selected, var(--surface-card));
+  box-shadow: var(--shadow-segment);
+  animation: nav-thumb-settle var(--motion-base) var(--ease-standard);
+}
+@keyframes nav-thumb-settle {
+  0%, 100% { scale: 1; }
+  30% { scale: 1 var(--motion-press-scale); }
+  62% { scale: var(--motion-press-scale) 1; }
+}
+
 /* Only the content and the drilldown title get route snapshots. Disabling the
    default root snapshot leaves the application bar and disclaimer stationary. */
 :root { view-transition-name: none; }

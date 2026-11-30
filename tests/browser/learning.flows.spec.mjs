@@ -356,6 +356,8 @@ for (const theme of ['light', 'dark']) {
       const before = await question.boundingBox();
       await change.click();
       await expect(confirmation).toBeVisible();
+      await expect(confirmation).toHaveAttribute('popover', 'auto');
+      expect(await confirmation.evaluate(node => node.matches(':popover-open'))).toBe(true);
       await expect(page.getByRole('button', { name: '取消', exact: true })).toBeFocused();
       await waitForAnimations(page);
       if (testInfo.project.use.motionMode === 'full') await expect(confirmation).toHaveAttribute('data-test-saw-expansion', 'yes');
@@ -376,6 +378,10 @@ for (const theme of ['light', 'dark']) {
       await expect(page.getByRole('form', { name: '中医体质量表', exact: true }).locator('.constitution-position')).toHaveAttribute('aria-label', /当前第 2 题/);
       await expect(page.getByRole('img', { name: /已答 1 \/ 26/ })).toBeVisible();
     }
+    await change.click();
+    await expect(confirmation).toBeVisible();
+    await change.click();
+    await expect(confirmation).toHaveCount(0);
     await change.click();
     const option = page.getByRole('radio', { name: '4 经常（相当）', exact: true });
     await option.click();

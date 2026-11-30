@@ -45,6 +45,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
   const shake = useRef<Animation | undefined>(undefined);
   const monthGroup = useId();
   const statusId = useId();
+  const timePanelId = useId();
   const hourField = useRef<HTMLInputElement>(null);
   const previousTimeFor = useRef(storedDraft.timeFor);
   const [modeConversion, setModeConversion] = useState<{ draft: BirthDraft; date: string; referenceDate?: string }>();
@@ -125,7 +126,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
     return () => { shake.current?.cancel(); if (sheet?.open) sheet.close?.(); };
   }, [variant, initialFocus]);
   useEffect(() => {
-    if (draft.timeFor && draft.timeFor !== previousTimeFor.current) hourField.current?.focus();
+    if (draft.timeFor && draft.timeFor !== previousTimeFor.current) hourField.current?.focus({ preventScroll: true });
     previousTimeFor.current = draft.timeFor;
   }, [draft.timeFor]);
   useEffect(() => { if (error) inputs.current[slot]?.focus(); }, [error]);
@@ -379,7 +380,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
                 {inline && badge && (!ageMode || adjustment || draft.calendar === 'lunar') && <> · <span>{badge}</span></>}
               </> : hint}
           </div>
-          {!failure && !inputBlocked && timeAvailable && <button type="button" className="birth-entry__time-toggle" aria-expanded={knowsTime}
+          {!failure && !inputBlocked && timeAvailable && <button type="button" className="birth-entry__time-toggle" aria-expanded={knowsTime} aria-controls={timePanelId}
             onClick={() => onEdit({ ...draft, timeFor: knowsTime ? undefined : selected?.birthDate, time: '' })}>{knowsTime ? '时刻不详' : '补录时刻 ›'}</button>}
         </div>
         {!otherFailure && hasChoices && matches && <fieldset className="birth-entry__matches"><legend>选择对应公历日期</legend>
@@ -388,9 +389,11 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
               ...(draft.timeFor === item.birthDate ? { timeFor: draft.timeFor, time: draft.time } : {}) })} />{item.lunarLabel} · {item.birthDate}</label>)}
           {!selected && !ageMode && <Button variant="text" disabled={inputBlocked} onClick={() => year && onConfirm({ year })}>仅按年份对照</Button>}
         </fieldset>}
-        {!failure && timeAvailable && knowsTime && <p className="birth-entry__boundaries">{selected?.boundaries.map(item => item.label + ' ' + item.at.localTime.slice(11, 19)).join(' · ')}</p>}
-        {!failure && !inputBlocked && timeAvailable && knowsTime && <label className="birth-entry__time">出生时刻<input ref={hourField} type="time" step="1" value={draft.time}
-          onChange={event => onEdit({ ...draft, time: event.target.value })} /></label>}
+        <div id={timePanelId} data-disclosure-panel="" hidden={!knowsTime} inert={!knowsTime}>
+          {!failure && timeAvailable && <p className="birth-entry__boundaries">{selected?.boundaries.map(item => item.label + ' ' + item.at.localTime.slice(11, 19)).join(' · ')}</p>}
+          {!failure && !inputBlocked && timeAvailable && <label className="birth-entry__time">出生时刻<input ref={hourField} type="time" step="1" disabled={!knowsTime} value={knowsTime ? draft.time : ''}
+            onChange={event => onEdit({ ...draft, time: event.target.value })} /></label>}
+        </div>
       </fieldset>
       </div>
       <div className="birth-entry__dock">

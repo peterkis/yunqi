@@ -3,6 +3,8 @@ import { test, expect, loadCurrent, screenshot } from './fixtures.mjs';
 import { expectMotionDurations, expectTransitionDuration, expectImmediateFocusRing } from './motion-helpers.mjs';
 import { expectTextContrast } from './visual-assertions.mjs';
 
+const disclosureDurations = level => level === 'full' ? Array(3).fill('0.18s') : [level === 'reduced' ? '0.12s' : '0s'];
+
 const tokens = JSON.parse(readFileSync('docs/design/design-system/tokens.json', 'utf8'));
 const surface = name => {
   const value = tokens.color.tokens.find(token => token.name === name).value;
@@ -67,7 +69,7 @@ for (const theme of ['light', 'dark']) {
     await expectTransitionDuration(page, detail);
     if (await page.evaluate(() => CSS.supports('interpolate-size', 'allow-keywords'))) {
       const level = await page.locator('.theme-root').getAttribute('data-motion');
-      await expect.poll(() => disclosure.evaluate(element => getComputedStyle(element, '::details-content').transitionDuration.split(',').map(value => value.trim()))).toEqual(level === 'full' ? ['0.18s', '0.18s', '0.18s'] : ['0s']);
+      await expect.poll(() => disclosure.evaluate(element => getComputedStyle(element, '::details-content').transitionDuration.split(',').map(value => value.trim()))).toEqual(disclosureDurations(level));
     }
     await disclosure.locator('summary').first().click();
 
@@ -136,7 +138,7 @@ for (const theme of ['light', 'dark']) {
     await expect(fullQuote).toBeVisible();
     if (await page.evaluate(() => CSS.supports('interpolate-size', 'allow-keywords'))) {
       await expect.poll(() => details.evaluate(element => getComputedStyle(element, '::details-content').opacity)).toBe('1');
-      await expect.poll(() => details.evaluate(element => getComputedStyle(element, '::details-content').transitionDuration.split(',').map(value => value.trim()))).toEqual((await page.locator('.theme-root').getAttribute('data-motion')) === 'full' ? ['0.18s', '0.18s', '0.18s'] : ['0s']);
+      await expect.poll(() => details.evaluate(element => getComputedStyle(element, '::details-content').transitionDuration.split(',').map(value => value.trim()))).toEqual(disclosureDurations(await page.locator('.theme-root').getAttribute('data-motion')));
     }
     await summary.click();
     await expect(details).not.toHaveAttribute('open');
@@ -147,7 +149,7 @@ for (const theme of ['light', 'dark']) {
     await expectMotionDurations(page);
     await expect(summary).toHaveCSS('transition-duration', '0s');
     if (await page.evaluate(() => CSS.supports('interpolate-size', 'allow-keywords'))) {
-      await expect.poll(() => details.evaluate(element => getComputedStyle(element, '::details-content').transitionDuration)).toBe('0s');
+      await expect.poll(() => details.evaluate(element => getComputedStyle(element, '::details-content').transitionDuration)).toBe(motionMode === 'off' ? '0s' : '0.12s');
     }
     // Preserve the same exact keyboard ring expectation when motion is reduced.
     await page.getByRole('button', { name: '返回修改' }).focus();

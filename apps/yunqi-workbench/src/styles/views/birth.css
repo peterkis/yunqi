@@ -268,7 +268,7 @@
 .birth-time-anchors dd { margin: var(--space-0_5) 0 0; font-size: var(--ts-body); color: var(--ink-primary); }
 .birth-time-anchors dd span { white-space: nowrap; }
 .birth-candidate-card > .relation-reading-summary { min-height: calc(var(--control-height) - var(--space-1)); }
-.birth-relation-details:not([hidden]) { display: grid; gap: var(--space-3); margin-top: var(--space-2_5); }
+.birth-relation-details { display: grid; gap: var(--space-3); padding-top: var(--space-2_5); }
 .birth-matrix { padding: var(--space-3_5); background-color: var(--surface-card); }
 .jade-surface .birth-matrix.jade-card { background-color: var(--reading-insight-surface); }
 .birth-matrix header, .birth-matrix__counts { display: flex; flex-wrap: wrap; align-items: center; }

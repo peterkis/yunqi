@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Button } from '../../../components/design/Button';
 import type { MovementViewModel } from '../presentation/map-learning';
 import type { CurrentSixQiStageTuple } from '../presentation/view-model';
@@ -12,7 +12,6 @@ export type StageTimelineProps = { readonly currentStepIndex: number } & (
 export function StageTimeline({ currentStepIndex, steps, kind }: StageTimelineProps) {
   const timelineId = `${kind === 'qi' ? 'sixqi' : 'movement'}-timeline-${useId()}`;
   const rootId = (index: number) => `${timelineId}-step-${index}`;
-  const stepRoots = useRef(new Map<number, HTMLElement>());
   const [expandedSteps, setExpandedSteps] = useState<
     ReadonlySet<number>
   >(() => new Set([currentStepIndex]));
@@ -39,11 +38,6 @@ export function StageTimeline({ currentStepIndex, steps, kind }: StageTimelinePr
     });
   }
 
-  function toggleFromNavigation(index: number) {
-    if (!expandedSteps.has(index)) stepRoots.current.get(index)?.scrollIntoView({ block: 'nearest' });
-    toggleStep(index);
-  }
-
   const methods = kind === 'movement' ? [...new Set(steps.map(step => step.explanation).filter(Boolean))] : [];
 
   return (
@@ -58,7 +52,7 @@ export function StageTimeline({ currentStepIndex, steps, kind }: StageTimelinePr
           aria-controls={rootId(step.index)}
           aria-expanded={expandedSteps.has(step.index)}
           aria-current={step.status.code === 'current' ? 'step' : undefined}
-          onClick={() => toggleFromNavigation(step.index)}>
+          onClick={() => toggleStep(step.index)}>
           <span className="current-stage-navigation__point" aria-hidden="true" />
           <span className="current-stage-navigation__label">{step.tickLabel}</span>
         </Button>)}
@@ -71,13 +65,6 @@ export function StageTimeline({ currentStepIndex, steps, kind }: StageTimelinePr
             isExpanded={expandedSteps.has(step.index)}
             onToggle={() => toggleStep(step.index)}
             rootId={rootId(step.index)}
-            rootRef={(element) => {
-              if (element) {
-                stepRoots.current.set(step.index, element);
-              } else {
-                stepRoots.current.delete(step.index);
-              }
-            }}
           />
         ))}
       </div>
