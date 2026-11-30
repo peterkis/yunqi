@@ -113,7 +113,7 @@ for (const input of ['keyboard', 'mouse']) {
     }
     const postsBefore = diagnostics.requests.filter(request => request.url.endsWith('/learning/birth-comparison'));
     expect(postsBefore.map(request => JSON.parse(request.body))).toEqual([{ birthDate: '1990-05-12' }, { birthDate: '1991-05-12' }]);
-    await activate(page, page.getByRole('button', { name: '同时测评体质', exact: true }), input);
+    await activate(page, page.getByRole('button', { name: '开始体质测评', exact: true }), input);
     await expect(page.getByRole('heading', { name: '本次体质测评', exact: true })).toBeFocused();
     const context = page.getByRole('complementary', { name: '本次测评对照背景', exact: true });
     const birthRow = context.locator('.constitution-context-rows > div').filter({ has: page.getByText('先天', { exact: true }) });

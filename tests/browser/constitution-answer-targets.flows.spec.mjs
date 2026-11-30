@@ -43,7 +43,7 @@ for (const [width, height, edition] of [[400, 860, '男性量表'], [400, 640, '
     }
     expect(questionHeights.size).toBeGreaterThan(1);
 
-    await page.getByRole('button', { name: '返回修改', exact: true }).click();
+    await page.getByRole('button', { name: '返回', exact: true }).click();
     await expect(position).toHaveAttribute('aria-label', /当前第 26 题$/);
     await expect(choices.last()).toBeChecked();
     await expect(heading).toBeFocused();

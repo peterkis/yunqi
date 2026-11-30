@@ -27,7 +27,7 @@ describe('birth classics navigation', () => {
     await fillBirthDate('1990-05-12');
     await user.click(screen.getByRole('button', { name: '确认并对照' }));
     await screen.findByRole('table');
-    await user.click(screen.getByRole('button', { name: '同时测评体质' }));
+    await user.click(screen.getByRole('button', { name: '开始体质测评' }));
     const form = await screen.findByRole('form', { name: '中医体质量表' });
     await user.click(within(form).getByRole('radio', { name: '男性量表' }));
     await user.click(within(form).getAllByRole('radio', { name: '3 有时（有些）' })[0]);
@@ -43,13 +43,29 @@ describe('birth classics navigation', () => {
     expect(screen.getByRole('link', { name: '全部原文' })).toHaveFocus();
     expect(screen.getByRole('group', { name: '出生资料摘要' })).toHaveTextContent('1990-05-12 · 时刻不详 · 修改');
     expect(screen.queryByRole('form', { name: '出生运气输入' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '同时测评体质' }));
+    await user.click(screen.getByRole('button', { name: '继续作答 · 已答 1/8' }));
     expect(within(form).getByRole('img', { name: /已答 1 \/ 8/ })).toBeVisible();
     expect(screen.getByRole('button', { name: '结束并销毁' }).closest('.constitution-answer-form .constitution-actions')).not.toBeNull();
     expect(client.compareBirth).toHaveBeenCalledOnce();
     expect(client.getLearningCurrent).not.toHaveBeenCalled();
     expect(storage).not.toHaveBeenCalled();
     storage.mockRestore();
+  });
+
+  it('opens the exact candidate and scope of a selected excerpt and returns to its trigger', async () => {
+    const user = userEvent.setup();
+    const dto = createBirthComparisonDto();
+    renderBirth('/yunqi/birth', { ...dto, ambiguous: true, candidates: [dto.candidates[0], { ...dto.candidates[0], label: '第二个候选' }] });
+    await fillBirthDate('1990-05-12');
+    await user.click(screen.getByRole('button', { name: '确认并对照' }));
+    const excerpts = await screen.findByRole('region', { name: '先天原文线索' });
+    const annualLink = within(excerpts).getAllByRole('link', { name: /^读原文 · 第二个候选/ })[0];
+    await user.click(annualLink);
+    expect(screen.getByRole('button', { name: '全年' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('region', { name: '第二个候选原文' })).toContainElement(document.activeElement as HTMLElement);
+    expect(screen.getByLabelText('测试地址')).toHaveTextContent(/^\/yunqi\/birth\/classics$/);
+    await user.click(screen.getByRole('button', { name: '返回' }));
+    expect(annualLink).toHaveFocus();
   });
 
   it('opens a direct classics address without fetching or recovering birth data', async () => {

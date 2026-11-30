@@ -3,6 +3,7 @@ import type { ElementKind, SixQiStageViewModel, YunQiYearSummaryViewModel } from
 import { mapMovementElement, mapQiElement } from './visual-mappings';
 
 export interface PanelSummaryViewModel {
+  readonly source?: '当下' | '所选年度' | '指定时点' | '先天对照时的当下';
   readonly year: number;
   readonly ganzhi: string;
   readonly annual: string;

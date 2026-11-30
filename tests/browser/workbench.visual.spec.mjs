@@ -147,6 +147,7 @@ for (const state of cases) {
         if (response) await expectSelectedTimeLayout(result, (await (await response).json()).data);
       }
       if (state.dirty) {
+        await page.getByRole('button', { name: '修改分析时点' }).click();
         await fillAnalysisTime(page, '2024-01-21T22:07:22');
         await expect(page.getByRole('status')).toHaveText('输入已修改，请重新分析');
         await expect(page.getByRole('region', { name: '指定时点分析结果', exact: true })).toHaveCount(0);
@@ -178,7 +179,7 @@ for (const state of cases) {
       }
     }
     if (state.birthAssessment) {
-      await page.getByRole('button', { name: '同时测评体质', exact: true }).click();
+      await page.getByRole('button', { name: '开始体质测评', exact: true }).click();
     }
     if (state.questionnaire) {
       if (state.constitutionLastQuestion || state.constitutionResult) {
@@ -296,6 +297,10 @@ for (const state of cases) {
     }
     if (state.current && panelLayout.viewport.height === 640) {
       const main = page.getByRole('main');
+      await main.evaluate(content => { content.scrollTop = 0; });
+      for (const value of await page.locator('.current-period-cell--value .ds-element').all()) {
+        await expect(value, 'All four host and guest values fit on the first short screen').toBeInViewport({ ratio: 1 });
+      }
       await main.evaluate(content => { content.scrollTop = content.scrollHeight; });
       expect(await main.evaluate(content => content.scrollTop), 'Minimum-height panel scrolls its content').toBeGreaterThan(0);
       const scrolled = await expectPanelLayout(page);
@@ -307,7 +312,7 @@ for (const state of cases) {
     }
     const controls = await expectViewControls(page, testInfo);
     if (state.name.startsWith('birth') && !state.birthClassics) {
-      const labels = state.birthAssessment ? [] : state.birth ? ['同时测评体质'] : ['查看对照'];
+      const labels = state.birthAssessment ? [] : state.birth ? ['开始体质测评'] : ['查看对照'];
       expect(controls.primary.map(control => control.label)).toEqual(labels);
     }
     if (state.birthAssessment || state.name.startsWith('constitution')) {
@@ -531,7 +536,7 @@ test('@visual constitution snapshot cards retain each element and the leap-day i
   await page.goto('/yunqi/birth');
   await fillBirthDate(page, '1980-02-29');
   await page.getByRole('button', { name: '确认并对照', exact: true }).click();
-  await page.getByRole('button', { name: '同时测评体质', exact: true }).click();
+  await page.getByRole('button', { name: '开始体质测评', exact: true }).click();
   if (acceptanceTheme === 'dark') await page.getByRole('button', { name: '切换至深色主题' }).click();
   const details = page.locator('.constitution-context-details');
   await details.locator('summary').click();

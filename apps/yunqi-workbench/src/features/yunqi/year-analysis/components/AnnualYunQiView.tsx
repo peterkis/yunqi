@@ -3,13 +3,14 @@ import { PanelSummary } from '../../../../components/layout/PanelSummary';
 import { mapPanelSummary } from '../../presentation/panel-summary';
 import { useYunQiYearQuery } from '../../hooks/useYunQiYearQuery';
 import { mapAnnualYunQi } from '../../presentation/map-annual-yunqi';
-import { AnnualYunQiPage } from './AnnualYunQiPage';
+import { AnnualYunQiPage, type AnnualStageSelection } from './AnnualYunQiPage';
 
 export interface AnnualYunQiViewProps {
   readonly year: number;
+  readonly selection?: AnnualStageSelection;
 }
 
-export function AnnualYunQiView({ year }: AnnualYunQiViewProps) {
+export function AnnualYunQiView({ year, selection }: AnnualYunQiViewProps) {
   const query = useYunQiYearQuery(year);
 
   return (
@@ -26,8 +27,8 @@ export function AnnualYunQiView({ year }: AnnualYunQiViewProps) {
       renderData={(data) => {
         const viewModel = mapAnnualYunQi(data);
         return <>
-          <PanelSummary viewModel={mapPanelSummary(viewModel.summary)} />
-          <AnnualYunQiPage viewModel={viewModel} />
+          <PanelSummary source="所选年度" viewModel={mapPanelSummary(viewModel.summary)} />
+          <AnnualYunQiPage viewModel={viewModel} selection={selection} />
         </>;
       }}
     />

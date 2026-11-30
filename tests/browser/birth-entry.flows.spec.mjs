@@ -534,7 +534,7 @@ for (const [mode, rollover] of [['age', 'preflight'], ['year', 'preflight'], ['y
   });
 }
 
-test('editing a committed lunar birthday keeps the submitted choice when year mode reveals a leap candidate', async ({ page }) => {
+test('editing a committed lunar birthday keeps the submitted choice when year mode reveals a leap candidate', async ({ page, diagnostics }) => {
   await routeBirthClock(page, { current: '2026-03-10T12:00:00+08:00' });
   await page.goto('/yunqi/birth');
   const form = page.getByRole('form', { name: '出生运气输入' });
@@ -553,12 +553,10 @@ test('editing a committed lunar birthday keeps the submitted choice when year mo
   await expect(editor.getByRole('textbox', { name: '年', exact: true })).toHaveValue('2023');
   await expect(editor.getByRole('radio', { name: /2023-02-20/ })).toBeChecked({ timeout: 3000 });
   await expect(editor.getByRole('radio', { name: /2023-03-22/ })).not.toBeChecked();
-  const unchanged = page.waitForResponse(response => response.url().endsWith('/learning/birth-comparison'));
   await editor.getByRole('button', { name: '确认并对照' }).click();
-  const response = await unchanged;
-  expect(response.ok()).toBe(true);
-  expect(response.request().postDataJSON()).toEqual({ birthDate: '2023-02-20' });
+  await expect(editor).toHaveCount(0);
   await expect(summary).toContainText('2023-02-20');
+  expect(diagnostics.requests.filter(request => request.url.endsWith('/learning/birth-comparison'))).toHaveLength(1);
 });
 
 test('birth boundary prompts and the submitted summary retain seconds', async ({ page }) => {
@@ -579,7 +577,7 @@ test('birth boundary prompts and the submitted summary retain seconds', async ({
   await expect(page.getByRole('group', { name: '出生资料摘要' })).toContainText('22:07:21');
 });
 
-test('rejecting an extra day digit preserves the confirmed date in inline and sheet entry', async ({ page }) => {
+test('rejecting an extra day digit preserves the confirmed date in inline and sheet entry', async ({ page, diagnostics }) => {
   await page.goto('/yunqi/birth');
   const form = page.getByRole('form', { name: '出生运气输入' });
   const day = form.getByRole('textbox', { name: '日', exact: true });
@@ -601,12 +599,17 @@ test('rejecting an extra day digit preserves the confirmed date in inline and sh
     await expect(form).not.toContainText('已保留原日期');
     await expect(form.locator('[data-preview-date]')).toHaveText('公历 1974-02-03');
     await expect(submit).toBeEnabled();
-    const comparison = page.waitForResponse(response => response.url().endsWith('/learning/birth-comparison'));
-    if (variant === 'sheet') await day.press('Enter');
-    else await submit.click();
-    const response = await comparison;
-    expect(response.ok()).toBe(true);
-    expect(response.request().postDataJSON()).toEqual({ birthDate: '1974-02-03' });
+    if (variant === 'sheet') {
+      await day.press('Enter');
+      await expect(form).toHaveCount(0);
+    } else {
+      const comparison = page.waitForResponse(response => response.url().endsWith('/learning/birth-comparison'));
+      await submit.click();
+      const response = await comparison;
+      expect(response.ok()).toBe(true);
+      expect(response.request().postDataJSON()).toEqual({ birthDate: '1974-02-03' });
+    }
+    expect(diagnostics.requests.filter(request => request.url.endsWith('/learning/birth-comparison'))).toHaveLength(1);
     await expect(page.getByRole('group', { name: '出生资料摘要' })).toContainText('1974-02-03');
   }
 });

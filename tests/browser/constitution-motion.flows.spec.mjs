@@ -1,6 +1,6 @@
 import { test, expect, loadCurrent, scanAccessibility, waitForAnimations, screenshot, expectNoPersonalDataInUrl } from './fixtures.mjs';
 import { fillBirthDate, expectBirthComparison } from './birth-helpers.mjs';
-import { confirmConstitutionDestruction, expectConstitutionResults, rankedDimensions } from './constitution-helpers.mjs';
+import { confirmConstitutionDestruction, expectConstitutionResults, chartDimensions } from './constitution-helpers.mjs';
 import { expectedMotionLevel, expectMotionDurations } from './motion-helpers.mjs';
 
 const ANSWER_HOLD_MS = 240;
@@ -88,7 +88,7 @@ async function expectReveal(page, motionMode, testInfo, name, assessment) {
   await testInfo.attach(name, { body: JSON.stringify(sample), contentType: 'application/json' });
   expect(Number.isFinite(sample.paintBoundary)).toBe(true);
   expect(sample.shifts.filter(shift => shift.start >= sample.paintBoundary).reduce((total, shift) => total + shift.value, 0), 'No layout shift after result entry paint, including input-associated shifts').toBe(0);
-  expect(sample.reveal.labels).toEqual(rankedDimensions(assessment).map(type => type.name.replace(/质$/, '')));
+  expect(sample.reveal.labels).toEqual(chartDimensions(assessment).map(type => type.name.replace(/质$/, '')));
   expect(sample.reveal.guides).toEqual(Array(2).fill({ transform: 'none', animations: 0 }));
   const animations = sample.reveal.animations;
   expect(Math.max(0, ...animations.map(animation => animation.end))).toBeLessThanOrEqual(motionMode === 'full' ? 400 : motionMode === 'off' ? 0 : 120);
@@ -124,7 +124,7 @@ for (const input of ['keyboard', 'mouse']) for (const embedded of [false, true])
       const response = page.waitForResponse(item => item.url().endsWith('/learning/birth-comparison'));
       await activate(page, page.getByRole('button', { name: '确认并对照', exact: true }), input);
       await expectBirthComparison(page, (await (await response).json()).data);
-      await activate(page, page.getByRole('button', { name: '同时测评体质', exact: true }), input);
+      await activate(page, page.getByRole('button', { name: '开始体质测评', exact: true }), input);
     }
     const scope = page.locator(embedded ? '.birth-session' : '.constitution-page');
     const form = scope.getByRole('form', { name: '中医体质量表', exact: true });
@@ -152,13 +152,7 @@ for (const input of ['keyboard', 'mouse']) for (const embedded of [false, true])
         await activate(page, page.getByRole('link', { name: '体质量表', exact: true }), input);
         await expect(page).toHaveURL(/\/yunqi\/constitution(?:\?motion=off)?$/);
         await expect(form.locator('.constitution-position')).toHaveText('已答 2 / 26');
-        // Tab navigation intentionally focuses main. Re-enter the retained
-        // question before continuing its local numeric shortcuts.
-        if (input === 'keyboard') {
-          const option = scope.getByRole('radio', { name: '1 没有（根本不）', exact: true });
-          for (let tabs = 0; tabs < 30 && !await option.evaluate(element => element === document.activeElement); tabs += 1) await page.keyboard.press('Tab');
-          await expect(option).toBeFocused();
-        }
+        if (input === 'keyboard') await expect(scope.locator('[data-resume-question]')).toBeFocused();
       }
       if (number === 26) {
         await observeResult(page);
@@ -175,7 +169,7 @@ for (const input of ['keyboard', 'mouse']) for (const embedded of [false, true])
     await expectReveal(page, motionMode, testInfo, 'first-submit-reveal', assessment);
     await expectMotionDurations(page, testInfo, 'M1-c-result-durations');
     const finalAnswer = (26 - 1) % 5 + 1;
-    await activate(page, actions.getByRole('button', { name: '返回修改', exact: true }), input);
+    await activate(page, page.getByRole('button', { name: '返回', exact: true }), input);
     await expect(scope.locator('.constitution-question-title')).toBeFocused();
     await expect(form.locator('.constitution-position')).toHaveAttribute('aria-label', /当前第 26 题/);
     await expect(scope.getByRole('radio', { name: new RegExp(`^${finalAnswer} `) })).toBeChecked();
@@ -203,7 +197,7 @@ for (const input of ['keyboard', 'mouse']) for (const embedded of [false, true])
     await activate(page, tabs.getByRole('link', { name: '体质量表', exact: true }), input);
     await expect(result).toBeVisible();
     await expect(result).toHaveAttribute('data-reveal', 'false');
-    await expect(result.locator('.constitution-bar-score')).toHaveText(rankedDimensions(assessment).map(row => row.score.toFixed(1)));
+    await expect(result.locator('.constitution-bar-score')).toHaveText(chartDimensions(assessment).map(row => row.score.toFixed(1)));
     expect(diagnostics.requests.filter(request => request.url.endsWith('/constitution/assess'))).toHaveLength(2);
     const scan = await scanAccessibility(page);
     expect(scan.violations).toEqual([]);
@@ -244,7 +238,7 @@ test('M1-c off advances, reverses, edits and destroys within the hold plus 50ms 
       // must stop later listeners exactly as it does for a user.
       const key = { key: trigger === 'answer' ? '1' : 'Backspace', bubbles: true, cancelable: true };
       if (trigger === 'answer' || trigger === 'previous') document.querySelector('.constitution-question-title').dispatchEvent(new KeyboardEvent('keydown', key));
-      else [...document.querySelectorAll('button')].find(button => button.textContent.trim() === (trigger === 'destroy' ? '确认销毁' : '‹ 返回修改')).click();
+      else [...document.querySelectorAll('button')].find(button => button.textContent.trim() === (trigger === 'destroy' ? '确认销毁' : '返回')).click();
     }), { trigger, deadline: 2000 });
     (samples[trigger] ??= []).push(elapsed);
   }

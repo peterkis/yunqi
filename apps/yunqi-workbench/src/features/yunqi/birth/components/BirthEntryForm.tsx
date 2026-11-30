@@ -1,5 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { animateMotion } from '../../../../lib/motion';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { animateMotion, motionMilliseconds } from '../../../../lib/motion';
 import { useMotionLevel } from '../../../../providers/MotionProvider';
 import { Delete, X } from 'lucide-react';
 import { Button } from '../../../../components/design/Button';
@@ -19,13 +19,15 @@ interface Props {
   cleared: boolean;
   variant?: 'inline' | 'sheet';
   initialFocus?: BirthSlot;
+  closing?: boolean;
+  onExited?: () => void;
   onConfirm: (request: BirthSubmission, confirmationReferenceDate?: string) => void;
   comparisonDateChanged?: boolean;
   error?: string;
   pending: boolean;
 }
 
-export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm, onClear, cleared, variant = 'inline', initialFocus = 'primary', pending: comparing, comparisonDateChanged, error }: Props) {
+export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm, onClear, cleared, variant = 'inline', initialFocus = 'primary', closing = false, onExited, pending: comparing, comparisonDateChanged, error }: Props) {
   const inputs = useRef<Partial<Record<BirthSlot, HTMLInputElement>>>({});
   const [slot, setSlot] = useState<BirthSlot>(initialFocus);
   const [feedback, setFeedback] = useState<{ key: BirthSlot; message: string; kind: 'prefix' | 'error' | 'retained' }>();
@@ -117,14 +119,25 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+  useLayoutEffect(() => {
+    if (closing && dialog.current?.open) dialog.current.close?.();
+  }, [closing]);
   useEffect(() => {
+    if (closing) return;
     const sheet = dialog.current;
     if (sheet) {
       if (sheet.showModal) sheet.showModal(); else sheet.setAttribute('open', '');
     }
     focus(initialFocus);
     return () => { shake.current?.cancel(); if (sheet?.open) sheet.close?.(); };
-  }, [variant, initialFocus]);
+  }, [variant, initialFocus, closing]);
+  useEffect(() => {
+    if (!closing || !onExited) return;
+    const duration = motion === 'full' && dialog.current ? motionMilliseconds(dialog.current, '--motion-fast') : 0;
+    if (!duration) { onExited(); return; }
+    const timer = setTimeout(onExited, duration);
+    return () => clearTimeout(timer);
+  }, [closing, motion, onExited]);
   useEffect(() => {
     if (draft.timeFor && draft.timeFor !== previousTimeFor.current) hourField.current?.focus({ preventScroll: true });
     previousTimeFor.current = draft.timeFor;
@@ -405,7 +418,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
       {cleared && <span className="visually-hidden" role="status">{variant === 'sheet' ? '已清空输入' : '已清空本次资料'}</span>}
     </form>;
   if (variant === 'inline') return form;
-  return <dialog ref={dialog} className="birth-edit-sheet" data-lenis-prevent="" aria-label="修改出生信息" aria-modal="true"
+  return <dialog ref={dialog} className="birth-edit-sheet" data-lenis-prevent="" data-closing={closing || undefined} inert={closing || undefined} aria-hidden={closing || undefined} aria-label="修改出生信息" aria-modal="true"
     onCancel={event => { event.preventDefault(); if (!pending) onReturn?.(); }}
     onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); if (!pending) onReturn?.(); } }}
     onClick={event => { if (event.target === event.currentTarget && !pending) onReturn?.(); }}>

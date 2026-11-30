@@ -17,11 +17,10 @@ export function useConstitutionQuestionnaire() {
 export function useConstitutionAssessment() {
   const client = useYunQiClient();
   const mutation = useMutation({
-    mutationFn: (request: ConstitutionRequest) => client.assessConstitution(request),
+    mutationFn: async (request: ConstitutionRequest) => mapAssessment(await client.assessConstitution(request)),
     gcTime: 0,
   });
   return {
-    result: mutation.isSuccess ? mapAssessment(mutation.data) : undefined,
     isPending: mutation.isPending,
     isError: mutation.isError,
     reset: mutation.reset,

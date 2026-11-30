@@ -143,3 +143,38 @@
 .current-period-cell--relation { padding-top: var(--space-1); }
 .current-period-cell--explanation { margin-top: calc(-1 * var(--space-0_5)); }
 .current-period-card .ds-relation__explanation { font-size: var(--ts-small); }
+
+/* On a short desktop the annual context and the active period share the first screen. */
+@media (max-height: 740px) {
+  .current-overview { --current-wheel-size: 80px; }
+  .current-overview__annual .ds-info-card__content {
+    display: grid;
+    grid-template-columns: var(--current-wheel-size) minmax(0, 1fr);
+    column-gap: var(--space-4);
+    row-gap: var(--space-2);
+  }
+  .current-overview__annual .current-year-wheel {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+    grid-row: 1;
+    width: 100%;
+    align-items: start;
+  }
+  .current-year-wheel > svg { width: var(--current-wheel-size); }
+  .current-year-wheel .current-year-wheel__tick { display: none; }
+  .current-year-wheel .current-year-heading {
+    position: static;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 0;
+  }
+  .current-overview__annual .current-year-wheel__legend,
+  .current-overview__annual .current-loading__legend {
+    grid-area: 1 / 2;
+    align-self: end;
+    gap: var(--space-2);
+  }
+  .current-overview__annual :is(.current-annual-grid, .current-loading__facts) { grid-column: 1 / -1; }
+  .current-loading .current-year-wheel.current-loading__block { width: var(--current-wheel-size); }
+}

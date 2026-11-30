@@ -1,4 +1,5 @@
 import { matchPath } from 'react-router-dom';
+import { parseYearParam } from '../lib/year-validator';
 import type { NavSegmentViewModel } from '../components/design/SegmentedNav';
 
 export const navigationItems = [
@@ -12,7 +13,7 @@ export type PanelRouteViewModel = {
   readonly title: string;
 } & (
   | { readonly kind: 'segment' }
-  | { readonly kind: 'drilldown'; readonly subtitle: string; readonly backTo: string }
+  | { readonly kind: 'drilldown'; readonly subtitle: string; readonly backTo: string; readonly backState?: { readonly annualStep?: number } }
 );
 
 const drilldownRoutes = [
@@ -23,12 +24,24 @@ const drilldownRoutes = [
   { id: 'inquiry', path: '/yunqi/inquiry', title: '问诊规划', subtitle: '只读规划 · 尚未上线', backTo: '/yunqi/current' },
 ] as const;
 
-export function getPanelRoute(pathname: string): PanelRouteViewModel {
+export function annualStepFrom(state: unknown): number | undefined {
+  if (!state || typeof state !== 'object' || !('annualStep' in state)) return;
+  const index = state.annualStep;
+  return typeof index === 'number' && Number.isInteger(index) && index >= 1 && index <= 6 ? index : undefined;
+}
+
+export function getPanelRoute(pathname: string, state?: unknown): PanelRouteViewModel {
   const segment = navigationItems.find((item) => matchPath(item.to, pathname));
   if (segment) return { id: segment.to, kind: 'segment', title: segment.label };
   // The root redirect belongs to the current area, so it does not steal initial focus.
   if (pathname === '/') return { id: '/yunqi/current', kind: 'segment', title: '当下运气' };
   const drilldown = drilldownRoutes.find((item) => matchPath(item.path, pathname));
-  if (drilldown) return { ...drilldown, kind: 'drilldown' };
+  if (drilldown) {
+    if ((drilldown.id === 'calculate' || drilldown.id === 'inquiry') && state && typeof state === 'object' && 'fromAnnualYear' in state && typeof state.fromAnnualYear === 'number') {
+      const origin = parseYearParam(String(state.fromAnnualYear));
+      if (origin.ok) return { ...drilldown, kind: 'drilldown', backTo: `/yunqi/year/${origin.year}`, backState: { annualStep: annualStepFrom(state) } };
+    }
+    return { ...drilldown, kind: 'drilldown' };
+  }
   return { id: 'not-found', kind: 'drilldown', title: '页面未找到', subtitle: '此地址不在已批准的功能范围', backTo: '/yunqi/current' };
 }

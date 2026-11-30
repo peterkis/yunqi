@@ -8,6 +8,17 @@ import { ElementDot } from '../../../components/design/ElementDot';
 import { SegmentedText } from '../../../components/design/SegmentedText';
 import type { ConstitutionAssessmentViewModel, ConstitutionContextViewModel } from '../presentation/map-constitution';
 
+function ScoreBar({ result, index }: { readonly result: ConstitutionAssessmentViewModel['results'][number]; readonly index: number }) {
+  return <li className="constitution-bar" data-tone={result.tone} data-balanced={result.id === 'balanced' || undefined}
+    style={{ '--constitution-bar-index': index } as CSSProperties}>
+    <span className="constitution-bar-label">{result.shortName}</span>
+    <div className="constitution-bar-track" role="img" aria-label={result.chartLabel}>
+      <span className="constitution-bar-fill" style={{ '--constitution-fill': result.fillWidth } as CSSProperties} />
+    </div>
+    <span className="constitution-bar-score num">{result.displayScore}</span>
+  </li>;
+}
+
 export function ConstitutionResults({ assessment, context, children, reveal = false }: {
   readonly assessment: ConstitutionAssessmentViewModel;
   readonly context?: ConstitutionContextViewModel;
@@ -19,6 +30,8 @@ export function ConstitutionResults({ assessment, context, children, reveal = fa
   const birth = context?.birth;
   const [standardsOpen, setStandardsOpen] = useState(false);
   const standardsId = useId();
+  const balanced = assessment.results.find(result => result.id === 'balanced');
+  const otherResults = assessment.results.filter(result => result.id !== 'balanced');
   const mixed = assessment.matchedTypes.length >= 2;
   const headingRef = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
@@ -71,23 +84,22 @@ export function ConstitutionResults({ assessment, context, children, reveal = fa
         </div>
       </section>
       <section className="constitution-card constitution-score-card" aria-label="九种体质转化分">
-        <header className="constitution-chart-header"><h4 className="constitution-eyebrow">九质转化分</h4><span className="num"><InlineText>刻度 30 · 40</InlineText></span></header>
+        <header className="constitution-chart-header"><h4 className="constitution-eyebrow">九质转化分</h4><span className="num"><InlineText>偏颇质刻度 30 · 40</InlineText></span></header>
         <div className="constitution-chart-plot">
-          <ul className="constitution-bars" aria-label="九种体质转化分">
-            {assessment.results.map((result, index) => <li key={result.id} className="constitution-bar" data-tone={result.tone}
-              data-balanced={result.id === 'balanced' || undefined} style={{ '--constitution-bar-index': index } as CSSProperties}>
-              <span className="constitution-bar-label">{result.shortName}</span>
-              <div className="constitution-bar-track" role="img" aria-label={result.chartLabel}>
-                <span className="constitution-bar-fill" style={{ '--constitution-fill': result.fillWidth } as CSSProperties} />
-              </div>
-              <span className="constitution-bar-score num">{result.displayScore}</span>
-            </li>)}
+          <ul className="constitution-bars" aria-label="偏颇八质转化分">
+            {otherResults.map((result, index) => <ScoreBar key={result.id} result={result} index={index} />)}
           </ul>
           <div className="constitution-chart-guides" aria-hidden="true">
             <span className="constitution-chart-guide constitution-chart-guide--30" />
             <span className="constitution-chart-guide constitution-chart-guide--40" />
           </div>
         </div>
+        {balanced && <div className="constitution-balanced">
+          <ul className="constitution-bars" aria-label="平和质转化分">
+            <ScoreBar result={balanced} index={otherResults.length} />
+          </ul>
+          <p className="constitution-meta">判定为“{balanced.label}”。本项须达到 60 分，并结合其余八项判定。</p>
+        </div>}
       </section>
       <section className="constitution-card constitution-reference-card" aria-label="与运气互参">
         <h4 className="constitution-eyebrow">与运气互参</h4>

@@ -1,3 +1,4 @@
+import { Button } from '../../../../components/design/Button';
 import { InfoCard } from '../../../../components/design/InfoCard';
 import { EmptyState, ErrorState, LoadingState } from '../../../../components/feedback/FeedbackStates';
 import { YunQiTimeDisplay } from '../../../../components/time/YunQiTimeDisplay';
@@ -9,13 +10,26 @@ import { TimeAnalysisSixQiRail } from './TimeAnalysisSixQiRail';
 import { TimeAnalysisStageDetailPanel } from './TimeAnalysisStageDetailPanel';
 
 export interface TimeAnalysisPageProps extends TimeAnalysisFormProps {
+  readonly editingResult: boolean;
+  readonly onEditResult: () => void;
   readonly isDirty: boolean;
   readonly isError: boolean;
   readonly onRetry: () => void;
   readonly viewModel: TimeAnalysisYunQiViewModel | null;
 }
 
+// Mount a new conclusion only after an explicit successful submission.
+// Later renders leave the reader's focus and scroll position alone.
+function revealConclusion(element: HTMLParagraphElement | null) {
+  if (!element) return;
+  element.focus({ preventScroll: true });
+  const fullMotion = element.closest('.theme-root')?.getAttribute('data-motion') === 'full';
+  element.scrollIntoView?.({ block: 'nearest', behavior: fullMotion ? 'smooth' : 'instant' });
+}
+
 export function TimeAnalysisPage({
+  editingResult,
+  onEditResult,
   isDirty,
   isError,
   isPending,
@@ -23,13 +37,14 @@ export function TimeAnalysisPage({
   viewModel,
   ...form
 }: TimeAnalysisPageProps) {
+  const result = !isPending && !isDirty && !isError && !editingResult ? viewModel : null;
   return (
     <div className="drilldown-page specified-time-page">
       <header className="specified-time-intro">
         <h1>指定时点分析</h1>
         <p>核对任意日期与时刻的五运六气及所处阶段</p>
       </header>
-      <TimeAnalysisForm {...form} isPending={isPending} />
+      {!result && <TimeAnalysisForm {...form} isPending={isPending} focusYearOnMount={editingResult} />}
 
       {isPending ? (
         <LoadingState message="正在分析指定时点" />
@@ -40,24 +55,25 @@ export function TimeAnalysisPage({
       {isError ? (
         <ErrorState message="指定时点分析失败，请重试" onRetry={onRetry} retryLabel="重试" />
       ) : null}
-      {!isPending && !isDirty && !isError && viewModel ? (
+      {result ? (
         <section
           aria-label="指定时点分析结果"
           className="drilldown-page drilldown-time-result"
         >
           <InfoCard label="规范分析时间" compact>
             <div className="drilldown-time-result__time">
-              <YunQiTimeDisplay value={viewModel.analysisTime} variant="compact" />
+              <YunQiTimeDisplay value={result.analysisTime} variant="full" />
+              <Button variant="text" type="button" onClick={onEditResult} aria-label="修改分析时点">修改</Button>
             </div>
-            <p className="drilldown-copy" role="status">分析完成，所选时点位于{viewModel.selectedStage.name}。</p>
+            <p className="drilldown-copy" role="status" tabIndex={-1} ref={revealConclusion}>分析完成，所选时点位于{result.selectedStage.name}。</p>
           </InfoCard>
           <TimeAnalysisStageDetailPanel
-            stage={viewModel.selectedStage}
+            stage={result.selectedStage}
           />
-          <DrilldownYearSummaryCard summary={viewModel.summary} compact />
+          <DrilldownYearSummaryCard summary={result.summary} compact />
           <TimeAnalysisSixQiRail
-            selectedStageIndex={viewModel.selectedStage.index}
-            stages={viewModel.stages}
+            selectedStageIndex={result.selectedStage.index}
+            stages={result.stages}
           />
         </section>
       ) : null}

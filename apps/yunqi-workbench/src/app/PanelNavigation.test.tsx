@@ -33,7 +33,9 @@ function Reader() {
   return <><p>原文内容</p><button onClick={() => { void navigate(-1); }}>历史返回</button></>;
 }
 function LocationProbe() {
-  return <output aria-label="测试路径">{useLocation().pathname}</output>;
+  const navigate = useNavigate();
+  return <><output aria-label="测试路径">{useLocation().pathname}</output>
+    <button onClick={() => navigate(-1)}>测试浏览器后退</button></>;
 }
 function mount(initialEntry = '/yunqi/current') {
   return render(<MemoryRouter initialEntries={[initialEntry]} useTransitions={false}>
@@ -190,6 +192,28 @@ describe('panel router navigation', () => {
     await act(async () => { showEntry(); });
     await waitFor(() => expect(screen.getByRole('link', { name: '原文入口' })).toHaveFocus());
     expect(screen.getByRole('main').scrollTop).toBe(188);
+  });
+
+  it('honours the last tab click and native history even when obsolete transition callbacks arrive late', async () => {
+    const deferred: (() => void)[] = [];
+    const original = start.getMockImplementation()!;
+    start.mockImplementation(callback => {
+      deferred.push(callback);
+      return { ready: Promise.resolve(), updateCallbackDone: Promise.resolve() };
+    });
+    try {
+      mount();
+      fireEvent.click(screen.getByRole('link', { name: '体质量表' }));
+      fireEvent.click(screen.getByRole('link', { name: '先天对照' }));
+      await act(async () => { deferred[1](); deferred[0](); });
+      expect(screen.getByLabelText('测试路径')).toHaveTextContent(/^\/yunqi\/birth$/);
+      fireEvent.click(screen.getByRole('link', { name: '体质量表' }));
+      fireEvent.click(screen.getByRole('button', { name: '测试浏览器后退' }));
+      await act(async () => { deferred[2](); });
+      expect(screen.getByLabelText('测试路径')).toHaveTextContent(/^\/yunqi\/current$/);
+    } finally {
+      start.mockImplementation(original);
+    }
   });
 
   it('uses main as the direct-visit return target and never writes navigation state to storage', () => {

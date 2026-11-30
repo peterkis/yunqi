@@ -60,6 +60,18 @@ async function main() {
       await toggle(false); mouse('WaitHidden'); mouse('Hover');
       await toggle(true); mouse('MovePinned'); stack('pinned');
       console.log('PASS dock -> pin -> dock, then dragged while pinned');
+    } else if (phase === 'docked-edit') {
+      await pressed(false);
+      mouse('Hover');
+      await page.getByRole('link', { name: '先天对照', exact: true }).click();
+      const age = page.getByRole('textbox', { name: '年龄', exact: true });
+      await age.focus();
+      mouse('WaitVisible');
+      await age.press('3');
+      assert.equal(await age.inputValue(), '3');
+      await page.getByRole('link', { name: '当下运气', exact: true }).click();
+      mouse('WaitHidden');
+      console.log('PASS docked editor accepts input outside the window and folds after focus leaves');
     } else if(phase==='restart'){
       await pressed(true); mouse('MovedVisible'); stack('pinned'); tray('AssertOff');
       await toggle(false); mouse('MovedVisible'); stack('normal'); tray('AssertOn');

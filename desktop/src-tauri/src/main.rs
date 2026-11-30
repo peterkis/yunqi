@@ -124,6 +124,16 @@ fn edge_pointer_boundary(window: WebviewWindow, entered: bool) {
     });
 }
 
+#[tauri::command]
+fn edge_editing_changed(window: WebviewWindow, editing: bool) {
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Ok(hwnd) = target.hwnd() {
+            dock::editing_changed(hwnd.0, editing);
+        }
+    });
+}
+
 fn main() {
     if update::handle_helper() || update::installing() {
         return;
@@ -157,6 +167,7 @@ fn main() {
             resize_panel_height,
             drag_window,
             edge_pointer_boundary,
+            edge_editing_changed,
             update::update_status,
             update::update_action
         ])

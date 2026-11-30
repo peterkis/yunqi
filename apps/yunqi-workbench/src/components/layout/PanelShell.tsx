@@ -39,9 +39,9 @@ export function PanelShell(props: PanelShellProps) {
 }
 
 function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotchFrame, onTitleDrag, onResizeHeight, pin, updates }: PanelShellProps) {
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   const navigate = useNavigate();
-  const route = getPanelRoute(pathname);
+  const route = getPanelRoute(pathname, state);
   const { theme, toggleTheme } = useTheme();
   const level = useMotionLevel();
   const themeIcon = useRef<SVGSVGElement>(null);
@@ -151,7 +151,7 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
                     actions={view.drilldown.toolbarActions} onBack={view.drilldown.onBack} />
                 </section>
               : route.kind === 'drilldown' && <section className="panel-shell__drilldown" aria-label="页面导航">
-                  <PanelHeader variant="drilldown" title={route.title} subtitle={route.subtitle} onBack={() => navigate(route.backTo)} />
+                  <PanelHeader variant="drilldown" title={route.title} subtitle={route.subtitle} onBack={() => navigate(route.backTo, { state: route.backState })} />
                 </section>}
           </div>
           <main className="panel-shell__content" id="workbench-content" ref={mainRef} tabIndex={0} aria-label={title}>{children}</main>

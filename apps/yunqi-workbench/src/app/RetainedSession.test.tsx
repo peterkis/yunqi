@@ -103,11 +103,11 @@ describe('tab session retention', () => {
     expect(result).toHaveAttribute('data-reveal', 'true');
     await user.click(screen.getByRole('button', { name: '外部切到当下' }));
     expect(result).not.toBeVisible();
-    expect(screen.queryByRole('button', { name: '返回修改' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '核对作答' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('link', { name: '体质量表' }));
     expect(screen.getByRole('region', { name: '体质测评结果' })).toBe(result);
     expect(result).toHaveAttribute('data-reveal', 'false');
-    await user.click(screen.getByRole('button', { name: '返回修改' }));
+    await user.click(screen.getByRole('button', { name: '返回' }));
     expect(screen.getByRole('heading', { name: '男性适用测试问题？' })).toHaveFocus();
     expect(screen.getByRole('radio', { name: '3 有时（有些）' })).toBeChecked();
     await answerByKey(user, '3');
@@ -131,7 +131,7 @@ describe('tab session retention', () => {
     await user.click(screen.getByRole('link', { name: '先天对照' }));
     await fillBirthDate('1990-05-12');
     await user.click(screen.getByRole('button', { name: '确认并对照' }));
-    await screen.findByRole('button', { name: '同时测评体质' });
+    await screen.findByRole('button', { name: '开始体质测评' });
     await user.click(screen.getByRole('link', { name: '体质量表' }));
     const linked = await screen.findByRole('form', { name: '中医体质量表' });
     expect(linked).not.toBe(draft);
@@ -153,8 +153,8 @@ describe('tab session retention', () => {
     expect(screen.getByRole('textbox', { name: '年' })).toHaveValue('1990');
     await screen.findByText('公历 1990-05-12');
     await user.click(screen.getByRole('button', { name: '确认并对照' }));
-    await screen.findByRole('button', { name: '同时测评体质' });
-    await user.click(screen.getByRole('button', { name: '同时测评体质' }));
+    await screen.findByRole('button', { name: '开始体质测评' });
+    await user.click(screen.getByRole('button', { name: '开始体质测评' }));
     const form = await screen.findByRole('form', { name: '中医体质量表' });
     await user.click(within(form).getByRole('radio', { name: '女性量表' }));
     await answerByKey(user, '5');
@@ -175,6 +175,6 @@ describe('tab session retention', () => {
     await user.click(screen.getByRole('link', { name: '当下运气' }));
     await user.click(screen.getByRole('link', { name: '先天对照' }));
     await waitFor(() => expect(screen.getByRole('textbox', { name: '年' })).toHaveValue(''));
-    expect(screen.queryByRole('button', { name: '同时测评体质' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '开始体质测评' })).not.toBeInTheDocument();
   });
 });

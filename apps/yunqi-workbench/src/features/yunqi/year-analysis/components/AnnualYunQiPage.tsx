@@ -6,23 +6,31 @@ import { mapCalculationTimes } from '../../presentation/map-drilldown';
 import { AnnualSixQiDetailPanel } from './AnnualSixQiDetailPanel';
 import { AnnualSixQiSelector } from './AnnualSixQiSelector';
 
+export interface AnnualStageSelection {
+  readonly index?: number;
+  readonly onSelect: (index: number) => void;
+}
+
 export interface AnnualYunQiPageProps {
+  readonly selection?: AnnualStageSelection;
   readonly viewModel: AnnualYunQiViewModel;
 }
 
-export function AnnualYunQiPage({ viewModel }: AnnualYunQiPageProps) {
+export function AnnualYunQiPage({ viewModel, selection }: AnnualYunQiPageProps) {
   return (
     <AnnualYunQiContent
       key={viewModel.summary.year}
       viewModel={viewModel}
+      selection={selection}
     />
   );
 }
 
-function AnnualYunQiContent({ viewModel }: AnnualYunQiPageProps) {
-  const [selectedStepIndex, setSelectedStepIndex] = useState(
+function AnnualYunQiContent({ viewModel, selection }: AnnualYunQiPageProps) {
+  const [localStepIndex, setLocalStepIndex] = useState(
     viewModel.stages[0].index,
   );
+  const selectedStepIndex = selection?.index ?? localStepIndex;
   const selected = viewModel.stages.find(
     (stage) => stage.index === selectedStepIndex,
   );
@@ -36,8 +44,8 @@ function AnnualYunQiContent({ viewModel }: AnnualYunQiPageProps) {
       <DrilldownYearSummaryCard summary={viewModel.summary} />
       <div className="drilldown-page">
         <AnnualSixQiSelector
-          onSelect={setSelectedStepIndex}
-          selectedStepIndex={selectedStepIndex}
+          onSelect={selection?.onSelect ?? setLocalStepIndex}
+          selectedStepIndex={selected.index}
           stages={viewModel.stages}
         />
         <AnnualSixQiDetailPanel stage={selected} />

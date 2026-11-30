@@ -2,6 +2,11 @@ import type { BirthComparisonRequest, BirthYearRequest } from '@yunqi/contracts'
 
 export type BirthSubmission = BirthYearRequest | BirthComparisonRequest;
 
+export function sameBirthSubmission(left: BirthSubmission, right: BirthSubmission): boolean {
+  if ('year' in left) return 'year' in right && left.year === right.year;
+  return 'birthDate' in right && left.birthDate === right.birthDate && left.birthTime === right.birthTime;
+}
+
 export interface BirthDraft {
   mode: 'age' | 'year';
   primary: string;

@@ -22,6 +22,7 @@ function segmentInput(form: HTMLFormElement | null, field: TimeField) {
 
 export type TimeAnchor = 'now' | 'boundary' | 'midnight';
 export interface TimeAnalysisFormProps {
+  readonly focusYearOnMount?: boolean;
   readonly draft: TimeDraft;
   readonly inputError: string | null;
   readonly isPending: boolean;
@@ -35,7 +36,7 @@ export interface TimeAnalysisFormProps {
 }
 
 export function TimeAnalysisForm({ draft, inputError, isPending, onInputChange, onInvalid, onSubmit,
-  anchorYear, anchorLoading, anchorError, onAnchor }: TimeAnalysisFormProps) {
+  anchorYear, anchorLoading, anchorError, onAnchor, focusYearOnMount }: TimeAnalysisFormProps) {
   const [activeField, setActiveField] = useState<TimeField>('year');
 
   function updateSegment(key: TimeField, input: HTMLInputElement, advance: boolean) {
@@ -91,7 +92,7 @@ export function TimeAnalysisForm({ draft, inputError, isPending, onInputChange, 
         <div className="specified-time-segments">
           {parts.map(([key, name, placeholder, pattern], i) => <Fragment key={key}>
             {i > 0 && <span aria-hidden="true">{date ? '/' : ':'}</span>}
-            <input name={key} aria-label={name} type="text" inputMode="none" autoComplete="off" data-active={activeField === key || undefined}
+            <input name={key} autoFocus={focusYearOnMount && key === 'year'} aria-label={name} type="text" inputMode="none" autoComplete="off" data-active={activeField === key || undefined}
               maxLength={key === 'year' ? 4 : 2} pattern={pattern} required={key !== 'second'} disabled={isPending}
               placeholder={placeholder} value={draft[key]} aria-invalid={inputError ? true : undefined}
               aria-describedby={inputError ? 'time-analysis-hint time-analysis-error' : 'time-analysis-hint'}

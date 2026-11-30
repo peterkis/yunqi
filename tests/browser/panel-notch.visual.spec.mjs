@@ -18,9 +18,13 @@ async function samplePixels(page, png, points) {
 async function expectContour(page, state) {
   const { x, width, height } = await expectNotchGeometry(page, state);
   const png = await page.screenshot({ omitBackground: true, scale: 'css' });
+  // Use mirrored whole pixels outside the body. Row zero is inside both
+  // ears, clear of the half-pixel rim. The same columns must be clear below.
+  const leftEar = Math.floor(x) - 2;
+  const rightEar = Math.ceil(x + width) + 1;
   const colors = await samplePixels(page, png, [
-    [x + width / 2, 3], [x - 2, 1], [x + width + 1, 1],
-    [x - 9, 8], [x + width + 8, 8], [x + 1, height - 1], [x + width - 2, height - 1],
+    [x + width / 2, 3], [leftEar, 0], [rightEar, 0],
+    [leftEar, 8], [rightEar, 8], [x + 1, height - 1], [x + width - 2, height - 1],
   ]);
   expect(colors.slice(0, 3)).toEqual(Array(3).fill([0, 0, 0, 255]));
   expect(colors.slice(3).map(rgba => rgba[3])).toEqual([0, 0, 0, 0]);
@@ -290,7 +294,7 @@ for (const [year, element] of [[2023, '火'], [2024, '土'], [2025, '金'], [202
       expect(parseFloat(dash) / 100).toBeCloseTo(data.facts.yearElapsedRatio, 2);
       expect(Math.abs(parseFloat(dash) / 100 - data.facts.currentStepProgress.elapsedRatio)).toBeGreaterThan(0.1);
     }
-    await expect(preview.locator('.yqt-notch__year')).toHaveText(`${ganzhi} · ${year} 年度运气`);
+    await expect(preview.locator('.yqt-notch__year')).toHaveText(`${ganzhi} · ${year} 年度运气 · 当下`);
     await expect(preview.locator('.yqt-notch__annual strong')).toHaveText(annual);
     await expect(preview.locator('.yqt-notch__badge')).toHaveText(data.currentQi.label);
     if (year === 2026) {
@@ -326,6 +330,7 @@ test('an annual-only view pairs a neutral track with the year and annual result'
   await expect(notch.locator('.yqt-notch__badge')).toHaveCount(0);
   await notch.press('Space');
   await expectNotchGeometry(page, 'preview');
+  await expect(notch.locator('.yqt-notch__year')).toHaveText('丙午 · 2026 年度运气 · 所选年度');
   await expect(notch.locator('.yqt-notch__annual strong')).toHaveText('水运太过');
 });
 

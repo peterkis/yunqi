@@ -7,6 +7,7 @@ import { CurrentClassicsView } from '../features/yunqi/components/CurrentClassic
 import { BirthComparisonPage } from '../features/yunqi/birth/components/BirthComparisonPage';
 import { BirthAssessmentSession } from '../features/yunqi/birth/components/BirthAssessmentSession';
 import { useBirthComparison } from '../features/yunqi/birth/hooks/useBirthComparison';
+import type { ConstitutionSessionProgress } from '../features/constitution/components/ConstitutionForm';
 import { ConstitutionPage } from '../features/constitution/pages/ConstitutionPage';
 import { TimeAnalysisView } from '../features/yunqi/time-analysis/components/TimeAnalysisView';
 import { YearAnalysisLayout } from '../features/yunqi/year-analysis/components/YearAnalysisLayout';
@@ -15,6 +16,7 @@ import { YearEntryPage } from '../features/yunqi/year-analysis/components/YearEn
 import { NotFoundPage } from './NotFoundPage';
 
 export function AppRoutes() {
+  const currentActive = useMatch('/yunqi/current') !== null;
   const birthEntry = useMatch('/yunqi/birth');
   const birthReading = useMatch('/yunqi/birth/classics');
   const birthActive = birthEntry !== null || birthReading !== null;
@@ -24,25 +26,32 @@ export function AppRoutes() {
   const assessment = birth.result?.comparison;
   const [answerSession, setAnswerSession] = useState(0);
 
+  const [linkedProgress, setLinkedProgress] = useState<ConstitutionSessionProgress>();
+  function discardAssessment() {
+    setLinkedProgress(undefined);
+    setAnswerSession(id => id + 1);
+  }
+
   function openAssessment() {
     navigate('/yunqi/constitution');
   }
   return (
     <>
+    <RetainedSession active={currentActive}><CurrentYunQiView /></RetainedSession>
     <RetainedSession active={birthActive}>
       <BirthComparisonPage comparison={birth} onAssess={openAssessment}
-        onDiscardAssessment={() => setAnswerSession(id => id + 1)} />
+        linkedProgress={linkedProgress} onDiscardAssessment={discardAssessment} />
     </RetainedSession>
     <RetainedSession active={constitutionActive && !assessment}><ConstitutionPage /></RetainedSession>
     {assessment && <RetainedSession key={answerSession} active={constitutionActive}>
-      <BirthAssessmentSession comparison={assessment} />
+      <BirthAssessmentSession comparison={assessment} onProgressChange={setLinkedProgress} />
     </RetainedSession>}
     <Routes>
       <Route
         path="/"
         element={<Navigate replace to="/yunqi/current" />}
       />
-      <Route path="/yunqi/current" element={<CurrentYunQiView />} />
+      <Route path="/yunqi/current" element={null} />
       <Route path="/yunqi/current/classics" element={<CurrentClassicsView />} />
       <Route path="/yunqi/birth" element={null}>
         <Route path="classics" element={null} />

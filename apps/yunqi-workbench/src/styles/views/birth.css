@@ -428,3 +428,15 @@
 .birth-technical > :not(summary) { margin-top: var(--space-2); }
 .birth-technical .yunqi-time-details { display: grid; gap: var(--space-2); margin: var(--space-2) 0 0; }
 .birth-technical .yunqi-time-details dd { margin: 0; }
+
+.birth-impact {
+  max-width: min(calc(100% - var(--space-8)), var(--panel-width));
+  padding: var(--space-4); border: 0; border-radius: var(--radius-lg);
+  background: var(--surface-card); color: var(--ink-primary); box-shadow: var(--shadow-float);
+}
+.birth-impact::backdrop { background: var(--sheet-scrim); }
+.birth-impact p { margin: 0 0 var(--space-3); font-size: var(--ts-body); }
+.birth-impact > div { display: flex; gap: var(--space-2); justify-content: flex-end; }
+.birth-impact .ds-button--text { color: var(--ink-primary); }
+.birth-passage-link { min-height: var(--space-6); margin-bottom: var(--space-2); font-size: var(--ts-small); text-decoration: none; }
+.birth-passage-link:hover { text-decoration: underline; }

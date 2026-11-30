@@ -130,6 +130,7 @@ thread_local! {
     static CONFIG: RefCell<(PathBuf, Preferences)> = RefCell::default();
     static NOTCH: RefCell<Option<NotchFrame>> = const { RefCell::new(None) };
     static FOLDED: Cell<bool> = const { Cell::new(false) };
+    static EDITING: Cell<bool> = const { Cell::new(false) };
     static DRAGGING: Cell<bool> = const { Cell::new(false) };
     static MOVE_START: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
     static LAYOUT: Cell<bool> = const { Cell::new(false) };
@@ -481,7 +482,19 @@ fn cancel_hide(hwnd: HWND) {
     unsafe { KillTimer(hwnd, EDGE_TIMER) };
 }
 
+pub fn editing_changed(hwnd: HWND, editing: bool) {
+    EDITING.set(editing);
+    if editing {
+        cancel_hide(hwnd);
+    } else if hover_active(hwnd) {
+        pointer_boundary(hwnd, false);
+    }
+}
+
 fn arm_hide(hwnd: HWND, since: Instant) -> Result<(), &'static str> {
+    if EDITING.get() {
+        return Ok(());
+    }
     let remaining = HIDE_DELAY.saturating_sub(since.elapsed());
     let milliseconds = remaining.as_millis() as u32 + 1;
     if unsafe { SetTimer(hwnd, EDGE_TIMER, milliseconds, None) } == 0 {
@@ -521,7 +534,7 @@ fn hide_deadline(hwnd: HWND) {
     let since = OUTSIDE_SINCE.get();
     cancel_hide(hwnd);
     let Some(since) = since else { return };
-    if !hover_active(hwnd) || FOLDED.get() || cursor_inside(hwnd) != Some(false) {
+    if EDITING.get() || !hover_active(hwnd) || FOLDED.get() || cursor_inside(hwnd) != Some(false) {
         return;
     }
     if since.elapsed() < HIDE_DELAY {

@@ -104,7 +104,6 @@
   border-radius: var(--space-6) var(--space-6) 0 0; background: var(--surface-page); box-shadow: var(--shadow-float);
 }
 .birth-entry--sheet > :is(.birth-entry__canvas, .birth-entry__dock) { flex-shrink: 0; }
-.birth-entry--sheet::before { content: ''; flex: none; align-self: center; width: var(--input-height); height: var(--space-1); margin-top: var(--space-2); background: var(--border-strong); border-radius: var(--radius-full); }
 [data-motion=full] .birth-entry--sheet { animation: birth-sheet-enter var(--motion-slow) var(--ease-standard); }
 @keyframes birth-sheet-enter { from { transform: translateY(100%); } to { transform: translateY(0); } }
 @media (max-height: 660px) {
@@ -226,4 +225,16 @@
   .birth-landscape::before { display: none; }
   .birth-entry--inline { --birth-rim: GrayText; --birth-seal-ink: CanvasText; }
   .birth-entry--inline .birth-keypad button { border: var(--birth-hairline) solid ButtonText; }
+}
+
+/* Keep only the closing visual in the top layer while the restored page accepts input. */
+[data-motion=full] .birth-edit-sheet {
+  transition: display var(--motion-fast) allow-discrete, overlay var(--motion-fast) allow-discrete, opacity var(--motion-fast) var(--ease-standard);
+}
+.birth-edit-sheet[data-closing], .birth-edit-sheet[data-closing]::backdrop { pointer-events: none; }
+[data-motion=full] .birth-edit-sheet[data-closing] { opacity: 0; }
+[data-motion=full] .birth-edit-sheet[data-closing] .birth-entry--sheet {
+  animation: none;
+  transform: translateY(var(--space-6));
+  transition: transform var(--motion-fast) var(--ease-standard);
 }

@@ -188,3 +188,83 @@ test('panel navigation, skip link and result traceability support keyboard recov
   await expect(disclosure.getByText(/YunQi 当前查询 API\s·\sYQ-API-CONTRACT-1.5.0/)).toBeHidden();
   await screenshot(page, testInfo, 'keyboard-technical-disclosure');
 });
+
+test('a reader can switch segments, resume the same passage and drill back to the chosen annual stage', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await page.route('**/api/v1/yunqi/learning/current', async route => {
+    const response = await route.fetch({
+      url: new URL('/api/v1/yunqi/learning/calculate', route.request().url()).href,
+      method: 'POST', postData: { dateTime: '2024-10-19T09:00:00+08:00' },
+    });
+    await route.fulfill({ response });
+  });
+  const current = await loadCurrent(page);
+  const step = current.facts.currentStep;
+  expect(step.index).toBeGreaterThan(1);
+  const relations = page.locator('.current-relations');
+  const trigger = relations.locator('summary');
+  await trigger.click();
+  await waitForAnimations(page);
+  const top = () => trigger.evaluate(el => el.getBoundingClientRect().top - el.closest('main').getBoundingClientRect().top);
+  await expect(trigger).toBeInViewport();
+  // Capture the position at departure, after any remaining scroll frames.
+  const leaving = trigger.evaluate(el => new Promise(resolve => {
+    document.addEventListener('click', () => resolve(el.getBoundingClientRect().top -
+      el.closest('main').getBoundingClientRect().top), { once: true, capture: true });
+  }));
+  await page.getByRole('link', { name: '先天对照', exact: true }).click();
+  const before = await leaving;
+  await page.getByRole('link', { name: '当下运气', exact: true }).click();
+  await expect(relations).toHaveAttribute('open');
+  await expect.poll(async () => Math.abs(await top() - before)).toBeLessThanOrEqual(2);
+
+  await page.getByRole('link', { name: '年度详情' }).click();
+  await expect(page.getByRole('radio', { name: `第 ${step.index} 步 ${step.name}` })).toBeChecked();
+  const choice = page.getByRole('radio', { name: '第 3 步 三之气' });
+  await choice.check();
+  const enter = page.getByRole('link', { name: /指定时点/ });
+  await enter.click();
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(choice).toBeChecked();
+  await expect(enter).toBeFocused();
+  await enter.click();
+  await page.goBack();
+  await expect(choice).toBeChecked();
+});
+
+test('returning to an in-progress questionnaire accepts exactly one numeric answer without a refocus click', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await page.goto('/yunqi/constitution');
+  await page.getByRole('radio', { name: '男性量表', exact: true }).click();
+  const progress = page.locator('.constitution-position');
+  await page.keyboard.press('2');
+  await expect(progress).toHaveAccessibleName(/已答 1 .*当前第 2 题/);
+  await page.getByRole('link', { name: '先天对照', exact: true }).click();
+  await page.getByRole('link', { name: '体质量表', exact: true }).click();
+  await expect(page.locator('[data-resume-question]')).toBeFocused();
+  await page.keyboard.press('3');
+  await expect(progress).toHaveAccessibleName(/已答 2 .*当前第 3 题/);
+  const source = page.locator('.constitution-source > summary');
+  await source.click();
+  await source.scrollIntoViewIfNeeded();
+  await expect(source).toBeFocused();
+  await page.getByRole('link', { name: '先天对照', exact: true }).click();
+  await page.getByRole('link', { name: '体质量表', exact: true }).click();
+  await expect(source).toBeFocused();
+  await expect(source).toBeInViewport();
+  await page.keyboard.press('3');
+  await expect(progress).toHaveAccessibleName(/已答 2 .*当前第 3 题/);
+  await expect(page.locator('.constitution-source')).toHaveAttribute('open');
+});
+
+test('rapid segment activations finish on the last chosen page', async ({ page }) => {
+  await loadCurrent(page);
+  await page.getByRole('navigation', { name: '工作台导航' }).evaluate(nav => {
+    const [current, birth, questionnaire] = nav.querySelectorAll('a');
+    for (const link of [birth, questionnaire, current, birth, questionnaire]) link.click();
+  });
+  await expect(page.getByRole('link', { name: '体质量表', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('radio', { name: '男性量表', exact: true })).toBeVisible();
+  await waitForAnimations(page);
+  await expect(page).toHaveURL(/\/yunqi\/constitution(?:\?motion=off)?$/);
+});

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { getPanelRoute } from '../../../../app/routes';
 import { PanelView } from '../../../../components/layout/PanelView';
 import { PanelSummary } from '../../../../components/layout/PanelSummary';
 import { mapPanelSummary } from '../../presentation/panel-summary';
@@ -15,6 +16,9 @@ import type { TimeAnchor } from './TimeAnalysisForm';
 export function TimeAnalysisView() {
   const mutation = useCalculateYunQiMutation();
   const navigate = useNavigate();
+  const location = useLocation();
+  const route = getPanelRoute(location.pathname, location.state);
+  const [editingResult, setEditingResult] = useState(false);
   const snapshot = useTimeAnchorSnapshot();
   const [draft, setDraft] = useState(() => splitTimeInput(snapshot.cached?.now));
   const inputValue = draftDate(draft) + 'T' + draftClock(draft);
@@ -58,6 +62,7 @@ export function TimeAnalysisView() {
     snapshot.refresh.reset();
     setInputError(null);
     setIsDirty(false);
+    setEditingResult(false);
     setViewModel(null);
     mutation.mutate(
       { dateTime: apiDateTime },
@@ -73,6 +78,7 @@ export function TimeAnalysisView() {
     snapshot.refresh.reset();
     mutation.reset();
     setIsDirty(false);
+    setEditingResult(false);
     setViewModel(null);
     setInputError('请输入有效的日期和时刻');
   }
@@ -103,13 +109,16 @@ export function TimeAnalysisView() {
     submitNormalizedDateTime(normalized.apiDateTime);
   }
 
+  const showingResult = !!viewModel && !editingResult && !isDirty && !mutation.isPending && !mutation.isError;
   return (
     <>
-    <PanelView drilldown={{ title: '指定时点', onBack: () => navigate('/yunqi/current'),
-      toolbarActions: <button className="specified-time-now" type="button" onClick={() => fillAnchor('now')}
+    <PanelView drilldown={{ title: '指定时点', onBack: () => { if (route.kind === 'drilldown') navigate(route.backTo, { state: route.backState }); },
+      toolbarActions: showingResult ? undefined : <button className="specified-time-now" type="button" onClick={() => fillAnchor('now')}
         disabled={mutation.isPending || snapshot.refresh.isPending}>填入此刻</button> }} />
-    {viewModel && !isDirty && !mutation.isPending && !mutation.isError && <PanelSummary viewModel={mapPanelSummary(viewModel.summary)} />}
+    {showingResult && viewModel && <PanelSummary source="指定时点" viewModel={mapPanelSummary(viewModel.summary)} />}
     <TimeAnalysisPage
+      editingResult={editingResult}
+      onEditResult={() => setEditingResult(true)}
       inputError={inputError}
       draft={draft}
       anchorYear={snapshot.cached?.year}

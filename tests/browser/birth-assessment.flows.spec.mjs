@@ -3,11 +3,17 @@ import { expectBirthComparison, expectBirthMirror, expectBirthReadings, expandBi
 import { answerConstitution, expectConstitutionResults, confirmConstitutionDestruction } from './constitution-helpers.mjs';
 import { expectClassicsCards } from './visual-assertions.mjs';
 
-async function compareBirth(page, birthDate = '1990-05-12') {
+async function compareBirth(page, birthDate = '1990-05-12', discardedAnswers = 0) {
   if (!(await page.getByRole('form', { name: '出生运气输入' }).count()) && await page.getByRole('button', { name: '修改', exact: true }).count()) await expandBirthInput(page);
   await fillBirthDate(page, birthDate);
   const responsePromise = page.waitForResponse(response => response.url().endsWith('/learning/birth-comparison'));
   await page.getByRole('button', { name: '确认并对照', exact: true }).click();
+  if (discardedAnswers) {
+    const warning = page.getByRole('alertdialog');
+    await expect(warning).toContainText(`已答的 ${discardedAnswers} 题`);
+    await expect(warning.getByRole('button', { name: '取消' })).toBeFocused();
+    await warning.getByRole('button', { name: '确认替换' }).click();
+  }
   const response = await responsePromise;
   expect(response.status()).toBe(200);
   const { data } = await response.json();
@@ -76,7 +82,7 @@ test('birth-linked birth assessment reads matching annual and period passages, s
   await expect(allReadings).toBeFocused();
   expect(diagnostics.requests.filter(request => request.url.endsWith('/learning/birth-comparison'))).toHaveLength(1);
 
-  const start = page.getByRole('button', { name: '同时测评体质', exact: true });
+  const start = page.getByRole('button', { name: '开始体质测评', exact: true });
   await start.focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/yunqi\/constitution(?:\?motion=off)?$/);
@@ -114,7 +120,7 @@ test('birth-linked birth assessment reads matching annual and period passages, s
   const end = actions.getByRole('button', { name: '结束并销毁', exact: true });
   await page.locator('.constitution-context-details > summary').focus();
   await page.keyboard.press('Tab');
-  await expect(actions.getByRole('button', { name: '返回修改', exact: true })).toBeFocused();
+  await expect(actions.getByRole('button', { name: '核对作答', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(end).toBeFocused();
   await page.keyboard.press('Enter');
@@ -135,11 +141,11 @@ test('birth-linked birth assessment reads matching annual and period passages, s
   await allReadings.click();
   await expect(page.getByRole('form', { name: '中医体质量表', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '返回', exact: true }).click();
-  await start.click();
+  await page.getByRole('button', { name: '继续作答 · 已答 1/26' }).click();
   await expect(page.getByRole('img', { name: /已答 1 \/ 26/ })).toBeVisible();
-  await expect(page.locator('.constitution-sex-summary')).toContainText('体质维度 · 女性版更换');
+  await expect(page.locator('.constitution-sex-summary')).toContainText('体质维度女性版更换');
   await page.getByRole('link', { name: '先天对照', exact: true }).click();
-  await compareBirth(page, '1990-05-13');
+  await compareBirth(page, '1990-05-13', 1);
   await expect(session.getByRole('form', { name: '中医体质量表', exact: true })).toHaveCount(0);
   await expect(start).not.toHaveAttribute('aria-expanded');
   await start.click();
@@ -153,10 +159,65 @@ test('birth-linked birth assessment reads matching annual and period passages, s
   expect(diagnostics.requests.filter(request => request.url.endsWith('/learning/current'))).toHaveLength(0);
 });
 
+test('a linked answer survives Escape, an unchanged birth submission and a round trip to its excerpt', async ({ page, diagnostics }) => {
+  await page.goto('/yunqi/birth');
+  await compareBirth(page);
+  await page.getByRole('button', { name: '开始体质测评', exact: true }).click();
+  await page.getByRole('radio', { name: '男性量表', exact: true }).click();
+  await page.locator('.constitution-question-screen [role="radio"]').nth(2).click();
+  await page.getByRole('link', { name: '先天对照', exact: true }).click();
+  const clear = page.getByRole('button', { name: '清空本次资料', exact: true });
+  await clear.click();
+  const warning = page.getByRole('alertdialog', { name: /已答的 1 题/ });
+  await expect(warning.getByRole('button', { name: '取消' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(clear).toBeFocused();
+  await expandBirthInput(page);
+  await page.getByRole('button', { name: '确认并对照', exact: true }).click();
+  const resume = page.getByRole('button', { name: '继续作答 · 已答 1/26' });
+  await expect(resume).toBeVisible();
+  expect(diagnostics.requests.filter(request => request.url.endsWith('/learning/birth-comparison'))).toHaveLength(1);
+  const excerpt = page.getByRole('link', { name: /^读原文 ·/ }).first();
+  await excerpt.click();
+  await expect(page.getByRole('button', { name: '全年', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.birth-reading-candidate h3:focus')).toBeInViewport();
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(excerpt).toBeFocused();
+  await resume.click();
+  await expect(page.getByRole('img', { name: /已答 1 \/ 26 题，当前第 2/ })).toBeVisible();
+});
+
+test('the closing birth drawer releases focus and hits immediately, including a rapid reopen', async ({ page }) => {
+  await page.goto('/yunqi/birth');
+  await compareBirth(page);
+  const modify = page.getByRole('button', { name: '修改', exact: true });
+  await expandBirthInput(page);
+  const sheet = page.getByRole('dialog', { name: '修改出生信息' });
+  await expect(sheet).toBeVisible();
+  const outcome = await sheet.evaluate(async dialog => {
+    const trigger = [...document.querySelectorAll('.birth-input-summary button')].find(button => button.textContent === '修改');
+    dialog.querySelector('[aria-label="关闭修改"]').click();
+    await Promise.resolve();
+    const rect = trigger.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    const focused = document.activeElement === trigger;
+    const released = !dialog.open && trigger.contains(hit);
+    const animating = dialog.getAnimations().some(animation => animation.playState === 'running');
+    if (released) hit.click();
+    return { focused, released, animating, full: document.querySelector('.theme-root').dataset.motion === 'full' };
+  });
+  expect(outcome.focused).toBe(true);
+  expect(outcome.released).toBe(true);
+  if (outcome.full) expect(outcome.animating).toBe(true);
+  await expect(sheet.getByRole('textbox', { name: '年', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(modify).toBeFocused();
+});
+
 test('birth-linked assessment ignores an older real scoring response after birth inputs create a new session', async ({ page, diagnostics }) => {
   await page.goto('/yunqi/birth');
   await compareBirth(page);
-  await page.getByRole('button', { name: '同时测评体质', exact: true }).click();
+  await page.getByRole('button', { name: '开始体质测评', exact: true }).click();
   const session = page.getByRole('region', { name: '本次对照体质测评', exact: true });
   let releaseResponse;
   let receivedResponse;
@@ -177,10 +238,10 @@ test('birth-linked assessment ignores an older real scoring response after birth
     await page.getByRole('link', { name: '先天对照', exact: true }).click();
     await expandBirthInput(page);
     await expect(page.getByRole('textbox', { name: '年', exact: true })).toBeEnabled();
-    await compareBirth(page, '1991-06-01');
+    await compareBirth(page, '1991-06-01', 26);
     await expect(session.getByRole('form', { name: '中医体质量表', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: '同时测评体质', exact: true })).not.toHaveAttribute('aria-expanded');
-    await page.getByRole('button', { name: '同时测评体质', exact: true }).click();
+    await expect(page.getByRole('button', { name: '开始体质测评', exact: true })).not.toHaveAttribute('aria-expanded');
+    await page.getByRole('button', { name: '开始体质测评', exact: true }).click();
     await expect(page.getByRole('radio', { name: '男性量表', exact: true })).not.toBeChecked();
     releaseResponse();
     expect((await oldResponse).status()).toBe(200);
@@ -221,7 +282,7 @@ test('birth comparison retains every real boundary candidate, its canonical inte
   }
   await screenshot(page, testInfo, 'birth-boundary-all-originals');
   await page.getByRole('button', { name: '返回', exact: true }).click();
-  await page.getByRole('button', { name: '同时测评体质', exact: true }).click();
+  await page.getByRole('button', { name: '开始体质测评', exact: true }).click();
   await expect(page.getByRole('form', { name: '中医体质量表', exact: true })).toHaveCount(1);
   const context = page.getByRole('complementary', { name: '本次测评对照背景', exact: true });
   await expect(context.getByText(`${data.candidates.length} 个候选`, { exact: true })).toBeVisible();
@@ -314,6 +375,9 @@ test('birth inputs enforce required time, block repeated pending activation and 
   await expect(page.getByRole('dialog', { name: '修改出生信息' })).toBeVisible();
   await compareBirth(page, '1990-03-21');
   await expect(page.getByRole('group', { name: '出生资料摘要' })).toContainText('09:31:21');
+  // The outgoing drawer briefly still paints its precise solar-boundary time.
+  // Sample the result page after this exit, just as a clinician sees it at rest.
+  await expect(page.locator('dialog.birth-edit-sheet')).toBeHidden();
   await expectCompactTimes(page, { birthTime: '09:31:21' });
   await expandBirthInput(page);
   await fillBirthDate(page, '1990-05-21');
@@ -324,7 +388,9 @@ test('birth inputs enforce required time, block repeated pending activation and 
   await page.getByRole('button', { name: /补录时刻/ }).click();
   await page.getByRole('button', { name: '时刻不详', exact: true }).click();
   await expect(result).toHaveCount(0);
-  await compareBirth(page, '1990-05-21');
+  await page.getByRole('button', { name: '确认并对照', exact: true }).click();
+  await expect(result).toBeVisible();
+  expect(diagnostics.requests.filter(request => request.url.endsWith('/learning/birth-comparison'))).toHaveLength(3);
   await page.getByRole('button', { name: '清空本次资料', exact: true }).click();
   await expect(result).toHaveCount(0);
   await expectBirthDate(page, '');

@@ -47,7 +47,7 @@ export async function expectNotchInk(page, png, state, testInfo) {
     const current = state === 'compact';
     const title = find(current ? '.yqt-notch__compact-title' : '.yqt-notch__year');
     ink('ganzhi', title.querySelector('.yqt-notch__ganzhi'), true);
-    ink('period', title.lastElementChild, true);
+    ink('period', title.querySelector('.yqt-notch__separator').nextElementSibling, true);
     ink('title separator', title.querySelector('.yqt-notch__separator'));
     ink('progress ring', find('.yqt-notch__progress-ring'), false, 18);
     compare('progress ring', 'ganzhi');

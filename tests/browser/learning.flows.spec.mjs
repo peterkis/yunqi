@@ -115,7 +115,7 @@ test('current cards retain real API facts, folded stages and sourced original re
   await expect(page.getByRole('main')).toBeFocused();
   await expect(page.getByRole('button', { name: '当下阶段', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: '当下阶段', exact: true })).toHaveCSS('height', '30px');
-  await expect(page.getByText('正在此段', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: '当下阶段原文', exact: true }).getByText('正在此段', { exact: true })).toBeVisible();
   await expect(page.getByText('原 文', { exact: true })).toBeVisible();
   await expect(page.getByText('释 义', { exact: true })).toBeVisible();
   await expect(page.locator('.classics-card--current')).toHaveCount(data.currentPassages.length);
@@ -130,7 +130,7 @@ test('current cards retain real API facts, folded stages and sourced original re
   await annualScope.focus();
   await page.keyboard.press('Enter');
   await expect(annualScope).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByText('正在此段', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: '全年原文', exact: true }).getByText('正在此段', { exact: true })).toHaveCount(0);
   const cards = page.locator('.current-classics__readings > .classics-card');
   await expect(cards).toHaveCount(data.annualPassages.length);
   await expect(cards.locator('.classics-card__badge')).toHaveText(data.annualPassages.map(() => '全年适用'));
@@ -294,8 +294,20 @@ test('constitution workflow keeps its snapshot, prevents partial scoring and pre
   await result.scrollIntoViewIfNeeded();
   await checkAccessibility(page, testInfo);
   await screenshot(page, testInfo, 'constitution-nine-dimensions');
-  await page.locator('.panel-shell__actions').getByRole('button', { name: '返回修改', exact: true }).click();
-  await expect(page.locator('.constitution-sex-summary')).toHaveText('体质维度 · 男性版更换');
+  await page.getByRole('button', { name: '核对作答' }).click();
+  await page.getByRole('button', { name: /^第 4 题.*耐受不了寒冷/ }).click();
+  await expect(page.getByRole('radio', { name: /^1 / })).toBeChecked();
+  await page.getByRole('radio', { name: /^4 / }).click();
+  const rescored = page.waitForRequest(request => request.url().endsWith('/constitution/assess'));
+  await page.getByRole('button', { name: '保存并重新计分' }).click();
+  const correction = await rescored;
+  expect(correction.postDataJSON()).toEqual({ ...body, answers: { ...body.answers, cold_intolerance: 4 } });
+  const corrected = await correction.response();
+  expect(corrected.status()).toBe(200);
+  await expectConstitutionResults(page, (await corrected.json()).data);
+  await expect(result.locator('.constitution-result-title')).toBeFocused();
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(page.locator('.constitution-sex-summary')).toHaveText('体质维度男性版更换');
   await changeConstitutionSex(page, '女', 26);
   await expect(result).toHaveCount(0);
   await expect(page.getByRole('img', { name: /已答 0 \/ 26/ })).toBeVisible();
@@ -321,7 +333,7 @@ for (const theme of ['light', 'dark']) {
     await checkAccessibility(page, testInfo);
     await gender.getByRole('radio', { name: '男性量表', exact: true }).click();
     await expect(gender).toHaveCount(0);
-    await expect(page.locator('.constitution-sex-summary')).toHaveText('体质维度 · 男性版更换');
+    await expect(page.locator('.constitution-sex-summary')).toHaveText('体质维度男性版更换');
     const edition = page.locator('.constitution-edition-badge');
     await expect(edition).toHaveText('男性版');
     await expectTextContrast(edition);
@@ -337,7 +349,7 @@ for (const theme of ['light', 'dark']) {
     expect(target.height).toBeGreaterThanOrEqual(32);
     await changeConstitutionSex(page, '女', 0);
     await expect(page.getByRole('button', { name: '确认', exact: true })).toHaveCount(0);
-    await expect(page.locator('.constitution-sex-summary')).toHaveText('体质维度 · 女性版更换');
+    await expect(page.locator('.constitution-sex-summary')).toHaveText('体质维度女性版更换');
     await expect(edition).toHaveText('女性版');
     await expectTextContrast(edition);
     await expect(edition).not.toHaveCSS('background-color', maleTint);

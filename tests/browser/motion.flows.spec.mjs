@@ -107,7 +107,7 @@ test('motion matrix preserves current, drilldown, birth, scoring, edit, destruct
   await expect(page.getByRole('textbox', { name: '年', exact: true })).toBeFocused();
   await fillBirthDate(page, '1990-05-12');
   await page.getByRole('button', { name: '确认并对照', exact: true }).click();
-  const start = page.getByRole('button', { name: '同时测评体质', exact: true });
+  const start = page.getByRole('button', { name: '开始体质测评', exact: true });
   await start.click();
   const session = page.getByRole('region', { name: '本次对照体质测评', exact: true });
   const scored = await answerConstitution(page, session, { values: constitutionResultValues });
@@ -121,7 +121,7 @@ test('motion matrix preserves current, drilldown, birth, scoring, edit, destruct
   await expectTypeScale(page, testInfo, 'motion-result');
   const scan = await scanAccessibility(page);
   expect(scan.violations).toEqual([]);
-  await actions.getByRole('button', { name: '返回修改', exact: true }).press('Enter');
+  await page.getByRole('button', { name: '返回', exact: true }).press('Enter');
   await expect(session.locator('.constitution-question-title')).toBeFocused();
   await page.keyboard.press(String(constitutionResultValues[25]));
   await expect(session.locator('.constitution-decision h4')).toBeFocused();
@@ -199,9 +199,13 @@ test.describe('first-run motion preference', () => {
     const chevron = settings.locator('.current-more__chevron');
     await expect(chevron).toHaveCSS('transition-duration', initialLevel === 'full' ? '0.18s' : '0s');
     const main = page.getByRole('main');
+    // A real keyboard action takes over from the disclosure reveal before
+    // measuring the next wheel notch from the top of the panel.
+    await main.focus();
+    await page.keyboard.press('Control+Home');
+    await expect.poll(() => main.evaluate(node => node.scrollTop)).toBe(0);
     await main.hover();
     await main.evaluate(node => {
-      node.scrollTop = 0;
       window.firstRunWheel = new Promise(resolve => document.addEventListener('wheel', event => {
         resolve(event.defaultPrevented && node.classList.contains('lenis-smooth'));
       }, { once: true, passive: true }));

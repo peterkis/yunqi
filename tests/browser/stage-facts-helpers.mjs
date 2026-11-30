@@ -32,27 +32,30 @@ export async function expectStageDividerAlignment(detail) {
   const metrics = await divider.evaluate(node => {
     const row = node.getBoundingClientRect();
     const chip = node.querySelector('.ds-relation__chip').getBoundingClientRect();
+    const comparison = node.closest('.current-stage-comparison');
+    const direction = comparison.querySelector('.current-stage-comparison__direction');
+    // The whole comparison can move while the panel reveals the selected stage.
+    // Measure relative positions together in the same layout frame.
+    const labels = [...comparison.querySelectorAll('dt')].map(label => {
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      return range.getBoundingClientRect().toJSON();
+    });
     return {
       centerOffset: Math.abs((chip.top + chip.bottom - row.top - row.bottom) / 2),
       lineLengths: ['::before', '::after'].map(side => parseFloat(getComputedStyle(node, side).width)),
+      direction: direction?.getBoundingClientRect().toJSON(), badge: chip.toJSON(), labels,
     };
   });
   expect(metrics.centerOffset).toBeLessThanOrEqual(0.5);
   for (const length of metrics.lineLengths) expect(length).toBeGreaterThan(0);
 
-  const direction = detail.locator('.current-stage-comparison__direction');
-  if (await direction.count()) {
-    const box = await direction.boundingBox();
-    const badge = await divider.locator('.ds-relation__chip').boundingBox();
-    expect(box.y + box.height).toBeLessThanOrEqual(badge.y + 1);
+  if (metrics.direction) {
+    const { direction: box, badge, labels: [host, guest] } = metrics;
+    expect(box.bottom).toBeLessThanOrEqual(badge.top + 1);
     expect(Math.abs(box.x + box.width / 2 - badge.x - badge.width / 2)).toBeLessThanOrEqual(1);
-    const [host, guest] = await detail.locator('.current-stage-comparison dt').evaluateAll(labels => labels.map(label => {
-      const range = document.createRange();
-      range.selectNodeContents(label);
-      return range.getBoundingClientRect().toJSON();
-    }));
     expect(box.x).toBeGreaterThan(host.right);
-    expect(box.x + box.width).toBeLessThan(guest.left);
+    expect(box.right).toBeLessThan(guest.left);
   }
 }
 
@@ -186,16 +189,8 @@ export async function expectCurrentPeriodAlignment(page) {
   await expect(movement).toHaveCSS('display', 'contents');
   await waitForAnimations(page);
   await expect(async () => {
-    for (let row = 0; row < 6; row += 1) {
-      const [left, right] = await Promise.all([
-        qi.locator('.current-period-cell').nth(row).boundingBox(),
-        movement.locator('.current-period-cell').nth(row).boundingBox(),
-      ]);
-      expect(left, `Qi row ${row + 1} has a box`).not.toBeNull();
-      expect(right, `Movement row ${row + 1} has a box`).not.toBeNull();
-      expect(Math.abs(left.y - right.y), `Period row ${row + 1} aligns within one pixel`).toBeLessThanOrEqual(1);
-    }
     const columns = await grid.locator('.current-period-column').evaluateAll(regions => regions.map(region => {
+      const rowTops = [...region.querySelectorAll('.current-period-cell')].map(cell => cell.getClientRects()[0]?.top ?? null);
       const header = region.querySelector('.current-period-cell--title').getBoundingClientRect();
       const badge = region.querySelector('.current-period-cell--remaining').getBoundingClientRect();
       const heading = region.querySelector('h3').getBoundingClientRect();
@@ -207,9 +202,16 @@ export async function expectCurrentPeriodAlignment(page) {
         const rect = node.matches('.ds-element, .ds-relation__chip') ? node.getBoundingClientRect() : range.getBoundingClientRect();
         return { text: node.textContent, offset: Math.abs(rect.left + rect.width / 2 - center) };
       });
-      return { badgeTop: badge.top, headingTop: heading.top, rightGap: header.right - badge.right,
+      return { rowTops, badgeTop: badge.top, headingTop: heading.top, rightGap: header.right - badge.right,
         leftGap: heading.left - header.left, fits: heading.right <= badge.left && badge.right <= header.right + 1, offsets };
     }));
+    for (const column of columns) expect(column.rowTops).toHaveLength(6);
+    for (let row = 0; row < 6; row += 1) {
+      const [left, right] = columns.map(column => column.rowTops[row]);
+      expect(left, `Qi row ${row + 1} has a box`).not.toBeNull();
+      expect(right, `Movement row ${row + 1} has a box`).not.toBeNull();
+      expect(Math.abs(left - right), `Period row ${row + 1} aligns within one pixel`).toBeLessThanOrEqual(1);
+    }
     expect(Math.abs(columns[0].badgeTop - columns[1].badgeTop), 'Countdowns share a top edge').toBeLessThanOrEqual(1);
     expect(Math.abs(columns[0].headingTop - columns[1].headingTop), 'Headings share a row').toBeLessThanOrEqual(1);
     for (const column of columns) {

@@ -1,21 +1,22 @@
-import { useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
-import { UNSAFE_NavigationContext, parsePath, useLocation, type To } from 'react-router-dom';
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { UNSAFE_NavigationContext, parsePath, useLocation, useNavigationType, type To } from 'react-router-dom';
 import { motionMilliseconds } from '../lib/motion';
 import { useMotionInFlightObserver, useMotionLevel } from '../providers/MotionProvider';
 import { updateWithViewTransition } from './navigation-transition';
 import { getPanelRoute, navigationItems } from './routes';
 
 interface FocusEntry {
-  readonly tag: string;
-  readonly href: string | null;
-  readonly label: string | null;
-  readonly text: string | null;
+  readonly element: WeakRef<HTMLElement>;
+  readonly returnKey: string | null;
+  readonly remounted?: { readonly tag: string; readonly href: string | null; readonly label: string | null; readonly text: string | null };
 }
 
 interface Visit {
   readonly pathname: string;
   readonly parentKey?: string;
   readonly scrollTop: number;
+  readonly anchor?: { readonly element: WeakRef<HTMLElement>; readonly offset: number };
+  readonly session?: WeakRef<HTMLElement>;
   readonly focus?: FocusEntry;
 }
 
@@ -25,20 +26,49 @@ interface Arrival {
   readonly restore?: Visit;
 }
 
-const focusable = 'a[href], button, input, select, textarea, [tabindex]';
+const focusable = 'a[href], button, input, select, textarea, summary, [tabindex]';
 const mainContent = () => document.getElementById('workbench-content');
 
-function rememberFocus(main: HTMLElement): FocusEntry | undefined {
-  const element = document.activeElement;
-  if (!(element instanceof HTMLElement) || element === main || !main.contains(element)) return;
-  return { tag: element.tagName, href: element.getAttribute('href'),
-    label: element.getAttribute('aria-label'), text: element.textContent };
+const visible = (element: HTMLElement) => element.isConnected && !element.closest('[hidden], [inert]');
+
+function rememberFocus(main: HTMLElement, previous?: HTMLElement): FocusEntry | undefined {
+  const active = document.activeElement;
+  const element = active instanceof HTMLElement && main.contains(active) ? active : previous;
+  if (!element || element === main || !main.contains(element) || !visible(element)) return;
+  const session = element.closest('.retained-session');
+  return {
+    element: new WeakRef(element), returnKey: element.getAttribute('data-return-focus'),
+    // Retained controls survive tab switches. Never copy answer or birth
+    // content into navigation history after its owning session is destroyed.
+    remounted: session ? undefined : { tag: element.tagName, href: element.getAttribute('href'),
+      label: element.getAttribute('aria-label'), text: element.textContent },
+  };
 }
 
 function findFocus(main: HTMLElement, entry: FocusEntry): HTMLElement | undefined {
-  return [...main.querySelectorAll<HTMLElement>(focusable)].find(element =>
-    !element.closest('[hidden], [inert]') && element.tagName === entry.tag && element.getAttribute('href') === entry.href
-    && element.getAttribute('aria-label') === entry.label && element.textContent === entry.text);
+  const original = entry.element.deref();
+  if (original && visible(original) && main.contains(original)) return original;
+  const match = entry.remounted;
+  return [...main.querySelectorAll<HTMLElement>(focusable)].find(element => visible(element) &&
+    (entry.returnKey ? element.getAttribute('data-return-focus') === entry.returnKey :
+      match && element.tagName === match.tag && element.getAttribute('href') === match.href &&
+      element.getAttribute('aria-label') === match.label && element.textContent === match.text));
+}
+
+// Use a reading landmark close to the top edge. Weak references leave removed
+// session content collectible and keep a resized window on the same passage.
+function readingAnchor(main: HTMLElement): Visit['anchor'] {
+  if (!main.scrollTop) return;
+  const viewport = main.getBoundingClientRect();
+  let anchor: Visit['anchor'];
+  for (const element of main.querySelectorAll<HTMLElement>('h2, h3, h4, summary, blockquote, [role="radio"]')) {
+    if (!visible(element)) continue;
+    const bounds = element.getBoundingClientRect();
+    if (bounds.height <= 1 || bounds.bottom <= viewport.top || bounds.top >= viewport.bottom) continue;
+    const offset = bounds.top - viewport.top;
+    if (!anchor || Math.abs(offset) < Math.abs(anchor.offset)) anchor = { element: new WeakRef(element), offset };
+  }
+  return anchor;
 }
 
 /** All Link/NavLink/Navigate/useNavigate calls pass through the router's
@@ -48,9 +78,13 @@ function findFocus(main: HTMLElement, entry: FocusEntry): HTMLElement | undefine
 export function PanelNavigation({ children }: { readonly children: ReactNode }) {
   const navigation = useContext(UNSAFE_NavigationContext);
   const location = useLocation();
+  const action = useNavigationType();
   const level = useMotionLevel();
   const observeInFlight = useMotionInFlightObserver();
   const visits = useRef(new Map<string, Visit>());
+  const segments = useRef(new Map<string, Visit>());
+  const lastFocus = useRef<WeakRef<HTMLElement> | undefined>(undefined);
+  const request = useRef(0);
   const previous = useRef(location);
   const arrival = useRef<Arrival | undefined>(undefined);
 
@@ -63,33 +97,48 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
     }
   }
 
+  const recordVisit = useCallback(() => {
+    const location = previous.current;
+    const from = getPanelRoute(location.pathname, location.state);
+    const main = mainContent();
+    const session = main?.querySelector<HTMLElement>('.retained-session:not([hidden])');
+    const visit: Visit = {
+      pathname: location.pathname, parentKey: visits.current.get(location.key)?.parentKey,
+      scrollTop: main?.scrollTop ?? 0,
+      anchor: main && from.kind === 'segment' ? readingAnchor(main) : undefined,
+      focus: main ? rememberFocus(main, lastFocus.current?.deref()) : undefined,
+      session: session ? new WeakRef(session) : undefined,
+    };
+    visits.current.set(location.key, visit);
+    if (from.kind === 'segment') segments.current.set(from.id, visit);
+  }, []);
+
   const navigator = useMemo<typeof navigation.navigator>(() => {
     function change(method: 'push' | 'replace', to: To, state?: unknown, options?: Parameters<typeof navigation.navigator.push>[2]) {
       const pathname = (typeof to === 'string' ? parsePath(to).pathname : to.pathname) ?? location.pathname;
-      const from = getPanelRoute(location.pathname);
-      const target = getPanelRoute(pathname);
+      const attempt = ++request.current;
+      const from = getPanelRoute(location.pathname, location.state);
+      const target = getPanelRoute(pathname, state);
       // Root/default-year redirects and in-area year edits retain their focus
       // and do not start a second transition from a React lifecycle callback.
       if (from.id === target.id) {
+        arrival.current = undefined;
         navigation.navigator[method](to, state, options);
         return;
       }
-      const main = mainContent();
-      visits.current.set(location.key, {
-        pathname: location.pathname, parentKey: visits.current.get(location.key)?.parentKey,
-        scrollTop: main?.scrollTop ?? 0, focus: main ? rememberFocus(main) : undefined,
-      });
+      recordVisit();
       const returning = from.kind === 'drilldown' && pathname === from.backTo;
       const origin = returning ? ancestor(visits.current.get(location.key)?.parentKey, pathname) : undefined;
       const parent = target.kind === 'drilldown' ? ancestor(location.key, target.backTo) : undefined;
-      arrival.current = { pathname, parentKey: parent?.[0], restore: origin?.[1] };
+      arrival.current = { pathname, parentKey: parent?.[0], restore: origin?.[1] ??
+        (from.kind === 'segment' && target.kind === 'segment' ? segments.current.get(target.id) : undefined) };
 
       const fromIndex = navigationItems.findIndex(item => item.to === from.id);
       const toIndex = navigationItems.findIndex(item => item.to === target.id);
       document.documentElement.dataset.navigationDirection = returning || (fromIndex >= 0 && toIndex >= 0 && toIndex < fromIndex) ? 'backward' : 'forward';
       document.documentElement.dataset.viewTransition = level === 'full' && typeof document.startViewTransition === 'function' ? 'navigation' : 'navigation-fallback';
       updateWithViewTransition(
-        () => navigation.navigator[method](to, state, options),
+        () => { if (attempt === request.current) navigation.navigator[method](to, state, options); },
         level,
         observeInFlight ? {
           onStart: () => observeInFlight(motionMilliseconds(document.documentElement, '--motion-base') || 180, { deferred: true }),
@@ -99,43 +148,92 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
     return { ...navigation.navigator,
       push: (to, state, options) => change('push', to, state, options),
       replace: (to, state, options) => change('replace', to, state, options),
+      go: delta => {
+        ++request.current;
+        arrival.current = undefined;
+        recordVisit();
+        navigation.navigator.go(delta);
+      },
     };
-  }, [navigation, location, level, observeInFlight]);
+  }, [navigation, location, level, observeInFlight, recordVisit]);
 
   useLayoutEffect(() => {
-    const from = getPanelRoute(previous.current.pathname);
-    const target = getPanelRoute(location.pathname);
+    const from = getPanelRoute(previous.current.pathname, previous.current.state);
+    const target = getPanelRoute(location.pathname, location.state);
     const pending = arrival.current?.pathname === location.pathname ? arrival.current : undefined;
     // Native history back uses the original location key, so it shares the
     // same in-memory restoration record as the explicit return action.
     const restore = pending?.restore ?? (from.kind === 'drilldown' && location.pathname === from.backTo
-      ? visits.current.get(location.key) : undefined);
+      ? visits.current.get(location.key) : from.kind === 'segment' && target.kind === 'segment' ? segments.current.get(target.id) : undefined);
     if (!visits.current.has(location.key)) visits.current.set(location.key, {
       pathname: location.pathname, parentKey: pending?.parentKey ??
         (from.id === target.id ? visits.current.get(previous.current.key)?.parentKey : undefined),
       scrollTop: 0,
     });
+    if (action === 'POP' && previous.current.key !== location.key) ++request.current;
     previous.current = location;
-    arrival.current = undefined;
+    if (pending || action === 'POP') arrival.current = undefined;
     if (from.id === target.id) return;
     const main = mainContent();
     if (!main) return;
+    lastFocus.current = undefined;
     main.focus({ preventScroll: true });
-    if (!restore) { main.scrollTop = 0; return; }
+    const resumingTab = target.kind === 'segment' && from.kind === 'segment';
+    const question = resumingTab && target.id === '/yunqi/constitution'
+      ? [...main.querySelectorAll<HTMLElement>('[data-resume-question]')].find(visible) : undefined;
+    const savedSession = restore?.session?.deref();
+    if (!restore || (restore.session && (!savedSession || !visible(savedSession)))) {
+      main.scrollTop = 0;
+      question?.focus({ preventScroll: true });
+      return;
+    }
 
     function restoreView() {
-      main!.scrollTop = restore!.scrollTop;
-      const entry = restore!.focus ? findFocus(main!, restore!.focus) : main!;
+      const anchor = restore!.anchor?.element.deref();
+      const top = anchor && visible(anchor) ? main!.scrollTop + anchor.getBoundingClientRect().top -
+        main!.getBoundingClientRect().top - restore!.anchor!.offset : restore!.scrollTop;
+      main!.scrollTop = top;
+      const savedFocus = restore!.focus && findFocus(main!, restore!.focus);
+      // A clinician can also be reading a disclosure or using a toolbar in
+      // this tab. Resume numeric answering only when returning to the question.
+      const outsideQuestion = savedFocus && !savedFocus.closest('.constitution-question-screen') && savedFocus !== main;
+      const entry = question && !outsideQuestion ? question : savedFocus ??
+        (restore!.session || !restore!.focus ? main! : undefined);
       entry?.focus({ preventScroll: true });
-      return entry !== undefined && Math.abs(main!.scrollTop - restore!.scrollTop) <= 2;
+      if (entry && entry === question) entry.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
+      return entry !== undefined && (restore!.session !== undefined || Math.abs(main!.scrollTop - top) <= 2);
     }
     if (restoreView()) return;
     // Data may arrive after the route commits. Retry on content changes,
     // never on animation completion, and discard the observer on navigation.
     const observer = new MutationObserver(() => { if (restoreView()) observer.disconnect(); });
     observer.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
-    return () => observer.disconnect();
-  }, [location]);
+    const cancel = () => observer.disconnect();
+    const events = ['pointerdown', 'wheel', 'touchstart', 'keydown'] as const;
+    for (const name of events) main.addEventListener(name, cancel, { passive: true, capture: true });
+    return () => {
+      observer.disconnect();
+      for (const name of events) main.removeEventListener(name, cancel, true);
+    };
+  }, [location, action]);
+
+  useLayoutEffect(() => {
+    const main = mainContent();
+    function track(event: FocusEvent) {
+      if (event.target instanceof HTMLElement) lastFocus.current = new WeakRef(event.target);
+    }
+    function onHistory() {
+      ++request.current;
+      arrival.current = undefined;
+      recordVisit();
+    }
+    main?.addEventListener('focusin', track);
+    window.addEventListener('popstate', onHistory, true);
+    return () => {
+      main?.removeEventListener('focusin', track);
+      window.removeEventListener('popstate', onHistory, true);
+    };
+  }, [recordVisit]);
 
   return <UNSAFE_NavigationContext.Provider value={{ ...navigation, navigator }}>{children}</UNSAFE_NavigationContext.Provider>;
 }

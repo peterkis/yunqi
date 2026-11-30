@@ -1,9 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link, useMatch, useNavigate } from 'react-router-dom';
 import { Button } from '../../../../components/design/Button';
 import { InlineText } from '../../../../components/design/InlineText';
+import type { ConstitutionSessionProgress } from '../../../constitution/components/ConstitutionForm';
+import { BirthImpactDialog } from './BirthImpactDialog';
 import { BirthEntryForm } from './BirthEntryForm';
-import { emptyBirthDraft, type BirthDraft, type BirthSlot, type BirthSubmission } from '../presentation/birth-entry';
+import { emptyBirthDraft, sameBirthSubmission, type BirthDraft, type BirthSlot, type BirthSubmission } from '../presentation/birth-entry';
 import { QuoteBlock } from '../../../../components/design/QuoteBlock';
 import { PanelSummary } from '../../../../components/layout/PanelSummary';
 import { PanelView } from '../../../../components/layout/PanelView';
@@ -14,10 +16,11 @@ import type { useBirthComparison } from '../hooks/useBirthComparison';
 import { RelationReadingSummary } from '../../components/RelationReadingSummary';
 import { BirthRelationOverview } from './BirthRelationOverview';
 import { BirthComparisonTable } from './BirthComparisonTable';
-import { BIRTH_NOTICE, BirthClassicsView } from './BirthClassicsView';
+import { BIRTH_NOTICE, BirthClassicsView, type BirthPassageAnchor } from './BirthClassicsView';
 
-export function BirthComparisonPage({ comparison, onAssess, onDiscardAssessment }: {
+export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDiscardAssessment }: {
   readonly comparison: ReturnType<typeof useBirthComparison>;
+  readonly linkedProgress?: ConstitutionSessionProgress;
   readonly onAssess: () => void;
   readonly onDiscardAssessment: () => void;
 }) {
@@ -33,10 +36,22 @@ export function BirthComparisonPage({ comparison, onAssess, onDiscardAssessment 
   const navigate = useNavigate();
   const readingLink = useRef<HTMLAnchorElement>(null);
   const wasReading = useRef(false);
-  const editButton = useRef<HTMLButtonElement>(null);
+  const resultSummary = useRef<HTMLParagraphElement>(null);
+  const readingOpener = useRef<HTMLAnchorElement | null>(null);
+  const [anchor, setAnchor] = useState<BirthPassageAnchor>();
+  const [impact, setImpact] = useState<'clear' | { request: BirthSubmission; reference?: string }>();
+  const completed = linkedProgress?.completed ?? 0;
+  const assessmentLabel = linkedProgress?.reviewing ? '继续核对作答' : linkedProgress?.hasResult ? '查看本次测评结果'
+    : linkedProgress?.total ? `继续作答 · 已答 ${completed}/${linkedProgress.total}` : '开始体质测评';
   const sheetOpener = useRef<HTMLButtonElement | null>(null);
   const [editor, setEditor] = useState<{ original: BirthDraft; focus: BirthSlot }>();
   const editing = editor !== undefined;
+  const [leaving, setLeaving] = useState(false);
+  const finishExit = useCallback(() => setLeaving(false), []);
+  function closeEditor() {
+    setLeaving(editing && visible && !reading);
+    setEditor(undefined);
+  }
   const showForm = !result || editing;
   const wasShowingForm = useRef(showForm);
   const [draft, setDraft] = useState(emptyBirthDraft);
@@ -56,12 +71,13 @@ export function BirthComparisonPage({ comparison, onAssess, onDiscardAssessment 
     setCleared(true);
   }
   function clearSession() {
-    setGuides({});
+    setGuides({}); setAnchor(undefined); readingOpener.current = null; setLeaving(false);
     comparison.reset(); onDiscardAssessment(); setEditor(undefined); setSubmitted(undefined);
     clearDraft();
   }
   function openEditor(event: MouseEvent<HTMLButtonElement>, intent: 'modify' | 'complete') {
     if (!submitted) return;
+    setLeaving(false);
     sheetOpener.current = event.currentTarget;
     const focus = intent === 'modify' ? 'primary' : draft.month ? 'day' : 'month';
     setEditor({ original: draft, focus });
@@ -74,28 +90,41 @@ export function BirthComparisonPage({ comparison, onAssess, onDiscardAssessment 
   }
   function cancelEdit() {
     if (!editor || pending) return;
-    setDraft(editor.original); setEditor(undefined); setCleared(false); setComparisonDateChanged(false); comparison.resetStatus();
+    setDraft(editor.original); closeEditor(); setCleared(false); setComparisonDateChanged(false); comparison.resetStatus();
   }
+  useEffect(() => { if (!visible || reading) setImpact(undefined); }, [visible, reading]);
   useEffect(() => { if (!visible && editing && !pending) cancelEdit(); }, [visible, editing, pending]);
   useLayoutEffect(() => {
     if (wasShowingForm.current && !showForm && visible && !reading) {
-      const target = sheetOpener.current?.isConnected ? sheetOpener.current : editButton.current;
-      target?.focus({ preventScroll: true });
+      if (sheetOpener.current?.isConnected) sheetOpener.current.focus({ preventScroll: true });
+      else resultSummary.current?.focus();
       sheetOpener.current = null;
     }
     wasShowingForm.current = showForm;
   }, [showForm, visible, reading]);
   function submit(request: BirthSubmission, confirmationReferenceDate?: string) {
+    if (submitting.current || impact) return;
+    if (submitted && sameBirthSubmission(request, submitted)) {
+      cancelEdit();
+      return;
+    }
+    if (submitted && completed) {
+      setImpact({ request, reference: confirmationReferenceDate });
+      return;
+    }
+    submitComparison(request, confirmationReferenceDate);
+  }
+  function submitComparison(request: BirthSubmission, confirmationReferenceDate?: string) {
     if (submitting.current) return;
     submitting.current = true;
     setCleared(false);
     setComparisonDateChanged(false);
     const onSuccess = () => {
       sheetOpener.current = null;
-      setGuides({});
+      setGuides({}); setAnchor(undefined); readingOpener.current = null;
       setSubmitted(request);
       onDiscardAssessment();
-      setEditor(undefined);
+      closeEditor();
     };
     const callbacks = {
       onSuccess, confirmationReferenceDate, onDateChanged: () => setComparisonDateChanged(true),
@@ -104,31 +133,37 @@ export function BirthComparisonPage({ comparison, onAssess, onDiscardAssessment 
     comparison.submit(request, callbacks);
   }
   useEffect(() => {
-    if (wasReading.current && !reading && visible) readingLink.current?.focus({ preventScroll: true });
+    if (wasReading.current && !reading && visible) (readingOpener.current ?? readingLink.current)?.focus({ preventScroll: true });
     wasReading.current = reading;
   }, [reading, visible]);
   return (
     <div className={reading ? 'birth-page birth-page--reading' : result ? 'birth-page' : 'birth-page birth-page--entry'}>
-      {result && <PanelSummary viewModel={result.summary} />}
+      {result && <PanelSummary source="先天对照时的当下" viewModel={result.summary} />}
       {!reading && result && <PanelView actions={<div className="birth-actions" inert={editing || undefined} aria-hidden={editing || undefined}>
-        <Button disabled={editing} variant={editing ? 'secondary' : 'primary'} onClick={onAssess}>同时测评体质</Button>
+        <Button disabled={editing} variant={editing ? 'secondary' : 'primary'} onClick={onAssess}>{assessmentLabel}</Button>
       </div>} />}
-      {showForm && visible && !reading && <BirthEntryForm variant={editing ? 'sheet' : 'inline'} initialFocus={editor?.focus} draft={draft} onEdit={edit}
+      {(showForm || leaving) && visible && !reading && <BirthEntryForm variant={editing || leaving ? 'sheet' : 'inline'} closing={leaving} onExited={finishExit} initialFocus={editor?.focus} draft={draft} onEdit={edit}
         onClear={clearDraft} cleared={cleared} onConfirm={submit} pending={pending} error={error} comparisonDateChanged={comparisonDateChanged}
         onReturn={editing ? cancelEdit : undefined} />}
+      {impact && visible && !reading && <BirthImpactDialog replacing={impact !== 'clear'} completed={completed} onCancel={() => setImpact(undefined)}
+        onConfirm={() => {
+          setImpact(undefined);
+          if (impact === 'clear') clearSession();
+          else submitComparison(impact.request, impact.reference);
+        }} />}
       <div className="birth-view" hidden={reading || !result} inert={editing || undefined} aria-hidden={editing || undefined}>
         <h2 className="visually-hidden">出生运气对照</h2>
         <div className="birth-input-region">
           {result && <div className="birth-input-summary" role="group" aria-label="出生资料摘要">
             <span className="num"><InlineText>{summary + ' · '}</InlineText></span>
-            <Button ref={editButton} variant="text" onClick={event => openEditor(event, 'modify')}>修改</Button>
-            <Button variant="text" onClick={clearSession}>清空本次资料</Button>
+            <Button variant="text" onClick={event => openEditor(event, 'modify')}>修改</Button>
+            <Button variant="text" onClick={() => completed ? setImpact('clear') : clearSession()}>清空本次资料</Button>
           </div>}
         </div>
         {pending ? <p role="status" className="birth-note">正在计算出生与当前运气</p> : null}
         {result ? (
           <section aria-label="出生与当前运气对照结果" className="birth-results">
-            <p className={result.candidateMeta ? 'birth-candidate-meta birth-note' : 'birth-api-message'}><InlineText>{result.candidateMeta ?? result.comparison.message}</InlineText></p>
+            <p ref={resultSummary} tabIndex={-1} className={result.candidateMeta ? 'birth-candidate-meta birth-note' : 'birth-api-message'}><InlineText>{result.candidateMeta ?? result.comparison.message}</InlineText></p>
             <div className="birth-tables" data-multiple={result.candidates.length > 1 || undefined}>
               {result.candidates.map((candidate, index) => (
                 <article key={`${candidate.from.localTime}-${index}`} aria-label={candidate.label}>
@@ -155,11 +190,16 @@ export function BirthComparisonPage({ comparison, onAssess, onDiscardAssessment 
             </div>
             {result.comparison.birthPrecision === 'year' && <Button variant="secondary" data-birth-complete="" onClick={event => openEditor(event, 'complete')}>补全生日后查看所处气与所处运</Button>}
             <section className="birth-excerpts" aria-label="先天原文线索">
-              <header className="birth-excerpts__header"><h3 className="birth-label">先天原文线索</h3><Link ref={readingLink} to="/yunqi/birth/classics">全部原文<svg className="birth-link-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg></Link></header>
+              <header className="birth-excerpts__header"><h3 className="birth-label">先天原文线索</h3><Link ref={readingLink} to="/yunqi/birth/classics" onClick={event => { setAnchor(undefined); readingOpener.current = event.currentTarget; }}>全部原文<svg className="birth-link-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg></Link></header>
               {result.candidates.map((candidate, index) => <div className="birth-excerpts__candidate" key={`${candidate.from.localTime}-${index}`}>
                 {result.comparison.ambiguous ? <h4 className="birth-label">{candidate.label}</h4> : null}
                 {candidate.excerpts.map((passage) => <div className="birth-excerpt reading-excerpt jade-card" data-element={passage.element} key={passage.id}>
-                  <QuoteBlock compact label={passage.label} quote={passage.excerpt} source={passage.source} />
+                  <Link to="/yunqi/birth/classics" className="ds-quote-block__label birth-passage-link" data-return-focus={`birth-passage-${index}-${passage.id}`}
+                    aria-label={`读原文 · ${candidate.label} · ${passage.label}`} onClick={event => {
+                      readingOpener.current = event.currentTarget;
+                      setAnchor({ candidate: index, passage: passage.id, scope: passage.scope });
+                    }}>{passage.label}<span aria-hidden="true"> ›</span></Link>
+                  <QuoteBlock compact quote={passage.excerpt} source={passage.source} />
                 </div>)}
                 {candidate.excerpts.length === 0 ? <p className="birth-note">此范围暂未收录已核对原文。</p> : null}
               </div>)}
@@ -179,7 +219,7 @@ export function BirthComparisonPage({ comparison, onAssess, onDiscardAssessment 
           </section>
         ) : null}
       </div>
-      {reading && (result ? <BirthClassicsView viewModel={result} /> : (
+      {reading && (result ? <BirthClassicsView viewModel={result} anchor={anchor} /> : (
         <section className="birth-classics" aria-label="先天原文与释义">
           <p className="birth-note">本页尚无出生对照，请先填写出生资料。</p>
           <Button variant="secondary" onClick={() => navigate('/yunqi/birth')}>返回出生输入</Button>

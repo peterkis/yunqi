@@ -428,6 +428,8 @@ describe('AppRoutes', () => {
     expect(client.calculate).toHaveBeenCalledExactlyOnceWith({
       dateTime: '2026-05-20T13:30:00+08:00',
     });
+    fireEvent.click(screen.getByRole('button', { name: '修改分析时点' }));
+    expect(screen.getByLabelText('年', { exact: true })).toHaveFocus();
     changeAnalysisTime('2026-05-21T13:30');
     expect(screen.getByText('输入已修改，请重新分析')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '指定时点分析结果' })).not.toBeInTheDocument();
@@ -464,9 +466,11 @@ describe('AppRoutes', () => {
     });
     const result = await screen.findByRole('region', { name: '指定时点分析结果' });
     expect(result).toBeVisible();
-    const compactTime = result.querySelector('.drilldown-time-result__time time');
-    expect(compactTime).toHaveTextContent('06-19 12:00');
-    expect(compactTime).toHaveAttribute('datetime', dto.input.localTime);
+    expect(within(result).getByRole('status')).toHaveFocus();
+    expect(screen.queryByRole('form', { name: '指定时点分析表单' })).not.toBeInTheDocument();
+    const canonicalTime = result.querySelector('.drilldown-time-result__time time');
+    expect(canonicalTime).toHaveTextContent('2026-06-19 12:00:00');
+    expect(canonicalTime).toHaveAttribute('datetime', dto.input.localTime);
     expect(within(result).queryByText('计算说明与版本')).not.toBeInTheDocument();
   });
 
@@ -495,6 +499,8 @@ describe('AppRoutes', () => {
       }),
     ).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('button', { name: '修改分析时点' }));
+    expect(screen.getByLabelText('年', { exact: true })).toHaveFocus();
     changeAnalysisTime('2026-05-21T13:30');
     await waitFor(() =>
       expect(screen.getByLabelText('选择日期')).toHaveValue('2026-05-21'),
