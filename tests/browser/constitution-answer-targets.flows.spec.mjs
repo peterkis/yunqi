@@ -1,5 +1,12 @@
 import { test, expect, waitForAnimations } from './fixtures.mjs';
 
+async function readingBounds(viewport) {
+  return viewport.evaluate(n => {
+    const bounds = n.getBoundingClientRect();
+    return { top: bounds.top + (parseFloat(getComputedStyle(n).scrollPaddingTop) || 0), bottom: bounds.bottom };
+  });
+}
+
 for (const [width, height, edition] of [[400, 860, '男性量表'], [400, 640, '男性量表'], [320, 640, '女性量表']]) {
   test(`question and five stationary answer targets remain visible at ${width}×${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
@@ -12,7 +19,7 @@ for (const [width, height, edition] of [[400, 860, '男性量表'], [400, 640, '
     const viewport = page.locator('.panel-shell__content');
     await page.evaluate(() => document.fonts.ready);
     await waitForAnimations(page);
-    const main = await viewport.boundingBox();
+    const main = await readingBounds(viewport);
     const bounds = () => choices.evaluateAll(items => items.map(item => {
       const { x, y, width, height } = item.getBoundingClientRect();
       return { x, y, width, height };
@@ -21,9 +28,9 @@ for (const [width, height, edition] of [[400, 860, '男性量表'], [400, 640, '
       const title = await heading.boundingBox();
       const targets = await bounds();
       expect(targets).toHaveLength(5);
-      expect(title.y).toBeGreaterThanOrEqual(main.y);
+      expect(title.y).toBeGreaterThanOrEqual(main.top);
       expect(title.y + title.height).toBeLessThan(targets[0].y);
-      expect(targets.at(-1).y + targets.at(-1).height).toBeLessThanOrEqual(main.y + main.height);
+      expect(targets.at(-1).y + targets.at(-1).height).toBeLessThanOrEqual(main.bottom);
       return targets;
     }
     function clickFifth(targets) {
@@ -55,7 +62,7 @@ for (const [width, height, edition] of [[400, 860, '男性量表'], [400, 640, '
     if (height === 640) {
       // The clinician may scroll further down to the notes, then answer again.
       await viewport.evaluate(node => { node.scrollTop += 240; });
-      expect((await heading.boundingBox()).y).toBeLessThan(main.y);
+      expect((await heading.boundingBox()).y).toBeLessThan(main.top);
       await clickFifth(await bounds());
       await expect(position).toHaveAttribute('aria-label', /当前第 26 题$/);
       const corrected = await expectReadable();
@@ -79,18 +86,21 @@ test('a late local serif font keeps the active prompt and answer targets in view
     await requested;
     const screen = page.locator('.constitution-question-screen');
     const viewport = page.locator('.panel-shell__content');
-    const main = await viewport.boundingBox();
+    await screen.waitFor();
+    // Wait only for the page entrance, leaving the deliberately delayed font pending.
+    await page.waitForFunction(() => !document.documentElement.matches(':active-view-transition'));
+    const main = await readingBounds(viewport);
     const heading = screen.getByRole('heading');
     const fifth = screen.getByRole('radio').last();
     const box = await fifth.boundingBox();
-    expect((await heading.boundingBox()).y).toBeGreaterThanOrEqual(main.y);
-    expect(box.y + box.height).toBeLessThanOrEqual(main.y + main.height);
+    expect((await heading.boundingBox()).y).toBeGreaterThanOrEqual(main.top);
+    expect(box.y + box.height).toBeLessThanOrEqual(main.bottom);
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect(heading).toHaveText('您容易疲乏吗？');
     releaseFont();
     await page.evaluate(() => document.fonts.ready);
     await expect(heading).toBeFocused();
-    expect((await heading.boundingBox()).y).toBeGreaterThanOrEqual(main.y);
+    expect((await heading.boundingBox()).y).toBeGreaterThanOrEqual(main.top);
     expect(await fifth.boundingBox()).toEqual(box);
   } finally {
     releaseFont();

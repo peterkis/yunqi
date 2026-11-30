@@ -7,8 +7,9 @@ async function place(trigger, alignment) {
   return trigger.evaluate((element, edge) => {
     const scroller = element.closest('[data-panel-scroll],main');
     const viewport = scroller.getBoundingClientRect();
+    const coveredTop = parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0;
     const rect = element.getBoundingClientRect();
-    scroller.scrollTop += edge === 'bottom' ? rect.bottom - viewport.bottom + 24 : rect.top - viewport.top - 32;
+    scroller.scrollTop += edge === 'bottom' ? rect.bottom - viewport.bottom + 24 : rect.top - viewport.top - coveredTop - 32;
     element.focus({ preventScroll: true });
     return scroller.scrollTop;
   }, alignment);
@@ -18,10 +19,11 @@ async function geometry(trigger) {
   return trigger.evaluate(element => {
     const scroller = element.closest('[data-panel-scroll],main');
     const viewport = scroller.getBoundingClientRect();
+    const coveredTop = parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0;
     const panel = element.tagName === 'SUMMARY' ? element.parentElement : document.getElementById(element.getAttribute('aria-controls'));
     const body = panel.getBoundingClientRect();
-    return { top: element.getBoundingClientRect().top - viewport.top,
-      bottom: body.bottom - viewport.bottom, height: body.height, available: viewport.height, scroll: scroller.scrollTop };
+    return { top: element.getBoundingClientRect().top - viewport.top - coveredTop,
+      bottom: body.bottom - viewport.bottom, height: body.height, available: viewport.height - coveredTop, scroll: scroller.scrollTop };
   });
 }
 

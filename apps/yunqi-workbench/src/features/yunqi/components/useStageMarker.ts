@@ -23,8 +23,11 @@ export function useStageMarker(currentStepIndex: number) {
     let entrance: IntersectionObserver | undefined;
     let height = -1;
     function observeReadingLine() {
-      if (!root || !target || height === root.clientHeight) return;
-      height = root.clientHeight;
+      if (!root || !target) return;
+      const coveredTop = parseFloat(getComputedStyle(root).scrollPaddingTop) || 0;
+      const readingHeight = root.clientHeight - coveredTop;
+      if (height === readingHeight) return;
+      height = readingHeight;
       entrance?.disconnect();
       // Percentage rootMargins are relative to width, even on the vertical axis.
       entrance = new IntersectionObserver(([entry]) => {
@@ -35,10 +38,13 @@ export function useStageMarker(currentStepIndex: number) {
     observeReadingLine();
     const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(observeReadingLine);
     resize?.observe(root);
+    const tabs = new MutationObserver(observeReadingLine);
+    if (root.parentElement) tabs.observe(root.parentElement, { attributes: true, attributeFilter: ['data-tabs-hidden'] });
     return () => {
       bounds.disconnect();
       entrance?.disconnect();
       resize?.disconnect();
+      tabs.disconnect();
       delete target.dataset.marked;
     };
   }, [currentStepIndex, visible]);

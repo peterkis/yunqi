@@ -30,7 +30,8 @@ test('top tabs keep a two-height reading zone, hide past six pixels and reveal o
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const anchor = main.locator('.current-overview').first();
   const anchorY = (await anchor.boundingBox()).y;
-  const viewport = await main.boundingBox();
+  const readingHeight = () => main.evaluate(n => n.clientHeight - (parseFloat(getComputedStyle(n).scrollPaddingTop) || 0));
+  const viewport = await readingHeight();
   const rowHeight = (await bar.boundingBox()).height;
   for (const distance of [2, 3, 1]) await wheel(distance);
   await expect(shell).not.toHaveAttribute('data-tabs-hidden', '');
@@ -49,7 +50,7 @@ test('top tabs keep a two-height reading zone, hide past six pixels and reveal o
     await expect.poll(async () => (await layer.boundingBox()).y).toBeLessThanOrEqual(track.y - rowHeight);
     await expect(bar).toHaveCSS('opacity', '1');
   }
-  expect((await main.boundingBox()).height).toBe(viewport.height + rowHeight);
+  expect(await readingHeight()).toBe(viewport + rowHeight);
   expect((await anchor.boundingBox()).y).toBeCloseTo(anchorY - 7, 0);
   const underneath = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('main') != null,
     { x: track.x + 10, y: track.y + track.height / 2 });
@@ -65,7 +66,7 @@ test('top tabs keep a two-height reading zone, hide past six pixels and reveal o
   await expect(shell).not.toHaveAttribute('data-tabs-hidden', '');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/constitution/);
-  await expect(shell).not.toHaveAttribute('data-tabs-overlay', '');
+  await expect(shell).not.toHaveAttribute('data-header-glass', '');
   await expect.poll(y).toBe(0);
 });
 

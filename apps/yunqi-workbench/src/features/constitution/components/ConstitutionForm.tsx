@@ -8,7 +8,8 @@ import { SegmentedControl } from '../../../components/design/SegmentedControl';
 import { SourceCitation } from '../../../components/design/SourceCitation';
 import { PanelView } from '../../../components/layout/PanelView';
 import { useSessionVisible } from '../../../components/layout/SessionVisibility';
-import { useMotionLevel } from '../../../providers/MotionProvider';
+import { slideFade, slideFadeDuration } from '../../../app/navigation-transition';
+import { useMotionInFlightObserver, useMotionLevel } from '../../../providers/MotionProvider';
 import type { ConstitutionAssessmentViewModel, ConstitutionContextViewModel, ConstitutionQuestionnaireViewModel, QuestionnaireSex } from '../presentation/map-constitution';
 import { mapQuestionnaireProgress } from '../presentation/map-constitution';
 import { useConstitutionAssessment } from '../hooks/useConstitution';
@@ -45,10 +46,11 @@ function frameAnswerPrompt(heading: HTMLHeadingElement, preservePosition: boolea
   if (!screen || !viewport || !slot) return;
   const bounds = viewport.getBoundingClientRect();
   const prompt = slot.getBoundingClientRect();
-  if (preservePosition && prompt.top >= bounds.top && prompt.bottom <= bounds.bottom) return;
+  const coveredTop = Number.parseFloat(getComputedStyle(viewport).scrollPaddingBlockStart) || 0;
+  if (preservePosition && prompt.top >= bounds.top + coveredTop && prompt.bottom <= bounds.bottom) return;
   // Frame the complete task when it fits. At large text sizes, reveal the
   // prompt first and let the clinician scroll to the choices.
-  const target = screen.offsetHeight <= viewport.clientHeight ? screen : slot;
+  const target = screen.offsetHeight <= viewport.clientHeight - coveredTop ? screen : slot;
   target.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
 }
 
@@ -71,6 +73,7 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
   const mutation = useConstitutionAssessment();
   const visible = useSessionVisible();
   const level = useMotionLevel();
+  const observeInFlight = useMotionInFlightObserver();
   const [sex, setSex] = useState<QuestionnaireSex | ''>('');
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [questionIndex, setQuestionIndex] = useState(0);
@@ -171,14 +174,18 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
   }
 
   function changeSex(next: QuestionnaireSex) {
-    cancelAdvance();
-    resetScoring();
-    onSessionChange?.(true);
-    setDimensionsOpen(false);
-    setSex(next);
-    setAnswers({});
-    setQuestionIndex(0);
-    setDirection('forward');
+    slideFade(() => {
+      const form = formRef.current;
+      if (!form?.isConnected || form.closest('[hidden], [inert]')) return;
+      cancelAdvance();
+      resetScoring();
+      onSessionChange?.(true);
+      setDimensionsOpen(false);
+      setSex(next);
+      setAnswers({});
+      setQuestionIndex(0);
+      setDirection('forward');
+    }, level, 'forward', { onStart: () => observeInFlight?.(slideFadeDuration, { deferred: true }) });
   }
 
   function clearSex() {
@@ -416,7 +423,7 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
           ) : showResult && assessment ? (
             <ConstitutionResults assessment={assessment} context={context} reveal={revealResult}>{notes}</ConstitutionResults>
           ) : question ? (
-            <div className="constitution-question-screen" data-direction={direction} onKeyDownCapture={(event) => { if (event.key === 'ArrowLeft' || event.key === 'Backspace') questionKey(event); }} onKeyDown={questionKey}>
+            <div className="constitution-question-screen" data-edition-entry={questionIndex === 0 && direction === 'forward' && !editing || undefined} data-direction={direction} onKeyDownCapture={(event) => { if (event.key === 'ArrowLeft' || event.key === 'Backspace') questionKey(event); }} onKeyDown={questionKey}>
               <div className="constitution-question-header">
                 <span className="constitution-question-number num">第 {questionIndex + 1} / {total} 题</span>
                 <div className="constitution-prompt-slot">

@@ -2,7 +2,7 @@ import { useCallback, useContext, useLayoutEffect, useMemo, useRef, type ReactNo
 import { UNSAFE_NavigationContext, parsePath, useLocation, useNavigationType, type To } from 'react-router-dom';
 import { motionMilliseconds } from '../lib/motion';
 import { useMotionInFlightObserver, useMotionLevel } from '../providers/MotionProvider';
-import { updateWithViewTransition } from './navigation-transition';
+import { isTimepointSlide, slideFade, slideFadeDuration, updateWithViewTransition } from './navigation-transition';
 import { getPanelRoute, navigationItems } from './routes';
 
 interface FocusEntry {
@@ -57,16 +57,27 @@ function findFocus(main: HTMLElement, entry: FocusEntry): HTMLElement | undefine
 
 // Use a reading landmark close to the top edge. Weak references leave removed
 // session content collectible and keep a resized window on the same passage.
+function shellTop(main: HTMLElement) {
+  return (main.closest('.panel-shell') ?? main).getBoundingClientRect().top;
+}
+
 function readingAnchor(main: HTMLElement): Visit['anchor'] {
   if (!main.scrollTop) return;
   const viewport = main.getBoundingClientRect();
+  const shell = shellTop(main);
+  const coveredTop = Number.parseFloat(getComputedStyle(main).scrollPaddingBlockStart) || 0;
+  const readingTop = viewport.top + coveredTop;
+  let nearest = Infinity;
   let anchor: Visit['anchor'];
   for (const element of main.querySelectorAll<HTMLElement>('h2, h3, h4, summary, blockquote, [role="radio"]')) {
     if (!visible(element)) continue;
     const bounds = element.getBoundingClientRect();
-    if (bounds.height <= 1 || bounds.bottom <= viewport.top || bounds.top >= viewport.bottom) continue;
-    const offset = bounds.top - viewport.top;
-    if (!anchor || Math.abs(offset) < Math.abs(anchor.offset)) anchor = { element: new WeakRef(element), offset };
+    if (bounds.height <= 1 || bounds.bottom <= readingTop || bounds.top >= viewport.bottom) continue;
+    const distance = Math.abs(bounds.top - readingTop);
+    if (distance < nearest) {
+      nearest = distance;
+      anchor = { element: new WeakRef(element), offset: bounds.top - shell };
+    }
   }
   return anchor;
 }
@@ -135,15 +146,17 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
 
       const fromIndex = navigationItems.findIndex(item => item.to === from.id);
       const toIndex = navigationItems.findIndex(item => item.to === target.id);
-      document.documentElement.dataset.navigationDirection = returning || (fromIndex >= 0 && toIndex >= 0 && toIndex < fromIndex) ? 'backward' : 'forward';
+      const direction = returning || (fromIndex >= 0 && toIndex >= 0 && toIndex < fromIndex) ? 'backward' : 'forward';
+      const commit = () => { if (attempt === request.current) navigation.navigator[method](to, state, options); };
+      if (isTimepointSlide(from.id, target.id)) {
+        slideFade(commit, level, direction, { onStart: () => observeInFlight?.(slideFadeDuration, { deferred: true }) });
+        return;
+      }
+      document.documentElement.dataset.navigationDirection = direction;
       document.documentElement.dataset.viewTransition = level === 'full' && typeof document.startViewTransition === 'function' ? 'navigation' : 'navigation-fallback';
-      updateWithViewTransition(
-        () => { if (attempt === request.current) navigation.navigator[method](to, state, options); },
-        level,
-        observeInFlight ? {
-          onStart: () => observeInFlight(motionMilliseconds(document.documentElement, '--motion-base') || 180, { deferred: true }),
-        } : undefined,
-      );
+      updateWithViewTransition(commit, level, {
+        onStart: () => observeInFlight?.(motionMilliseconds(document.documentElement, '--motion-base') || 180, { deferred: true }),
+      });
     }
     return { ...navigation.navigator,
       push: (to, state, options) => change('push', to, state, options),
@@ -191,7 +204,7 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
     function restoreView() {
       const anchor = restore!.anchor?.element.deref();
       const top = anchor && visible(anchor) ? main!.scrollTop + anchor.getBoundingClientRect().top -
-        main!.getBoundingClientRect().top - restore!.anchor!.offset : restore!.scrollTop;
+        shellTop(main!) - restore!.anchor!.offset : restore!.scrollTop;
       main!.scrollTop = top;
       const savedFocus = restore!.focus && findFocus(main!, restore!.focus);
       // A clinician can also be reading a disclosure or using a toolbar in
@@ -203,7 +216,13 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
       if (entry && entry === question) entry.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
       return entry !== undefined && (restore!.session !== undefined || Math.abs(main!.scrollTop - top) <= 2);
     }
-    if (restoreView()) return;
+    if (restoreView()) {
+      // PanelView publishes the destination's navigation/footer slots in its own
+      // layout effect. Reconcile their final geometry before the incoming snapshot.
+      let active = true;
+      queueMicrotask(() => { if (active) restoreView(); });
+      return () => { active = false; };
+    }
     // Data may arrive after the route commits. Retry on content changes,
     // never on animation completion, and discard the observer on navigation.
     const observer = new MutationObserver(() => { if (restoreView()) observer.disconnect(); });

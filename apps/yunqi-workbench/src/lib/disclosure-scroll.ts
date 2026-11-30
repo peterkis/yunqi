@@ -38,10 +38,11 @@ export function attachDisclosureScroll(main: HTMLElement, level: MotionLevel) {
       const viewport = scroller.getBoundingClientRect();
       // Short disclosures fit in full. For longer ones keep the trigger (or
       // selected row heading) and the beginning of its content together.
+      const top = viewport.top + (parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0);
       const bottom = Math.min(viewport.bottom, stickyNotice?.getBoundingClientRect().top ?? viewport.bottom);
       const distance = Math.max(0, Math.min(
         target.getBoundingClientRect().bottom - bottom + 8,
-        anchor.getBoundingClientRect().top - viewport.top - 8,
+        anchor.getBoundingClientRect().top - top - 8,
       ));
       if (distance > 0) {
         const goal = scroller.scrollTop + distance;

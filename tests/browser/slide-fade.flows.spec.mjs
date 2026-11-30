@@ -1,0 +1,185 @@
+import { test, expect, loadCurrent, waitForAnimations } from './fixtures.mjs';
+import { fillBirthDate, expectBirthComparison } from './birth-helpers.mjs';
+
+// Observe actual CSS animations on native snapshot pseudo-elements at ready.
+// Reading timings after the click alone could miss a skipped capture.
+async function sampleSlides(page) {
+  await page.evaluate(() => {
+    window.slideSamples = [];
+    const start = document.startViewTransition;
+    if (!start) return;
+    document.startViewTransition = function (update) {
+      const root = document.documentElement;
+      const slide = root.dataset.viewTransition === 'slide-fade';
+      const direction = root.dataset.navigationDirection;
+      const scroller = document.querySelector('main');
+      const before = scroller.scrollTop;
+      const transition = start.call(document, update);
+      if (slide) void transition.ready.then(() => {
+        const frames = document.getAnimations().filter(animation =>
+          animation.animationName?.startsWith('workbench-slide-')).map(animation => {
+          const timing = animation.effect.getComputedTiming();
+          const frame = animation.effect.getKeyframes().find(key => key.opacity === '0');
+          return { name: animation.animationName, target: animation.effect.pseudoElement,
+            duration: timing.duration, translate: frame.translate, easing: frame.easing };
+        });
+        window.slideSamples.push({ before, direction, frames,
+          names: [...document.querySelectorAll('.panel-shell > .ds-panel-header, .panel-shell__tabs, .panel-shell__footer')]
+            .map(el => getComputedStyle(el).viewTransitionName) });
+      }, () => window.slideSamples.push({ skipped: true }));
+      return transition;
+    };
+  });
+}
+
+async function expectSlide(page, direction, count, motionMode) {
+  await waitForAnimations(page);
+  if (motionMode !== 'full') {
+    expect(await page.evaluate(() => window.slideSamples)).toEqual([]);
+    return;
+  }
+  await expect.poll(() => page.evaluate(() => window.slideSamples.length)).toBe(count);
+  const result = await page.evaluate(() => window.slideSamples.at(-1));
+  expect(result.direction).toBe(direction);
+  expect(result.names.every(name => name === 'none')).toBe(true);
+  for (const [name, target, distance] of [
+    ['workbench-slide-out', 'old', direction === 'forward' ? -30 : 30],
+    ['workbench-slide-in', 'new', direction === 'forward' ? 30 : -30],
+  ]) {
+    const animation = result.frames.find(frame => frame.name === name);
+    expect(animation).toMatchObject({ target: `::view-transition-${target}(workbench-main)`, duration: 400,
+      translate: `${distance}px`, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+  }
+}
+
+test('specified-time entry, explicit return and browser history slide with the original reading position and focus', async ({ page, motionMode }) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await loadCurrent(page);
+  const link = page.getByRole('link', { name: '指定时点', exact: true });
+  await link.focus();
+  await link.scrollIntoViewIfNeeded();
+  await waitForAnimations(page);
+  const before = await page.getByRole('main').evaluate(main => main.scrollTop);
+  expect(before).toBeGreaterThan(0);
+  await sampleSlides(page);
+  await link.press('Enter');
+  await expect(page.getByRole('heading', { name: '指定时点分析', exact: true })).toBeVisible();
+  await expectSlide(page, 'forward', 1, motionMode);
+  await page.goBack();
+  await expect(link).toBeFocused();
+  await expectSlide(page, 'backward', 2, motionMode);
+  expect(Math.abs(before - await page.getByRole('main').evaluate(main => main.scrollTop))).toBeLessThanOrEqual(2);
+  await page.goForward();
+  await expect(page.getByRole('heading', { name: '指定时点分析', exact: true })).toBeVisible();
+  await expectSlide(page, 'forward', 3, motionMode);
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(link).toBeFocused();
+  await expectSlide(page, 'backward', 4, motionMode);
+});
+
+for (const [edition, embedded] of [['男性量表', false], ['女性量表', true]]) {
+  test(`${edition} in ${embedded ? 'birth comparison' : 'constitution'} slides into a focused first question without a history entry`, async ({ page, motionMode }) => {
+    await loadCurrent(page);
+    await page.getByRole('link', { name: embedded ? '先天对照' : '体质量表', exact: true }).click();
+    if (embedded) {
+      await fillBirthDate(page, '1990-05-12');
+      const response = page.waitForResponse(item => item.url().endsWith('/learning/birth-comparison'));
+      await page.getByRole('button', { name: '确认并对照', exact: true }).click();
+      await expectBirthComparison(page, (await (await response).json()).data);
+      await page.getByRole('button', { name: '开始体质测评', exact: true }).click();
+    }
+    const card = page.getByRole('radio', { name: edition, exact: true });
+    await expect(card).toBeVisible();
+    await waitForAnimations(page);
+    await sampleSlides(page);
+    const before = await page.evaluate(() => [location.href, history.length]);
+    if (embedded) await card.press('Space');
+    else await card.click();
+    await expect(page.locator('.constitution-question-title:visible')).toBeFocused();
+    await expectSlide(page, 'forward', 1, motionMode);
+    expect(await page.evaluate(() => [location.href, history.length])).toEqual(before);
+    await page.keyboard.press('2');
+    await expect(page.locator('.constitution-position:visible')).toHaveAttribute('aria-label', /当前第 2 题/);
+    await expectSlide(page, 'forward', 1, motionMode);
+  });
+}
+
+test('specified-time and edition selection use a direct swap when the API is unavailable or the OS requests reduced motion despite Full', async ({ page, motionMode }) => {
+  test.skip(motionMode !== 'full', 'Exercises explicit full preference only');
+  for (const unsupported of [false, true]) {
+    await page.addInitScript(unsupported => {
+      localStorage.setItem('yunqi-motion', 'full');
+      if (unsupported) Object.defineProperty(document, 'startViewTransition', { value: undefined });
+    }, unsupported);
+    await page.emulateMedia({ reducedMotion: unsupported ? 'no-preference' : 'reduce' });
+    await loadCurrent(page);
+    await sampleSlides(page);
+    const link = page.getByRole('link', { name: '指定时点', exact: true });
+    const immediate = await link.evaluate(el => { el.click(); return document.querySelector('.drilldown-time-form') !== null; });
+    expect(immediate).toBe(true);
+    expect(await page.evaluate(() => window.slideSamples)).toEqual([]);
+    await page.getByRole('button', { name: '返回', exact: true }).click();
+    await page.getByRole('link', { name: '体质量表', exact: true }).click();
+    const edition = page.getByRole('radio', { name: '女性量表', exact: true });
+    const questionReady = await edition.evaluate(el => { el.click(); return document.activeElement?.matches('.constitution-question-title'); });
+    expect(questionReady).toBe(true);
+    expect(await page.evaluate(() => window.slideSamples)).toEqual([]);
+  }
+});
+
+
+test('two edition activations before the native callback select the latest edition once', async ({ page, motionMode }) => {
+  test.skip(motionMode !== 'full', 'Requires a native asynchronous capture');
+  await page.goto('/yunqi/constitution');
+  const choices = page.getByRole('radiogroup', { name: '量表所用性别' });
+  await expect(choices).toBeVisible();
+  await choices.evaluate(group => {
+    const [male, female] = group.querySelectorAll('button');
+    male.click();
+    female.click();
+  });
+  await expect(page.locator('.constitution-edition-badge:visible')).toHaveText('女性版');
+  await expect(page.locator('.constitution-question-title:visible')).toBeFocused();
+  await waitForAnimations(page);
+  await expect(page.locator('html')).not.toHaveAttribute('data-view-transition');
+});
+
+test('reverse slide keeps the fixed title above both snapshots when returning to scrolled glass', async ({ page, motionMode }) => {
+  test.skip(motionMode !== 'full', 'Checks native snapshot compositing');
+  await page.setViewportSize({ width: 400, height: 640 });
+  await loadCurrent(page);
+  // Contrasting opaque surfaces distinguish a snapshot covering the title
+  // from legitimate changes in the frosted background underneath it.
+  await page.addStyleTag({ content: `
+    .panel-shell > .ds-panel-header::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: magenta; }
+    .panel-shell__content { background: cyan; }` });
+  const link = page.getByRole('link', { name: '指定时点', exact: true });
+  await link.scrollIntoViewIfNeeded();
+  await link.focus();
+  await link.click();
+  await expect(page.locator('.drilldown-time-form')).toBeVisible();
+  await waitForAnimations(page);
+  const title = await page.locator('.panel-shell > .ds-panel-header').boundingBox();
+  const clip = { x: Math.round(title.x + title.width / 2), y: Math.round(title.y + title.height / 2), width: 5, height: 5 };
+  const reference = await page.screenshot({ clip });
+  await page.evaluate(() => {
+    const start = document.startViewTransition;
+    document.startViewTransition = function (update) {
+      const transition = start.call(this, update);
+      void transition.ready.then(() => {
+        const frames = document.getAnimations().filter(a => a.animationName?.startsWith('workbench-slide-'));
+        for (const animation of frames) { animation.pause(); animation.currentTime = 30; }
+        window.reverseSlide = frames;
+      });
+      return transition;
+    };
+  });
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await page.waitForFunction(() => window.reverseSlide?.length === 2);
+  try {
+    expect((await page.screenshot({ clip })).equals(reference)).toBe(true);
+  } finally {
+    await page.evaluate(() => window.reverseSlide.forEach(animation => animation.play()));
+  }
+  await expect(link).toBeFocused();
+});

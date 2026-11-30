@@ -9,7 +9,15 @@ test('annual absolute descriptions remain inside the scrolling content without g
   await expect(main.getByRole('heading', { name: '年度概览', exact: true })).toBeVisible();
   await settle(page);
   await page.evaluate(() => document.fonts.ready);
-  await expect(main.locator('.drilldown-stage-selector .visually-hidden')).toHaveCount(6);
+  const phases = main.locator('.drilldown-stage-selector input[type="radio"]');
+  await expect(phases).toHaveCount(6);
+  // Each phase references its own description. Compact date ranges also
+  // contain screen-reader text, and all of it must stay in the scrollport.
+  const descriptionsLinked = await phases.evaluateAll(inputs => inputs.map(input => {
+    const id = input.getAttribute('aria-describedby');
+    return Boolean(id && input.closest('label')?.contains(document.getElementById(id)));
+  }));
+  expect(descriptionsLinked).toEqual(Array(6).fill(true));
   const descriptions = await main.evaluate(content => [...content.querySelectorAll('.drilldown-stage-selector .visually-hidden')].map(description => ({
     position: getComputedStyle(description).position,
     containingBlockInsideContent: content.contains(description.offsetParent),

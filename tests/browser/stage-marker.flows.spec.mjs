@@ -4,7 +4,9 @@ import { expectTextContrast } from './visual-assertions.mjs';
 async function placeName(name, ratio) {
   await name.evaluate((node, position) => {
     const panel = node.closest('main');
-    panel.scrollTop += node.getBoundingClientRect().top - panel.getBoundingClientRect().top - panel.clientHeight * position;
+    const coveredTop = parseFloat(getComputedStyle(panel).scrollPaddingTop) || 0;
+    panel.scrollTop += node.getBoundingClientRect().top - panel.getBoundingClientRect().top
+      - coveredTop - (panel.clientHeight - coveredTop) * position;
   }, ratio);
 }
 

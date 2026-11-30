@@ -50,7 +50,6 @@ it('tracks actual signed displacement across wheel bursts and remeasures the top
   height = 90;
   resized();
   expect(shell).not.toHaveAttribute('data-tabs-hidden');
-  expect(shell).not.toHaveAttribute('data-tabs-overlay');
   expect(shell.style.getPropertyValue('--panel-tabs-height')).toBe('102px');
   detach();
   expect(disconnected).toHaveBeenCalledOnce();

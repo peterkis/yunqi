@@ -28,7 +28,11 @@ for (const theme of ['light', 'dark']) {
     await expect(glyph).toHaveCSS('transform', 'none');
     // End with a real mouse click into each theme, keeping the pointer over the
     // icon. A hover background must not masquerade as a retained focus state.
-    if (theme === 'light') await toggle.click();
+    if (theme === 'light') {
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('html')).not.toHaveAttribute('data-theme-reveal');
+    }
     await toggle.click();
     await expect(page.locator('.theme-root')).toHaveAttribute('data-theme', theme);
     await expect.poll(() => toggle.evaluate(element => element.matches(':focus-visible'))).toBe(false);

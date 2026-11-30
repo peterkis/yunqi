@@ -499,7 +499,7 @@ test('drilldown returns restore scroll within 2px and the original entry for mou
   if (motionMode === 'full') {
     expect(transitions.map(sample => sample.direction)).toEqual(Array.from({ length: 6 }, () => ['forward', 'backward']).flat());
     for (const sample of transitions.filter(sample => sample.direction === 'forward')) {
-      expect(sample.names).toEqual({ root: 'none', main: 'workbench-main', title: 'panel-title', header: 'none', footer: 'none' });
+      expect(sample.names).toEqual({ root: 'none', main: 'workbench-main', title: sample.scope === 'slide-fade' ? 'none' : 'panel-title', header: 'none', footer: 'none' });
     }
   } else expect(transitions).toEqual([]);
   await testInfo.attach('drilldown-restoration', { body: JSON.stringify({ mode: motionMode, observations, transitions }), contentType: 'application/json' });
@@ -507,24 +507,72 @@ test('drilldown returns restore scroll within 2px and the original entry for mou
   expect(scan.violations).toEqual([]);
 });
 
-test('theme colors commit together, suppress element transitions and use only the full root crossfade', async ({ page, motionMode }, testInfo) => {
+test('theme colors commit together, suppress element transitions and reveal the dark snapshot around the toggle', async ({ page, motionMode }, testInfo) => {
   await loadCurrent(page);
   await waitForAnimations(page);
   await observeViewTransitions(page);
   const direct = [];
+  const toggle = page.locator('[data-theme-toggle]');
+  if (motionMode === 'full') await page.evaluate(() => {
+    const start = document.startViewTransition.bind(document);
+    document.startViewTransition = update => {
+      const transition = start(update);
+      window.themeSample = transition.ready.then(() => {
+        const html = document.documentElement;
+        const direction = html.dataset.themeReveal;
+        const active = direction === 'dark' ? '::view-transition-new(root)' : '::view-transition-old(root)';
+        const under = direction === 'dark' ? '::view-transition-old(root)' : '::view-transition-new(root)';
+        const effect = document.getAnimations().find(animation => animation.animationName === 'theme-circle-reveal');
+        const frames = effect.effect.getKeyframes();
+        // Freeze a real intermediate frame so the evidence shows both palettes.
+        effect.pause();
+        effect.currentTime = 240;
+        window.themeRevealAnimation = effect;
+        return { direction, active: effect.effect.pseudoElement, clips: frames.map(frame => frame.clipPath),
+          duration: effect.effect.getTiming().duration, easing: getComputedStyle(html, active).animationTimingFunction,
+          front: getComputedStyle(html, active).zIndex, back: getComputedStyle(html, under).zIndex,
+          blend: getComputedStyle(html, active).mixBlendMode };
+      });
+      return transition;
+    };
+  });
   for (const theme of ['dark', 'light']) {
     // Read the direct fallback in the click's own task, before its two-frame
     // marker cleanup. Full mode records the same facts in the real callback.
-    direct.push(await page.evaluate(() => {
-      document.querySelector('.panel-shell > .ds-panel-header button').click();
+    if (motionMode === 'full') {
+      await toggle.press(theme === 'dark' ? 'Enter' : 'Space');
+      await expect(toggle).toBeFocused();
+    } else direct.push(await page.evaluate(() => {
+      document.querySelector('[data-theme-toggle]').click();
       const root = document.querySelector('.theme-root');
       return { theme: root.dataset.theme, switching: root.hasAttribute('data-theme-switching'),
         suppressed: [...root.querySelectorAll('*')].every(element => getComputedStyle(element).transitionDuration.split(',').every(duration => Number.parseFloat(duration) === 0)) };
     }));
     await expect(page.locator('.theme-root')).toHaveAttribute('data-theme', theme);
+    await expect(toggle).toHaveAttribute('aria-pressed', String(theme === 'dark'));
+    if (motionMode === 'full') {
+      const sample = await page.evaluate(() => window.themeSample);
+      const bounds = await toggle.boundingBox();
+      const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+      const { width, height } = page.viewportSize();
+      const radius = Math.hypot(Math.max(x, width - x), Math.max(y, height - y));
+      const clips = sample.clips.map(clip => [...clip.matchAll(/(-?[\d.]+)px/g)].map(match => Number(match[1])));
+      const expected = theme === 'dark' ? [0, radius] : [radius, 0];
+      for (const [index, [size, cx, cy]] of clips.entries()) {
+        expect(size).toBeCloseTo(expected[index], 2);
+        expect(cx).toBeCloseTo(x, 2); expect(cy).toBeCloseTo(y, 2);
+      }
+      expect(sample).toMatchObject({ direction: theme, active: theme === 'dark' ? '::view-transition-new(root)' : '::view-transition-old(root)',
+        duration: 600, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', front: '2', back: '1', blend: 'normal' });
+      const path = testInfo.outputPath(`theme-circle-${theme}-240ms.png`);
+      await page.screenshot({ path });
+      await testInfo.attach(`theme-circle-${theme}-240ms`, { path, contentType: 'image/png' });
+      await page.evaluate(() => window.themeRevealAnimation.play());
+    }
     await expectMotionDurations(page, testInfo, `theme-${theme}`);
     await waitForAnimations(page);
     await expect(page.locator('.theme-root')).not.toHaveAttribute('data-theme-switching');
+    await expect(page.locator('html')).not.toHaveAttribute('data-theme-reveal');
   }
   const transitions = await page.evaluate(() => window.motionTransitions);
   if (motionMode === 'full') {
@@ -542,6 +590,25 @@ test('theme colors commit together, suppress element transitions and use only th
   await testInfo.attach('theme-transition-snapshots', { body: JSON.stringify({ direct, transitions }), contentType: 'application/json' });
   const scan = await scanAccessibility(page);
   expect(scan.violations).toEqual([]);
+});
+
+test.describe('standard motion with a system reduced-motion preference', () => {
+  test.use({ motionPreference: 'full' });
+  test('theme toggle changes immediately with Enter and Space', async ({ page, motionMode }) => {
+    test.skip(motionMode !== 'full', 'Tests the explicit standard preset on a browser with native transitions.');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await loadCurrent(page);
+    await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', 'full');
+    await observeViewTransitions(page);
+    const toggle = page.locator('[data-theme-toggle]');
+    for (const [key, pressed] of [['Enter', 'true'], ['Space', 'false']]) {
+      await toggle.press(key);
+      await expect(toggle).toBeFocused();
+      await expect(toggle).toHaveAttribute('aria-pressed', pressed);
+      await expect(page.locator('.theme-root')).toHaveAttribute('data-theme', pressed === 'true' ? 'dark' : 'light');
+    }
+    expect(await page.evaluate(() => window.motionTransitions)).toEqual([]);
+  });
 });
 
 test('workbench segments keep their surface while pressed', async ({ page }) => {

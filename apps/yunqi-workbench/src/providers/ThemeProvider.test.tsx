@@ -9,7 +9,7 @@ function ThemeControl() {
   const { theme, toggleTheme } = useTheme();
 
   return (
-    <button type="button" onClick={toggleTheme}>
+    <button type="button" aria-pressed={theme === 'dark'} onClick={event => toggleTheme(event.currentTarget)}>
       切换至{theme === 'light' ? '深色' : '浅色'}主题
     </button>
   );
@@ -93,20 +93,23 @@ describe('atomic theme switching', () => {
       frames.set(++nextFrame, callback); return nextFrame;
     });
     vi.stubGlobal('cancelAnimationFrame', (handle: number) => frames.delete(handle));
+    let finish!: () => void;
+    const finished = new Promise<void>(resolve => { finish = resolve; });
+    const skipTransition = vi.fn(() => finish());
     const start = vi.fn((callback: () => void) => {
       expect(document.documentElement).toHaveAttribute('data-view-transition', 'theme');
       callback();
-      return { ready: Promise.resolve(), updateCallbackDone: Promise.resolve(),
-        get finished() { throw new Error('must not wait for animation'); } };
+      return { ready: Promise.resolve(), updateCallbackDone: Promise.resolve(), finished, skipTransition };
     });
     Object.defineProperty(document, 'startViewTransition', { configurable: true, value: level === 'missing-api' ? undefined : start });
     const view = render(<MotionProvider><ThemeProvider><ThemeControl /></ThemeProvider></MotionProvider>);
-    return { ...view, start, root: view.container.firstElementChild! };
+    return { ...view, start, finish, skipTransition, root: view.container.firstElementChild! };
   }
   afterEach(() => {
     vi.unstubAllGlobals(); vi.useRealTimers(); frames.clear();
     localStorage.clear(); sessionStorage.clear();
     delete document.documentElement.dataset.viewTransition;
+    delete document.documentElement.dataset.themeReveal;
     if (original) Object.defineProperty(document, 'startViewTransition', original);
     else Reflect.deleteProperty(document, 'startViewTransition');
   });
@@ -122,15 +125,45 @@ describe('atomic theme switching', () => {
     expect(root).toHaveAttribute('data-theme', 'dark');
   });
 
-  it('restarts the two-frame cleanup on a rapid second toggle and cancels it on unmount', () => {
-    const { root, unmount } = mount('full');
-    fireEvent.click(screen.getByRole('button', { name: '切换至深色主题' }));
-    frame();
-    fireEvent.click(screen.getByRole('button', { name: '切换至浅色主题' }));
+  it('ignores a second activation during the reveal, then accepts the next one', async () => {
+    const { root, start, finish } = mount('full');
+    const button = screen.getByRole('button');
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(button);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(root).toHaveAttribute('data-theme', 'dark');
+    await act(async () => finish());
+    expect(document.documentElement).not.toHaveAttribute('data-theme-reveal');
+    fireEvent.click(button);
     expect(root).toHaveAttribute('data-theme', 'light');
-    frame(); expect(root).toHaveAttribute('data-theme-switching');
-    expect(frames.size).toBe(1);
-    unmount(); expect(frames.size).toBe(0);
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancels its own pending snapshot on unmount without erasing navigation state or committing late', async () => {
+    const { unmount, start, skipTransition } = mount('full');
+    let delayed!: () => void;
+    start.mockImplementationOnce(callback => {
+      delayed = callback;
+      return { ready: Promise.reject(new Error('skipped')), updateCallbackDone: Promise.resolve(),
+        finished: new Promise<void>(() => {}), skipTransition };
+    });
+    fireEvent.click(screen.getByRole('button'));
+    document.documentElement.dataset.viewTransition = 'navigation';
+    unmount();
+    await act(async () => delayed());
+    expect(skipTransition).toHaveBeenCalledOnce();
+    expect(frames.size).toBe(0);
+    expect(document.documentElement).toHaveAttribute('data-view-transition', 'navigation');
+    expect(document.documentElement).not.toHaveAttribute('data-theme-reveal');
+  });
+
+  it('applies the requested palette if snapshot setup throws', () => {
+    const { root, start } = mount('full');
+    start.mockImplementationOnce(() => { throw new Error('document inactive'); });
+    fireEvent.click(screen.getByRole('button'));
+    expect(root).toHaveAttribute('data-theme', 'dark');
+    expect(document.documentElement).not.toHaveAttribute('data-theme-reveal');
   });
 
   it('releases suppression with timers when requestAnimationFrame is absent', () => {

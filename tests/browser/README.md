@@ -271,7 +271,7 @@ after convergence in all motion modes and visual projects.
 M1-b adds four shared motion flows (also run with the transition API removed):
 indicator/button alignment within 1px after selection and a 360px resize; mouse
 and keyboard drilldown return with scroll within 2px and entry focus; atomic
-theme changes with a full-only root crossfade; and press feedback without text
+theme changes with a button-centred circular reveal in full motion; and press feedback without text
 button scaling or delayed focus rings. The real API is observed, not replaced,
 to record old/new content commits, tab directions and named snapshot regions.
 The sex selector folds immediately in the questionnaire, so its shared design

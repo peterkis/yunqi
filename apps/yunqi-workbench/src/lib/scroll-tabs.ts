@@ -19,20 +19,17 @@ export function attachScrollTabs(main: HTMLElement, tabs: HTMLElement) {
     shell.style.setProperty('--panel-tabs-height', tabs.offsetHeight + 'px');
     if (main.scrollTop <= protectedTop) {
       reveal();
-      shell.removeAttribute('data-tabs-overlay');
     }
   }
   function trackScroll() {
     const y = Math.max(0, main.scrollTop);
     if (y <= protectedTop) {
       reveal();
-      shell.removeAttribute('data-tabs-overlay');
     } else if (y < previous) {
       reveal();
     } else if (!readingScroll || tabs.querySelector(':focus-visible')) {
       start = y;
     } else if (y - start > 6) {
-      shell.toggleAttribute('data-tabs-overlay', true);
       shell.toggleAttribute('data-tabs-hidden', true);
     }
     previous = y;
@@ -64,7 +61,6 @@ export function attachScrollTabs(main: HTMLElement, tabs: HTMLElement) {
   return () => {
     listeners.abort();
     resize?.disconnect();
-    shell.removeAttribute('data-tabs-overlay');
     shell.removeAttribute('data-tabs-hidden');
     shell.style.removeProperty('--panel-tabs-height');
   };

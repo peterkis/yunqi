@@ -84,7 +84,17 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
       if (target.dataset.notchMotion === 'light' && level === 'reduced') return { duration: 320, end: 320 };
       return undefined;
     }
-    function componentBudget(target, pseudo, properties) {
+    function componentBudget(target, pseudo, properties, animationName) {
+      if (level !== 'off' && !pseudo && target?.matches?.('.panel-shell__tabs') && properties.length === 1 && properties[0] === 'opacity') {
+        return { duration: 300, end: 300 };
+      }
+      if (level === 'full' && target === document.documentElement && properties.length) {
+        if (animationName === 'theme-circle-reveal' && ['::view-transition-old(root)', '::view-transition-new(root)'].includes(pseudo)
+          && properties.every(key => key === 'clipPath')) return { duration: 600, end: 600 };
+        if (['workbench-slide-in', 'workbench-slide-out'].includes(animationName)
+          && ['::view-transition-old(workbench-main)', '::view-transition-new(workbench-main)'].includes(pseudo)
+          && properties.every(key => ['opacity', 'translate', 'transform'].includes(key))) return { duration: 400, end: 400 };
+      }
       if (level === 'full' && !pseudo && properties.length) {
         if (target?.matches?.('.birth-edit-sheet') &&
             properties.every(key => ['--birth-sheet-amount', 'display', 'overlay'].includes(key))) {
@@ -105,7 +115,7 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
       // SVG.className is an SVGAnimatedString and serializes as {}. Preserve
       // the actual element and property when a live downgrade leaves motion.
       return { target: target?.getAttribute?.('class'), tag: target?.tagName, id: target?.id, pseudo: animation.effect?.pseudoElement,
-        component: componentBudget(target, animation.effect?.pseudoElement, properties),
+        component: componentBudget(target, animation.effect?.pseudoElement, properties, animation.animationName),
         duration: Number(timing?.duration ?? 0), delay: timing?.delay ?? 0, end: Number(end ?? 0), properties };
     });
     const pageTimelines = timelines.filter(timeline => !timeline.component);
@@ -118,9 +128,8 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
       if (timeline.properties.some(property => !['opacity', 'color', 'backgroundColor', 'borderColor', 'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor'].includes(property))) illegalReduced.push(timeline);
     }
     // Include live browser-generated snapshot groups, not just DOM elements.
-    const viewTransitions = document.getAnimations().filter(animation => animation.effect?.pseudoElement?.startsWith('::view-transition'))
-      .map(animation => ({ pseudo: animation.effect.pseudoElement, duration: animation.effect.getTiming().duration }));
-    samples.push(...viewTransitions.map(sample => Number(sample.duration)));
+    const viewTransitions = timelines.filter(timeline => timeline.pseudo?.startsWith('::view-transition'))
+      .map(({ pseudo, duration }) => ({ pseudo, duration }));
     for (const element of document.querySelectorAll('*')) {
       for (const pseudo of [null, '::before', '::after', ...(element.tagName === 'DETAILS' ? ['::details-content'] : [])]) {
         const style = getComputedStyle(element, pseudo);
