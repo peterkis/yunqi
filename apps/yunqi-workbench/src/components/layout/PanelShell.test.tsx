@@ -233,16 +233,16 @@ describe('PanelShell', () => {
     setFrame.mockImplementationOnce(() => new Promise(resolve => { acknowledge = resolve; }));
     fireEvent.pointerEnter(notch, { pointerType: 'mouse' });
     await waitFor(() => expect(setFrame.mock.calls.at(-1)?.[0]).toMatchObject({
-      commit: false, shape: { width: 372, height: 168 }, previous: { width: 187.6, height: 36 },
+      commit: false, settledCompact: false, shape: { width: 372, height: 168 }, previous: { width: 187.6, height: 36 },
     }));
     expect(notch.style.width).toBe('187.6px');
     fireEvent.pointerLeave(notch, { pointerType: 'mouse' });
     fireEvent.pointerEnter(notch, { pointerType: 'mouse' });
     await act(async () => acknowledge(true));
-    await waitFor(() => expect(setFrame.mock.calls.at(-1)?.[0]).toMatchObject({ commit: true, shape: { width: 372 } }));
+    await waitFor(() => expect(setFrame.mock.calls.at(-1)?.[0]).toMatchObject({ commit: true, settledCompact: false, shape: { width: 372 } }));
     expect(notch.style.width).toBe('372px');
     fireEvent.pointerLeave(notch, { pointerType: 'mouse' });
-    await waitFor(() => expect(setFrame.mock.calls.at(-1)?.[0]).toMatchObject({ commit: true, shape: { width: 187.6 } }));
+    await waitFor(() => expect(setFrame.mock.calls.at(-1)?.[0]).toMatchObject({ commit: true, settledCompact: true, shape: { width: 187.6 } }));
     expect(notch).toHaveAttribute('data-state', 'compact');
     expect(notch.style.width).toBe('187.6px');
   });

@@ -291,6 +291,7 @@ fn panel_bounds(screen: &Screen, prefs: &Preferences, folded: bool) -> RECT {
 
 fn memory_inactive(hwnd: HWND) -> bool {
     FOLDED.get() || unsafe { IsIconic(hwnd) != 0 }
+        || NOTCH.with_borrow(|frame| frame.as_ref().is_some_and(NotchFrame::is_idle_compact))
 }
 
 pub(super) fn sync_memory(hwnd: HWND) {
@@ -406,7 +407,11 @@ pub fn set_notch_frame(hwnd: HWND, frame: NotchFrame) -> Result<bool, &'static s
     }
     notch::install(hwnd, Some(&frame), false)?;
     sync_shadow(hwnd, Some(&frame));
-    NOTCH.replace(Some(frame));
+    let idle = frame.is_idle_compact();
+    let previous = NOTCH.replace(Some(frame));
+    if idle != previous.as_ref().is_some_and(NotchFrame::is_idle_compact) {
+        sync_memory(hwnd);
+    }
     Ok(true)
 }
 

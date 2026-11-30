@@ -19,6 +19,7 @@ export interface NotchFrame {
   epoch: number;
   sequence: number;
   commit: boolean;
+  settledCompact?: boolean;
   shape: NotchShape;
   previous?: NotchShape;
   earlier?: NotchShape;

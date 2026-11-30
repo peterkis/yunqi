@@ -19,7 +19,7 @@ function paint(button: HTMLButtonElement, contour: Contour) {
 }
 
 // The shell never uses transforms: only the fixed-size content layers soften and move.
-function animateLayer(layer: HTMLElement, entering: boolean, opening: boolean, motion: Motion, delay: number) {
+function animateLayer(layer: HTMLElement, entering: boolean, opening: boolean, motion: Motion | 'crossfade', delay: number) {
   const current = getComputedStyle(layer);
   const from = { opacity: current.opacity, filter: current.filter, transform: current.transform };
   const animations = layer.getAnimations?.() ?? [];
@@ -34,6 +34,14 @@ function animateLayer(layer: HTMLElement, entering: boolean, opening: boolean, m
   }
   layer.style.opacity = entering ? '1' : '0';
   if (motion === 'none' || !layer.animate) return;
+  if (motion === 'crossfade') {
+    // Both summaries use the same clock. Retarget from the opacity on screen,
+    // including when an earlier handoff is only part of the way through.
+    layer.animate([{ opacity: from.opacity }, { opacity: layer.style.opacity }], {
+      duration: motionMilliseconds(layer, '--notch-content-exit'), easing: 'ease-in-out',
+    });
+    return;
+  }
   const atRest = { filter: 'blur(0px)', transform: 'translateY(0px) scale(1)' };
   const hidden = standard ? {
     filter: `blur(${entering ? 12 : opening ? 6 : 8}px)`,
@@ -95,6 +103,10 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
     const outgoing = opening ? compact : preview;
     const changed = state.content !== target;
     const motionChanged = state.motion !== motion;
+    const reopening = motion === 'standard' && opening && button.dataset.motionPhase === 'collapsing';
+    // The preview row is centered at its final width. Keep the compact ring
+    // until the growing shell can expose the leading edge of the preview row.
+    const handoffWidth = reopening ? width - 2 * parseFloat(getComputedStyle(preview).paddingInlineStart) : 0;
 
     function startContent() {
       firstFrame = false;
@@ -107,14 +119,10 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
         }
         return;
       }
-      animateLayer(outgoing, false, opening, motion, 0);
-      if (opening) {
-        const delay = motion === 'standard' ? motionMilliseconds(button!, '--notch-content-delay') : 0;
-        animateLayer(incoming, true, true, motion, delay);
-      } else if (Number(getComputedStyle(compact).opacity) > 0) {
-        // A reversal during the compact layer's exit can continue from its current opacity.
-        animateLayer(compact, true, false, motion, 0);
-      }
+      const transition = (motion === 'standard' && !opening) || reopening ? 'crossfade' : motion;
+      const delay = transition === 'standard' && opening ? motionMilliseconds(button!, '--notch-content-delay') : 0;
+      animateLayer(outgoing, false, opening, transition, 0);
+      animateLayer(incoming, true, opening, transition, delay);
     }
 
     // Protect the visible recovery action if a WebView IPC acknowledgement never arrives.
@@ -132,7 +140,7 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
       const before = state.drawn.shape;
       paint(button!, contour);
       state.drawn = contour;
-      if (firstFrame) startContent();
+      if (firstFrame && (final || contour.shape.width >= handoffWidth)) startContent();
       if (setFrame) {
         // A DOM write is not presentation. Protect the replaced shape across a
         // render opportunity. A second in-flight paint can share the native union
@@ -149,7 +157,6 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
         state.paints.push(guard);
       }
       if (!final) return;
-      if (!opening && compact.style.opacity === '0') animateLayer(compact, true, false, motion, 0);
       if (!setFrame) { settled(); return; }
       submit(contour.shape.width, contour.shape.height, true, true);
     }
@@ -171,7 +178,7 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
       const contour = commit ? state.drawn : notchContour(width, height);
       if (!setFrame) { received(contour, final, commit); return; }
       watchHost();
-      const job = setFrame({ epoch, sequence: ++sequence, commit, shape: contour.shape,
+      const job = setFrame({ epoch, sequence: ++sequence, commit, settledCompact: commit && !opening, shape: contour.shape,
         previous: commit ? undefined : state.drawn.shape,
         earlier: commit ? undefined : state.paints[0]?.shape,
         shadowAlpha: motion === 'standard' ? Math.max(0, Math.min(1, (height - 37.8) / 50.2)) : 0 });

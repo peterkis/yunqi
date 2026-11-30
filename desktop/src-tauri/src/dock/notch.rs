@@ -74,6 +74,8 @@ pub struct Frame {
     epoch: u64,
     sequence: u64,
     commit: bool,
+    #[serde(rename = "settledCompact", default)]
+    settled_compact: bool,
     shape: Shape,
     previous: Option<Shape>,
     earlier: Option<Shape>,
@@ -88,6 +90,7 @@ impl Frame {
             epoch,
             sequence: 0,
             commit: true,
+            settled_compact: true,
             shape,
             previous: None,
             earlier: None,
@@ -99,6 +102,10 @@ impl Frame {
         next.sequence > 0
             && (next.epoch > self.epoch
                 || (next.epoch == self.epoch && !self.commit && next.sequence > self.sequence))
+    }
+
+    pub(super) fn is_idle_compact(&self) -> bool {
+        self.commit && self.settled_compact
     }
 
     pub(super) fn shadow(&self) -> (f64, f64, f64, f64) {
@@ -243,6 +250,7 @@ mod tests {
                 epoch: 4,
                 sequence: 1,
                 commit: false,
+                settled_compact: false,
                 shadow_alpha: 1.0,
                 previous: Some(sample(280.0, 80.0, 8.0)),
                 earlier: Some(sample(372.0, 168.0, 10.0)),

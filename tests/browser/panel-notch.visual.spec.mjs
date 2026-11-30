@@ -474,14 +474,22 @@ test.describe('interrupted standard hover', () => {
       function watch() {
         const rect = element.getBoundingClientRect();
         const box = element.querySelector('[data-shell="fill"]').getBBox();
-        frames.push({ width: rect.width, silhouette: box.width + 2 * box.x, center: rect.x + rect.width / 2 });
+        const opacity = selector => Number(getComputedStyle(element.querySelector(selector)).opacity);
+        const headerOpacity = opacity('.yqt-notch__preview') * opacity('.yqt-notch__header');
+        const ringInside = selector => {
+          const ring = element.querySelector(selector + ' .yqt-notch__progress-ring').getBoundingClientRect();
+          return ring.left >= rect.left && ring.right <= rect.right;
+        };
+        frames.push({ width: rect.width, silhouette: box.width + 2 * box.x, center: rect.x + rect.width / 2,
+          visibleSummary: Math.max(ringInside('.yqt-notch__compact') ? opacity('.yqt-notch__compact') : 0,
+            ringInside('.yqt-notch__preview') ? headerOpacity : 0) });
         if (frames.length === 1) resolve({ frames, stop() { cancelAnimationFrame(id); return frames; } });
         id = requestAnimationFrame(watch);
       }
       let id;
       function start() {
         const width = element.getBoundingClientRect().width;
-        if (element.dataset.motionPhase === 'collapsing' && width < 367 && width > 188.6) watch();
+        if (element.dataset.motionPhase === 'collapsing' && width < 320 && width > 188.6) watch();
         else id = requestAnimationFrame(start);
       }
       id = requestAnimationFrame(start);
@@ -494,6 +502,7 @@ test.describe('interrupted standard hover', () => {
     for (const frame of frames) {
       expect(Math.abs(frame.width - frame.silhouette)).toBeLessThan(0.05);
       expect(Math.abs(frame.center - 240)).toBeLessThan(0.55);
+      expect(frame.visibleSummary, 'the compact or preview summary survives a reversal').toBeGreaterThan(0.25);
     }
   });
 });
