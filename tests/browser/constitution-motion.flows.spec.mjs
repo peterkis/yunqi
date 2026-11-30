@@ -11,23 +11,36 @@ test('edition watermark travels down-left to fill the card on hover according to
     await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', level);
     const cards = editions.getByRole('radio');
     await expect(cards).toHaveCount(2);
+    // The questionnaire and current facts load independently; the loading row above the cards is transient.
+    await expect(page.getByRole('complementary', { name: '本次测评对照背景' }).locator('.constitution-context-fact').first()).toBeVisible();
     for (const card of await cards.all()) {
       const watermark = card.locator('.constitution-edition-art svg');
-      const title = card.locator('.constitution-edition-title');
-      const bounds = await card.boundingBox();
-      const titleBefore = await title.boundingBox();
-      const before = await watermark.boundingBox();
+      await card.scrollIntoViewIfNeeded();
+      await waitForAnimations(page);
+      const measure = () => card.evaluate(node => {
+        const cardBox = node.getBoundingClientRect();
+        const scroller = node.closest('main');
+        const viewport = scroller.getBoundingClientRect();
+        const title = node.querySelector('.constitution-edition-title').getBoundingClientRect();
+        const mark = node.querySelector('.constitution-edition-art svg').getBoundingClientRect();
+        return {
+          card: { x: cardBox.x - viewport.x + scroller.scrollLeft, y: cardBox.y - viewport.y + scroller.scrollTop,
+            width: cardBox.width, height: cardBox.height },
+          title: { x: title.x - cardBox.x, y: title.y - cardBox.y, width: title.width, height: title.height },
+          mark: { cx: mark.x - cardBox.x + mark.width / 2, cy: mark.y - cardBox.y + mark.height / 2,
+            width: mark.width, height: mark.height },
+        };
+      });
       await expect(watermark).toHaveCSS('transform', 'none');
+      const before = await measure();
       await card.hover();
       await waitForAnimations(page);
+      const after = await measure();
       if (level === 'full') {
         await expect(watermark).toHaveCSS('transition-property', 'transform');
         await expect(watermark).toHaveCSS('transition-duration', '0.32s');
-        const after = await watermark.boundingBox();
-        const dx = (after.x + after.width / 2) - (before.x + before.width / 2);
-        const dy = (after.y + after.height / 2) - (before.y + before.height / 2);
-        expect(dx).toBeLessThan(-bounds.width / 4);
-        expect(dy).toBeGreaterThan(bounds.height * .18);
+        expect(after.mark.cx - before.mark.cx).toBeLessThan(-before.card.width / 4);
+        expect(after.mark.cy - before.mark.cy).toBeGreaterThan(before.card.height * .18);
         // Measure the visible glyph paths, excluding the empty SVG viewBox margins.
         const coverage = await watermark.evaluate(svg => {
           const clip = svg.parentElement.getBoundingClientRect();
@@ -42,10 +55,10 @@ test('edition watermark travels down-left to fill the card on hover according to
         expect(coverage.height).toBeGreaterThan(.84);
       } else {
         await expect(watermark).toHaveCSS('transform', 'none');
-        expect(await watermark.boundingBox()).toEqual(before);
+        expect(after.mark).toEqual(before.mark);
       }
-      expect(await card.boundingBox()).toEqual(bounds);
-      expect(await title.boundingBox()).toEqual(titleBefore);
+      expect(after.card).toEqual(before.card);
+      expect(after.title).toEqual(before.title);
       await page.mouse.move(0, 0);
       await expect(watermark).toHaveCSS('transform', 'none');
     }
