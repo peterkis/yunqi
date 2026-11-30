@@ -7,11 +7,11 @@ import {
 } from './time.js';
 
 /** Duration ratios use epochs; calendar-day meaning comes from local fields. */
-export function calculateStageProgress(
+export function calculateElapsedRatio(
   start: YunQiInstant,
   end: YunQiInstant,
   input: YunQiInstant,
-): StageProgress {
+): number {
   assertYunQiInstant(start, '阶段起点');
   assertYunQiInstant(end, '阶段终点');
   assertYunQiInstant(input, '阶段输入');
@@ -22,7 +22,15 @@ export function calculateStageProgress(
     throw new RangeError('阶段须满足 start <= input < end 且 end > start');
   }
 
-  const elapsedRatio = Math.min(0.999, Math.round((inputMs - startMs) / (endMs - startMs) * 1_000) / 1_000);
+  return Math.min(0.999, Math.round((inputMs - startMs) / (endMs - startMs) * 1_000) / 1_000);
+}
+
+export function calculateStageProgress(
+  start: YunQiInstant,
+  end: YunQiInstant,
+  input: YunQiInstant,
+): StageProgress {
+  const elapsedRatio = calculateElapsedRatio(start, end, input);
   const endDate = createYunQiCalendarTimeFromInstant(end).localDateTime;
   const inputDate = createYunQiCalendarTimeFromInstant(input).localDateTime;
   const remainingCalendarDays = Number(beijingLocalDateToDayNumber(endDate) - beijingLocalDateToDayNumber(inputDate));

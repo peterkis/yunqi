@@ -93,7 +93,7 @@ export function mapCurrentYunQi(
       sitian: mapQiElement(dto.sixQi.sitian),
       zaiquan: mapQiElement(dto.sixQi.zaiquan),
     },
-    summary: mapYunQiYearSummary(dto),
+    summary: mapYunQiYearSummary(dto, dto.yearElapsedRatio),
     currentStep,
     timeline,
     explanations: mapRuleExplanations(dto.explanations),

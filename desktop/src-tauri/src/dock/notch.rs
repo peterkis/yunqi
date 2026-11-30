@@ -1,131 +1,210 @@
-//! Both notch silhouettes share one top-centered HWND and WebView viewport.
-//! Only the input/paint region changes as the pointer opens or closes the preview.
+//! Install the outline that WebView2 is about to paint. The HWND and its client
+//! surface stay fixed throughout the motion; GDI supplies only a binary clip.
 use super::Screen;
-use std::{cell::Cell, ptr::null_mut};
+use serde::Deserialize;
+use std::{cell::Cell, mem, ptr::null_mut};
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
-    Graphics::Gdi::{CreatePolygonRgn, DeleteObject, SetWindowRgn, HRGN, WINDING},
+    Graphics::Gdi::{
+        CombineRgn, CreatePolygonRgn, CreateRectRgn, DeleteObject, EqualRgn, GetWindowRgn,
+        OffsetRgn, SetWindowRgn, HRGN, RGN_AND, RGN_OR, WINDING,
+    },
+    UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::GetClientRect},
 };
 
-const EAR: i32 = 12;
+const CANVAS_WIDTH: i32 = 416;
+const CANVAS_HEIGHT: i32 = 184;
+// Device pixels, independent of monitor DPI. The SVG's antialias coverage and
+// half-DIP rim need to survive GDI's binary polygon rounding.
+const FRINGE: i32 = 2;
+const EAR: f64 = 10.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Notch {
-    Compact,
-    Preview,
-}
-
-impl Notch {
-    fn body(self) -> (i32, i32, i32) {
-        match self {
-            Self::Compact => (172, 28, 12),
-            Self::Preview => (348, 88, 22),
-        }
-    }
-
-    pub(super) fn canvas_bounds(screen: &Screen) -> RECT {
-        let (body, height, _) = Self::Preview.body();
-        let m = screen.monitor;
-        let width = screen.pixels(body + 2 * EAR).min(m.right - m.left);
-        let left = m.left + (m.right - m.left - width) / 2;
-        RECT {
-            left,
-            top: m.top,
-            right: left + width,
-            bottom: m.top + screen.pixels(height).min(m.bottom - m.top),
-        }
-    }
-
-    fn region(self, canvas_width: i32, canvas_height: i32, screen: &Screen) -> HRGN {
-        let (body, logical_height, logical_radius) = self.body();
-        let width = screen.pixels(body + 2 * EAR).min(canvas_width);
-        let height = screen.pixels(logical_height).min(canvas_height);
-        let offset = (canvas_width - width) / 2;
-        let scale = f64::from(screen.dpi) / 96.;
-        let ear = (f64::from(EAR) * scale).min(f64::from(width) / 2.);
-        let radius = (f64::from(logical_radius) * scale)
-            .min(f64::from(width) / 2. - ear)
-            .min(f64::from(height));
-        // For each device-pixel row keep the outer edge of the CSS antialias
-        // fringe. Both arcs have a monotonically increasing inset. A staircase
-        // polygon with integer coordinates is an exact union of these scanlines.
-        let mut left = vec![POINT { x: 0, y: 0 }];
-        let mut previous = 0;
-        for row in 1..height {
-            let y = f64::from(row);
-            let inset = if y < ear {
-                (ear * ear - (ear - y).powi(2)).max(0.).sqrt()
-            } else {
-                let dy = (y - (f64::from(height) - radius)).max(0.);
-                ear + radius - (radius * radius - dy * dy).max(0.).sqrt()
-            };
-            let x = inset.floor() as i32;
-            if x != previous {
-                left.push(POINT {
-                    x: previous,
-                    y: row,
-                });
-                left.push(POINT { x, y: row });
-                previous = x;
-            }
-        }
-        left.push(POINT {
-            x: previous,
-            y: height,
-        });
-        let count = left.len();
-        for index in (0..count).rev() {
-            let POINT { x, y } = left[index];
-            left.push(POINT { x: width - x, y });
-        }
-        for point in &mut left {
-            point.x += offset;
-        }
-        unsafe { CreatePolygonRgn(left.as_ptr(), left.len() as i32, WINDING) }
+pub(super) fn canvas_bounds(screen: &Screen) -> RECT {
+    let m = screen.monitor;
+    let width = screen.pixels(CANVAS_WIDTH).min(m.right - m.left);
+    let left = m.left + (m.right - m.left - width) / 2;
+    RECT {
+        left,
+        top: m.top,
+        right: left + width,
+        bottom: m.top + screen.pixels(CANVAS_HEIGHT).min(m.bottom - m.top),
     }
 }
 
-type RegionKey = (Notch, i32, i32, i32);
-thread_local! {
-    static INSTALLED: Cell<Option<RegionKey>> = const { Cell::new(None) };
+#[derive(Clone, Deserialize)]
+pub struct Shape {
+    width: f64,
+    height: f64,
+    radius: f64,
+    points: Vec<[f64; 2]>,
 }
 
-pub(super) fn apply_region(
-    hwnd: HWND,
-    notch: Option<Notch>,
-    bounds: &RECT,
-    screen: &Screen,
-    redraw: bool,
-) -> Result<(), &'static str> {
-    let key = notch.map(|shape| {
-        (
+impl Shape {
+    fn validate(&self) -> Result<(), &'static str> {
+        if !(1.0..=f64::from(CANVAS_WIDTH) - 2.0 * EAR).contains(&self.width)
+            || !(1.0..=f64::from(CANVAS_HEIGHT)).contains(&self.height)
+            || !(0.0..=92.0).contains(&self.radius)
+            || !(3..=256).contains(&self.points.len())
+            || self.points.iter().any(|&[x, y]| {
+                !(-EAR - 0.01..=self.width + EAR + 0.01).contains(&x)
+                    || !(-0.01..=self.height + 0.01).contains(&y)
+            })
+        {
+            return Err("刘海轮廓超出可用范围");
+        }
+        Ok(())
+    }
+
+    fn outline(&self, canvas_width: i32, scale: f64) -> Result<Region, &'static str> {
+        let left = (f64::from(canvas_width) - self.width * scale) / 2.0;
+        let points: Vec<POINT> = self
+            .points
+            .iter()
+            .map(|&[x, y]| POINT {
+                x: (left + x * scale).round() as i32,
+                y: (y * scale).round() as i32,
+            })
+            .collect();
+        Region::owned(unsafe { CreatePolygonRgn(points.as_ptr(), points.len() as i32, WINDING) })
+    }
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Frame {
+    epoch: u64,
+    sequence: u64,
+    commit: bool,
+    shape: Shape,
+    previous: Option<Shape>,
+    #[serde(rename = "shadowAlpha", default)]
+    shadow_alpha: f64,
+}
+
+impl Frame {
+    pub(super) fn initial(epoch: u64, shape: Shape) -> Result<Self, &'static str> {
+        shape.validate()?;
+        Ok(Self {
+            epoch,
+            sequence: 0,
+            commit: true,
             shape,
-            bounds.right - bounds.left,
-            bounds.bottom - bounds.top,
-            screen.dpi,
+            previous: None,
+            shadow_alpha: 0.0,
+        })
+    }
+
+    pub(super) fn accepts(&self, next: &Frame) -> bool {
+        next.sequence > 0
+            && (next.epoch > self.epoch
+                || (next.epoch == self.epoch && !self.commit && next.sequence > self.sequence))
+    }
+
+    pub(super) fn shadow(&self) -> (f64, f64, f64, f64) {
+        (
+            self.shape.width,
+            self.shape.height,
+            self.shape.radius,
+            self.shadow_alpha,
         )
-    });
-    if INSTALLED.get() == key {
-        return Ok(());
     }
-    let region = match key {
-        Some((shape, width, height, _)) => {
-            let region = shape.region(width, height, screen);
-            if region.is_null() {
-                return Err("无法创建刘海窗口区域");
+
+    fn region(&self, width: i32, height: i32, scale: f64) -> Result<Region, &'static str> {
+        if !(0.0..=1.0).contains(&self.shadow_alpha) {
+            return Err("阴影强度无效");
+        }
+        self.shape.validate()?;
+        let contours = self.shape.outline(width, scale)?;
+        if !self.commit {
+            if let Some(previous) = &self.previous {
+                previous.validate()?;
+                contours.union(&previous.outline(width, scale)?)?;
             }
-            region
         }
-        None => null_mut(), // Restore the full rectangular panel.
-    };
-    // Windows owns the region on success; the caller owns it on failure.
-    if unsafe { SetWindowRgn(hwnd, region, i32::from(redraw)) } == 0 {
-        if !region.is_null() {
-            unsafe { DeleteObject(region) };
+        // Square dilation is separable. Combining five horizontal translations
+        // then five vertical translations gives the same fringe as 25 copies.
+        let widened = contours.dilated_along(1, 0)?;
+        let region = widened.dilated_along(0, 1)?;
+        let clip = Region::rect(width, height)?;
+        if unsafe { CombineRgn(region.0, region.0, clip.0, RGN_AND) } == 0 {
+            return Err("无法限制刘海轮廓范围");
         }
-        return Err("无法更新刘海窗口区域");
+        Ok(region)
     }
-    INSTALLED.set(key);
+}
+
+struct Region(HRGN);
+impl Region {
+    fn owned(handle: HRGN) -> Result<Self, &'static str> {
+        if handle.is_null() {
+            Err("无法创建刘海窗口区域")
+        } else {
+            Ok(Self(handle))
+        }
+    }
+    fn rect(width: i32, height: i32) -> Result<Self, &'static str> {
+        Self::owned(unsafe { CreateRectRgn(0, 0, width, height) })
+    }
+    fn union(&self, other: &Self) -> Result<(), &'static str> {
+        if unsafe { CombineRgn(self.0, self.0, other.0, RGN_OR) } == 0 {
+            return Err("无法合并刘海轮廓");
+        }
+        Ok(())
+    }
+    fn dilated_along(self, dx: i32, dy: i32) -> Result<Self, &'static str> {
+        let result = Self::rect(0, 0)?;
+        let mut previous = 0;
+        for shift in -FRINGE..=FRINGE {
+            let delta = shift - previous;
+            if unsafe { OffsetRgn(self.0, delta * dx, delta * dy) } == 0 {
+                return Err("无法扩展刘海轮廓");
+            }
+            result.union(&self)?;
+            previous = shift;
+        }
+        Ok(result)
+    }
+}
+
+impl Drop for Region {
+    fn drop(&mut self) {
+        unsafe {
+            DeleteObject(self.0);
+        }
+    }
+}
+
+thread_local! {
+    static MASKED: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(super) fn install(hwnd: HWND, frame: Option<&Frame>, redraw: bool) -> Result<(), &'static str> {
+    if let Some(frame) = frame {
+        let mut client = RECT::default();
+        let dpi = unsafe { GetDpiForWindow(hwnd) };
+        if dpi == 0 || unsafe { GetClientRect(hwnd, &mut client) } == 0 {
+            return Err("无法读取刘海窗口画布");
+        }
+        let wanted = frame.region(
+            client.right - client.left,
+            client.bottom - client.top,
+            f64::from(dpi) / 96.0,
+        )?;
+        let current = Region::rect(0, 0)?;
+        if unsafe { GetWindowRgn(hwnd, current.0) > 0 && EqualRgn(current.0, wanted.0) != 0 } {
+            return Ok(());
+        }
+        if unsafe { SetWindowRgn(hwnd, wanted.0, i32::from(redraw)) } == 0 {
+            return Err("无法更新刘海窗口区域");
+        }
+        // Windows now owns wanted. Every temporary or failed region is freed by Drop.
+        mem::forget(wanted);
+        MASKED.set(true);
+    } else if MASKED.get() {
+        if unsafe { SetWindowRgn(hwnd, null_mut(), i32::from(redraw)) } == 0 {
+            return Err("无法恢复侧栏窗口区域");
+        }
+        MASKED.set(false);
+    }
     Ok(())
 }
 
@@ -134,73 +213,60 @@ mod tests {
     use super::*;
     use windows_sys::Win32::Graphics::Gdi::PtInRegion;
 
-    fn screen(dpi: i32, width: i32) -> Screen {
-        Screen {
-            name: "upper-left".into(),
-            monitor: RECT {
-                left: -2401,
-                top: -1080,
-                right: -2401 + width,
-                bottom: 0,
-            },
-            work: RECT {
-                left: -2300,
-                top: -1020,
-                right: -2401 + width,
-                bottom: 0,
-            },
-            dpi,
+    fn sample(width: f64, height: f64, ear: f64) -> Shape {
+        // Inset bottom corners and concave shoulders expose both edge directions.
+        Shape {
+            width,
+            height,
+            radius: 16.0,
+            points: vec![
+                [-ear, 0.0],
+                [width + ear, 0.0],
+                [width, ear],
+                [width, height - 16.0],
+                [width - 16.0, height],
+                [16.0, height],
+                [0.0, height - 16.0],
+                [0.0, ear],
+            ],
         }
     }
 
     #[test]
-    fn notch_canvas_stays_at_preview_size_and_the_physical_monitor_top_center() {
-        for dpi in [96, 110, 120, 144, 168, 192] {
-            for width in [2001, 305] {
-                let screen = screen(dpi, width);
-                let r = Notch::canvas_bounds(&screen);
-                assert_eq!(r.right - r.left, screen.pixels(372).min(width));
-                assert_eq!(r.bottom - r.top, screen.pixels(88));
-                assert_eq!(r.top, -1080);
-                assert!((r.left + r.right - screen.monitor.left - screen.monitor.right).abs() <= 1);
+    fn mask_keeps_physical_fringe_and_releases_old_contour_after_paint() {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25] {
+            let w = (CANVAS_WIDTH as f64 * scale) as i32;
+            let h = (CANVAS_HEIGHT as f64 * scale) as i32;
+            let mut frame = Frame {
+                epoch: 4,
+                sequence: 1,
+                commit: false,
+                shadow_alpha: 1.0,
+                previous: Some(sample(372.0, 168.0, 10.0)),
+                shape: sample(187.6, 36.0, 7.0),
+            };
+            let handoff = frame.region(w, h, scale).unwrap();
+            let inside_old = (100.0 * scale) as i32;
+            assert_ne!(unsafe { PtInRegion(handoff.0, w / 2, inside_old) }, 0);
+            assert_eq!(unsafe { PtInRegion(handoff.0, 0, h / 2) }, 0);
+            frame.commit = true;
+            let settled = frame.region(w, h, scale).unwrap();
+            assert_eq!(unsafe { PtInRegion(settled.0, w / 2, inside_old) }, 0);
+            let edge = (36.0 * scale).round() as i32;
+            for offset in [0, 1] {
+                assert_ne!(unsafe { PtInRegion(settled.0, w / 2, edge + offset) }, 0);
             }
-        }
-    }
-
-    #[test]
-    fn only_the_centered_silhouette_receives_input_in_the_fixed_canvas() {
-        for dpi in [96, 110, 120, 144, 168, 192] {
-            for monitor_width in [2001, 305] {
-                let screen = screen(dpi, monitor_width);
-                let canvas_w = screen.pixels(372).min(monitor_width);
-                let canvas_h = screen.pixels(88);
-                for (shape, logical_w, logical_h) in
-                    [(Notch::Compact, 196, 28), (Notch::Preview, 372, 88)]
-                {
-                    let w = screen.pixels(logical_w).min(canvas_w);
-                    let h = screen.pixels(logical_h);
-                    let left = (canvas_w - w) / 2;
-                    let right = left + w;
-                    let ear = screen.pixels(12);
-                    let region = shape.region(canvas_w, canvas_h, &screen);
-                    assert!(!region.is_null());
-                    let inside = |x, y| unsafe { PtInRegion(region, x, y) != 0 };
-                    for x in 0..canvas_w {
-                        assert_eq!(inside(x, 0), (left..right).contains(&x));
-                    }
-                    for x in [left, right - 1] {
-                        assert!(!inside(x, 1));
-                        assert!(!inside(x, h / 2));
-                    }
-                    assert!(!inside(left + ear, h - 1));
-                    assert!(!inside(right - 1 - ear, h - 1));
-                    assert!(inside(left + w / 2, h - 1));
-                    assert!((0..canvas_w).all(|x| !inside(x, h)));
-                    unsafe {
-                        DeleteObject(region);
-                    }
-                }
+            assert_eq!(unsafe { PtInRegion(settled.0, w / 2, edge + 2) }, 0);
+            // These pixels belonged to the old 268-DIP body. Closing must
+            // release them, including the top edge beside the narrower ears.
+            for x in [-120.0, 120.0] {
+                let beside = (f64::from(w) / 2.0 + x * scale).round() as i32;
+                assert_eq!(unsafe { PtInRegion(settled.0, beside, 0) }, 0);
+                assert_eq!(unsafe { PtInRegion(settled.0, beside, edge / 2) }, 0);
             }
+            // A point inside the compact bounding box can be outside its cutaway corner.
+            let left = ((f64::from(w) - 187.6 * scale) / 2.0).round() as i32;
+            assert_eq!(unsafe { PtInRegion(settled.0, left, edge - 1) }, 0);
         }
     }
 }

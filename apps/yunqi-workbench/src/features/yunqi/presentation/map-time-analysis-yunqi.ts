@@ -23,7 +23,7 @@ export function mapTimeAnalysisYunQi(
 
   return {
     analysisTime: mapYunQiTime(dto.input),
-    summary: mapYunQiYearSummary(dto),
+    summary: mapYunQiYearSummary(dto, dto.yearElapsedRatio),
     selectedStage,
     stages,
     explanations: mapRuleExplanations(dto.explanations),

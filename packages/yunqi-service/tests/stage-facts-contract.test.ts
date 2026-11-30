@@ -26,7 +26,7 @@ describe('Contract 1.3.0 stage facts over HTTP', () => {
     app = await buildApp({ provider: tyme4tsCalendarProvider, now, logger: false });
     await app.ready();
     document = app.swagger();
-    expect(document['x-yunqi-contract-id']).toBe('YQ-API-CONTRACT-1.4.0');
+    expect(document['x-yunqi-contract-id']).toBe('YQ-API-CONTRACT-1.5.0');
     ajv = new Ajv2020({ strict: false, allErrors: true });
     ajv.addSchema({ $id: rootId, components: document.components });
   });
@@ -47,6 +47,7 @@ describe('Contract 1.3.0 stage facts over HTTP', () => {
 
   function expectCalculation(data: YunQiCalculationDto) {
     expect(data.input.localTime).toBe(INPUT);
+    expect(data.yearElapsedRatio).toBe(0.827);
     expect(data.ruleVersion).toBe('YQ-MVP-RULES-1.1.0');
     expect(data.currentStep).toMatchObject({ name: '五之气', startTerm: '秋分', endTerm: '小雪' });
     expect(data.currentStepProgress).toEqual(QI_PROGRESS);
@@ -85,8 +86,17 @@ describe('Contract 1.3.0 stage facts over HTTP', () => {
     expect(data.sixQi.steps[4]).toMatchObject({ startTerm: '秋分', endTerm: '小雪' });
     expect(data.sixQi.steps[5]).toMatchObject({ startTerm: '小雪', endTerm: '大寒' });
     expect(data).not.toHaveProperty('currentStepProgress');
+    expect(data).not.toHaveProperty('yearElapsedRatio');
     expect(data).not.toHaveProperty('currentMovementProgress');
     expect(now).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['2027-01-20T15:29:49.999+08:00', 2026, 0.999],
+    ['2027-01-20T15:29:50+08:00', 2027, 0],
+  ])('resets annual progress at the actual Great Cold boundary %s', async (dateTime, year, ratio) => {
+    const data = await success<YunQiCalculationDto>('/api/v1/yunqi/calculate', { dateTime });
+    expect(data).toMatchObject({ year, yearElapsedRatio: ratio });
   });
 
   it('returns the golden current facts using one injected clock read', async () => {

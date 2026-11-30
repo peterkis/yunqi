@@ -130,6 +130,8 @@ fn original_2026_progress_and_boundary_witness() {
     assert_eq!(result["ruleVersion"], "YQ-LEARNING-RULES-1.3.0");
     assert_eq!(result["facts"]["ruleVersion"], "YQ-MVP-RULES-1.1.0");
     assert_eq!(result["facts"]["currentStep"]["name"], "五之气");
+    assert_eq!(result["facts"]["yearElapsedRatio"], 0.827);
+    assert!(year(2026).unwrap().get("yearElapsedRatio").is_none());
     assert_eq!(
         result["facts"]["currentStepProgress"],
         json!({"elapsedRatio":0.929,"remainingCalendarDays":4,"endsOnInputDate":false})
@@ -147,12 +149,14 @@ fn original_2026_progress_and_boundary_witness() {
     let prev = learning(edge.shift_milliseconds(-1)).unwrap();
     let next = learning(edge).unwrap();
     assert_eq!(prev["facts"]["year"], 2026);
+    assert_eq!(prev["facts"]["yearElapsedRatio"], 0.999);
     assert_eq!(prev["currentMovementProgress"]["elapsedRatio"], 0.999);
     assert_eq!(
         prev["facts"]["currentStepProgress"]["remainingCalendarDays"],
         0
     );
     assert_eq!(next["facts"]["year"], 2027);
+    assert_eq!(next["facts"]["yearElapsedRatio"], 0.0);
     assert_eq!(next["currentMovement"]["index"], 1);
     assert_eq!(next["currentMovementProgress"]["elapsedRatio"], 0.0);
     assert_eq!(next["facts"]["currentStepProgress"]["elapsedRatio"], 0.0);

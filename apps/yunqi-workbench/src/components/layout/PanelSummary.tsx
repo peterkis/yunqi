@@ -9,17 +9,20 @@ export const PanelSummaryContext = createContext<
  * a result releases it; the shell never starts a query to populate the notch. */
 export function PanelSummary({ viewModel }: { readonly viewModel: PanelSummaryViewModel }) {
   const publish = useContext(PanelSummaryContext);
-  const { ganzhi, annual, sitian, zaiquan, stage, guestQi, relation } = viewModel;
+  const { year, ganzhi, annual, yearElement, yearProgress, sitian, sitianElement,
+    zaiquan, zaiquanElement, stage, guestQi, guestElement, relation } = viewModel;
   const label = relation?.label;
   const badgeLabel = relation?.badgeLabel;
   const explanation = relation?.explanation;
   const tone = relation?.tone;
   useEffect(() => {
     publish?.({
-      ganzhi, annual, sitian, zaiquan, stage, guestQi,
+      year, ganzhi, annual, yearElement, yearProgress, sitian, sitianElement,
+      zaiquan, zaiquanElement, stage, guestQi, guestElement,
       relation: label && badgeLabel && explanation && tone ? { label, badgeLabel, explanation, tone } : undefined,
     });
     return () => publish?.(undefined);
-  }, [publish, ganzhi, annual, sitian, zaiquan, stage, guestQi, label, badgeLabel, explanation, tone]);
+  }, [publish, year, ganzhi, annual, yearElement, yearProgress, sitian, sitianElement,
+    zaiquan, zaiquanElement, stage, guestQi, guestElement, label, badgeLabel, explanation, tone]);
   return null;
 }

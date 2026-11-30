@@ -123,34 +123,31 @@ export async function expectClassicsAlignment(page) {
 
 export async function expectNotchGeometry(page, state) {
   const notch = page.locator(`.yqt-notch[data-state="${state}"]`);
-  const [width, height, radius] = state === 'compact' ? [172, 28, 12] : [348, 88, 22];
+  const [width, height, ear] = state === 'compact' ? [187.6, 36, 7] : [372, 168, 10];
   let metrics;
+  await expect(notch).toHaveAttribute('data-motion-phase', 'settled');
   await expect(async () => {
     metrics = await notch.evaluate(element => {
       const rect = element.getBoundingClientRect();
-      const css = getComputedStyle(element);
-      return {
-        width: rect.width, height: rect.height, x: rect.x, y: rect.y,
-        viewport: innerWidth, right: innerWidth - rect.right,
-        background: css.backgroundColor, border: css.borderTopWidth, shadow: css.boxShadow,
-        radius: [css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomLeftRadius, css.borderBottomRightRadius],
-        ears: ['::before', '::after'].map(pseudo => {
-          const style = getComputedStyle(element, pseudo);
-          return [style.width, style.height, style.top, style.backgroundImage];
-        }),
-        backgrounds: ['html', 'body', '#root', '.theme-root', '.panel-viewport'].map(selector => {
-          const style = getComputedStyle(document.querySelector(selector));
-          return [style.backgroundColor, style.backgroundImage];
-        }),
-        overflow: document.documentElement.scrollWidth - innerWidth,
-      };
+      const fill = element.querySelector('.yqt-notch__shell path[data-shell="fill"]');
+      const outline = fill.getBBox();
+      const backgrounds = ['html', 'body', '#root', '.theme-root', '.panel-viewport'].map(selector => {
+        const style = getComputedStyle(document.querySelector(selector));
+        return [style.backgroundColor, style.backgroundImage];
+      });
+      return { width: rect.width, height: rect.height, x: rect.x, y: rect.y,
+        right: innerWidth - rect.right, fill: getComputedStyle(fill).fill,
+        silhouette: [outline.width, outline.height], curves: (fill.getAttribute('d').match(/C/gi) || []).length,
+        backgrounds, overflow: document.documentElement.scrollWidth - innerWidth };
     });
-    expect(metrics).toMatchObject({ width, height, y: 0, background: 'rgb(0, 0, 0)', border: '0px', shadow: 'none',
-      radius: ['0px', '0px', `${radius}px`, `${radius}px`], overflow: 0 });
+    expect(metrics).toMatchObject({ height, y: 0, fill: 'rgb(0, 0, 0)', curves: 6, overflow: 0 });
+    // Browser layout quantizes the fractional compact width to 1/64 CSS pixel.
+    expect(Math.abs(metrics.width - width)).toBeLessThanOrEqual(1 / 64);
+    expect(metrics.silhouette[0]).toBeCloseTo(width + 2 * ear, 3);
+    expect(metrics.silhouette[1]).toBe(height);
     expect(Math.abs(metrics.x - metrics.right)).toBeLessThanOrEqual(1);
-    expect(metrics.x).toBeGreaterThanOrEqual(12);
-    for (const ear of metrics.ears) expect(ear).toEqual(['12px', '12px', '0px', expect.stringContaining('radial-gradient')]);
+    expect(metrics.x).toBeGreaterThanOrEqual(10);
     for (const background of metrics.backgrounds) expect(background).toEqual(['rgba(0, 0, 0, 0)', 'none']);
-  }).toPass({timeout: 10_000});
+  }).toPass({ timeout: 10_000 });
   return metrics;
 }

@@ -7,10 +7,13 @@ import {resolve} from 'node:path';
 import {createInterface} from 'node:readline';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {writeFile} from 'node:fs/promises';
+import {readFile, writeFile} from 'node:fs/promises';
+import {parse, stringify} from 'yaml';
+import {withYearElapsedRatio} from '../../native/verification/annual-progress-oracle.mjs';
 import {verifyLocalhostHttp} from './localhost-http.mjs';
 import {verifySwaggerHttp} from './swagger-http.mjs';
 
+const publishedContract = parse(await readFile(new URL('../../packages/yunqi-service/openapi/yunqi-service.openapi.yaml', import.meta.url), 'utf8'));
 const [original, program, output] = process.argv.slice(2);
 if (!original || !program) throw Error('Expected original-worktree yunqi-http-binary [report.json]');
 const load = path => import(pathToFileURL(resolve(original,path)).href);
@@ -54,7 +57,7 @@ try {
     }
     assert.equal(native.status,old.status,label+' status');
     assert.equal(native.headers.get('cache-control'),old.headers.get('cache-control'),label+' caching');
-    assert.deepEqual(value,await old.json(),label+' complete body');
+    assert.deepEqual(value,withYearElapsedRatio(await old.json()),label+' complete body');
     checked.push(label);cases++;
     return value;
   }
@@ -119,7 +122,10 @@ try {
     const [n,o]=await Promise.all([fetch(rustUrl+p),fetch(referenceUrl+p)]);
     assert.equal(n.status,o.status,p);
     assert.equal(n.headers.get('cache-control'),o.headers.get('cache-control'),p+' caching');
-    assert.deepEqual(Buffer.from(await n.arrayBuffer()),Buffer.from(await o.arrayBuffer()),p);
+    let expected = Buffer.from(await o.arrayBuffer());
+    if (p === '/docs/json') expected = Buffer.from(JSON.stringify(publishedContract));
+    if (p === '/docs/yaml') expected = Buffer.from(stringify(publishedContract));
+    assert.deepEqual(Buffer.from(await n.arrayBuffer()),expected,p);
     checked.push(p);cases++;
   }
   const staticPath='/docs/static/swagger-ui-bundle.js';

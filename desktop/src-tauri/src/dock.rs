@@ -1,6 +1,9 @@
 //! Floating and top-edge windows. The subclass and its timers run on the HWND owner thread.
+mod chrome;
 mod notch;
-use notch::Notch;
+mod shadow;
+mod shadow_raster;
+pub use notch::{Frame as NotchFrame, Shape as NotchShape};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::{Cell, RefCell},
@@ -11,8 +14,9 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::Gdi::{
-        EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, HDC, HMONITOR, MONITORINFOEXW,
-        MONITOR_DEFAULTTONEAREST,
+        EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, RedrawWindow, HDC, HMONITOR,
+        MONITORINFOEXW, MONITOR_DEFAULTTONEAREST, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME,
+        RDW_INVALIDATE, RDW_UPDATENOW,
     },
     UI::{
         Controls::WM_MOUSELEAVE,
@@ -124,7 +128,7 @@ impl Preferences {
 
 thread_local! {
     static CONFIG: RefCell<(PathBuf, Preferences)> = RefCell::default();
-    static NOTCH: Cell<Option<Notch>> = const { Cell::new(None) };
+    static NOTCH: RefCell<Option<NotchFrame>> = const { RefCell::new(None) };
     static FOLDED: Cell<bool> = const { Cell::new(false) };
     static DRAGGING: Cell<bool> = const { Cell::new(false) };
     static MOVE_START: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
@@ -152,7 +156,7 @@ fn save() -> std::io::Result<()> {
     })
 }
 pub fn collapsed() -> bool {
-    NOTCH.get().is_some()
+    NOTCH.with_borrow(|frame| frame.is_some())
 }
 pub fn pinned() -> bool {
     CONFIG.with_borrow(|(_, p)| p.pinned.unwrap_or(p.overlay))
@@ -298,7 +302,7 @@ fn layout(hwnd: HWND) -> Result<(), &'static str> {
         return Ok(());
     }
     let result = (|| {
-        let notch = NOTCH.get();
+        let notch = NOTCH.with_borrow(Clone::clone);
         let screen = if notch.is_some() {
             current_screen(hwnd)
         } else {
@@ -306,9 +310,10 @@ fn layout(hwnd: HWND) -> Result<(), &'static str> {
         }
         .ok_or("无法读取显示器工作区")?;
         let r = match notch {
-            Some(_) => Notch::canvas_bounds(&screen),
+            Some(_) => notch::canvas_bounds(&screen),
             None => CONFIG.with_borrow(|(_, p)| panel_bounds(&screen, p, FOLDED.get())),
         };
+        let chrome_flags = chrome::prepare(hwnd, notch.is_some())?;
         if unsafe {
             SetWindowPos(
                 hwnd,
@@ -317,13 +322,14 @@ fn layout(hwnd: HWND) -> Result<(), &'static str> {
                 r.top,
                 r.right - r.left,
                 r.bottom - r.top,
-                SWP_NOACTIVATE,
+                SWP_NOACTIVATE | chrome_flags,
             )
         } == 0
         {
             return Err("Windows 未能移动窗口");
         }
-        notch::apply_region(hwnd, notch, &r, &screen, true)?;
+        notch::install(hwnd, notch.as_ref(), true)?;
+        sync_shadow(hwnd, notch.as_ref());
         sync_memory(hwnd);
         cancel_hide(hwnd);
         if at_edge() && !FOLDED.get() && cursor_inside(hwnd) == Some(false) {
@@ -341,60 +347,69 @@ fn reveal(hwnd: HWND) -> Result<(), &'static str> {
     layout(hwnd)
 }
 
+fn sync_shadow(hwnd: HWND, frame: Option<&NotchFrame>) {
+    if let Some(frame) = frame {
+        let (width, height, radius, alpha) = frame.shadow();
+        if shadow::draw(hwnd, width, height, radius, alpha).is_err() {
+            // A compositor or GDI failure must never obstruct the interactive surface.
+            shadow::close();
+        }
+    } else {
+        shadow::close();
+    }
+}
+
 pub fn set_collapsed(
     hwnd: HWND,
     value: bool,
+    shape: Option<NotchShape>,
+    epoch: Option<u64>,
     set_taskbar_skip: impl Fn(bool) -> Result<(), &'static str>,
 ) -> Result<(), &'static str> {
     if value == collapsed() {
         return Ok(());
     }
-    set_taskbar_skip(value)?;
-    if let Err(error) = set_notch(hwnd, value.then_some(Notch::Compact)) {
-        let _ = set_taskbar_skip(!value);
-        return Err(error);
-    }
-    Ok(())
-}
-
-pub fn set_notch_preview(hwnd: HWND, expanded: bool) -> Result<(), &'static str> {
-    // A delayed pointer-leave may arrive after the panel has already been restored.
-    if !collapsed() {
-        return Ok(());
-    }
-    set_notch(
-        hwnd,
-        Some(if expanded {
-            Notch::Preview
-        } else {
-            Notch::Compact
-        }),
-    )
-}
-
-fn set_notch(hwnd: HWND, next: Option<Notch>) -> Result<(), &'static str> {
-    if next == NOTCH.get() {
-        return Ok(());
-    }
     if DRAGGING.get() || RESIZE.get().is_some() || LAYOUT.get() {
         return Err("窗口正在移动或调整大小");
     }
-    if NOTCH.get().is_some() && next.is_some() {
-        // WebView2 keeps the same surface, origin and viewport on hover. CSS paints
-        // inside it; forcing a native redraw here can expose an old surface frame.
-        let screen = current_screen(hwnd).ok_or("无法读取显示器工作区")?;
-        notch::apply_region(hwnd, next, &Notch::canvas_bounds(&screen), &screen, false)?;
-        NOTCH.set(next);
-        return Ok(());
-    }
-    let previous = NOTCH.replace(next);
+    let next = if value {
+        Some(NotchFrame::initial(epoch.ok_or("缺少刘海动画序号")?,shape.ok_or("缺少刘海轮廓")?)?)
+    } else {
+        None
+    };
+    set_taskbar_skip(value)?;
+    if !value {shadow::close();}
+    let old = NOTCH.replace(next);
     if let Err(error) = reveal(hwnd) {
-        NOTCH.set(previous);
+        NOTCH.replace(old);
+        let _ = set_taskbar_skip(!value);
         let _ = reveal(hwnd);
         return Err(error);
     }
+    if value {
+        // Clear caption pixels left by the panel only after the initial mask is in place.
+        // The transparent fringe then retains just WebView2's antialias coverage.
+        unsafe {
+            RedrawWindow(
+                hwnd, std::ptr::null(), std::ptr::null_mut(),
+                RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW,
+            );
+        }
+    }
     Ok(())
 }
+
+pub fn set_notch_frame(hwnd: HWND, frame: NotchFrame) -> Result<bool, &'static str> {
+    // All frame commands and mode changes run on the HWND owner thread.
+    if !NOTCH.with_borrow(|old| old.as_ref().is_some_and(|old| old.accepts(&frame))) {
+        return Ok(false);
+    }
+    notch::install(hwnd, Some(&frame), false)?;
+    sync_shadow(hwnd, Some(&frame));
+    NOTCH.replace(Some(frame));
+    Ok(true)
+}
+
 pub fn change_mode(
     hwnd: HWND,
     mode: ModeAction,
@@ -660,7 +675,7 @@ fn check_external_move(hwnd: HWND, pos: &WINDOWPOS) {
     {
         return;
     }
-    if current_screen(hwnd).is_some_and(|s| differs_from_anchor(pos, Notch::canvas_bounds(&s))) {
+    if current_screen(hwnd).is_some_and(|s| differs_from_anchor(pos, notch::canvas_bounds(&s))) {
         queue_reflow(hwnd);
     }
 }
@@ -674,6 +689,11 @@ unsafe extern "system" fn messages(
     _: usize,
 ) -> LRESULT {
     match msg {
+        WM_NCACTIVATE if collapsed() => {
+            // Let Tao handle real activation and focus. The -1 sentinel prevents
+            // DefWindowProc from painting a caption into transparent notch pixels.
+            return DefSubclassProc(hwnd, msg, w, -1);
+        }
         WM_MOUSEMOVE if RESIZE.get().is_some() => {
             if let Some(drag) = RESIZE.get() {
                 resize_to_pointer(hwnd, drag);
@@ -715,7 +735,16 @@ unsafe extern "system" fn messages(
                 finish_drag(hwnd, start);
             }
         }
-        WM_SIZE => sync_memory(hwnd),
+        WM_SIZE => {
+            sync_memory(hwnd);
+            if w == SIZE_MINIMIZED as usize {
+                shadow::hide();
+            } else if collapsed() && !LAYOUT.get() {
+                queue_reflow(hwnd);
+            }
+        }
+        WM_SHOWWINDOW if w == 0 => shadow::hide(),
+        WM_SHOWWINDOW if collapsed() && !LAYOUT.get() => queue_reflow(hwnd),
         WM_TIMER if w == super::webview_memory::TIMER => {
             super::webview_memory::deadline(hwnd, memory_inactive(hwnd));
             return 0;
@@ -740,6 +769,7 @@ unsafe extern "system" fn messages(
             return 0;
         }
         WM_DESTROY => {
+            shadow::close();
             super::webview_memory::detach(hwnd);
             RESIZE.set(None);
             KillTimer(hwnd, EDGE_TIMER);

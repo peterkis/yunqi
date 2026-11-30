@@ -1,0 +1,225 @@
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { motionMilliseconds } from '../../lib/motion';
+import { nextNotchEpoch, notchContour, notchEar, notchSizes, notchWidth, stepNotchSpring, type SetNotchFrame } from '../../lib/notch-geometry';
+
+type Motion = 'standard' | 'light' | 'none';
+type Contour = ReturnType<typeof notchContour>;
+type Mode = keyof typeof notchSizes;
+
+function paint(button: HTMLButtonElement, contour: Contour) {
+  const { width, height } = contour.shape;
+  button.style.width = `${width}px`;
+  button.style.height = `${height}px`;
+  const svg = button.querySelector<SVGSVGElement>('.yqt-notch__shell')!;
+  svg.setAttribute('viewBox', `${-notchEar} 0 ${width + 2 * notchEar} ${height}`);
+  svg.querySelector('[data-shell="fill"]')!.setAttribute('d', contour.path);
+  svg.querySelector('[data-shell="rim"]')!.setAttribute('d', contour.rim);
+  button.querySelector<HTMLElement>('.yqt-notch__clip')!.style.clipPath = `path("${contour.path}")`;
+}
+
+// The shell never uses transforms: only the fixed-size content layers soften and move.
+function animateLayer(layer: HTMLElement, entering: boolean, opening: boolean, motion: Motion, delay: number) {
+  const current = getComputedStyle(layer);
+  const from = { opacity: current.opacity, filter: current.filter, transform: current.transform };
+  const animations = layer.getAnimations?.() ?? [];
+  const interrupted = animations.some(animation => animation.playState === 'running');
+  for (const animation of animations) animation.cancel();
+  const standard = motion === 'standard';
+  const rows = layer.querySelectorAll<HTMLElement>('[data-notch-row]');
+  if (!standard) {
+    for (const row of Array.from(rows)) {
+      for (const animation of row.getAnimations?.() ?? []) animation.cancel();
+    }
+  }
+  layer.style.opacity = entering ? '1' : '0';
+  if (motion === 'none' || !layer.animate) return;
+  const atRest = { filter: 'blur(0px)', transform: 'translateY(0px) scale(1)' };
+  const hidden = standard ? {
+    filter: `blur(${entering ? 12 : opening ? 6 : 8}px)`,
+    transform: entering ? 'translateY(8px) scale(.96)' : opening ? 'translateY(0px) scale(.96)' : 'translateY(0px) scale(1)',
+  } : atRest;
+  const start = interrupted ? { ...from, ...(standard ? {} : atRest) }
+    : { ...(entering ? hidden : atRest), opacity: entering ? '0' : from.opacity };
+  const end = { ...(entering ? atRest : hidden), opacity: entering ? '1' : '0' };
+  const duration = motionMilliseconds(layer, entering ? '--notch-content-enter' : '--notch-content-exit');
+  layer.animate([start, end], { duration, delay, fill: 'backwards',
+    easing: entering ? 'cubic-bezier(.2,.8,.2,1)' : 'cubic-bezier(.4,0,1,1)' });
+  if (entering && standard) {
+    const stagger = motionMilliseconds(layer, '--notch-content-stagger');
+    rows.forEach((row, index) => {
+      for (const animation of row.getAnimations?.() ?? []) animation.cancel();
+      row.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' }],
+        { duration: 200, delay: delay + index * stagger, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+    });
+  }
+}
+
+export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, target: Mode, motion: Motion,
+  restoring: boolean, setFrame?: SetNotchFrame) {
+  const [initial] = useState(() => notchContour(notchWidth(notchSizes.compact.width, window.innerWidth), notchSizes.compact.height));
+  const [failed, setFailed] = useState(false);
+  const [viewport, setViewport] = useState(window.innerWidth);
+  const runtime = useRef({
+    drawn: initial, content: 'compact' as Mode, motion,
+    width: { value: initial.shape.width, velocity: 0 }, height: { value: initial.shape.height, velocity: 0 },
+    flight: null as Promise<void> | null,
+  });
+  useLayoutEffect(() => {
+    const resized = () => setViewport(window.innerWidth);
+    resized();
+    window.addEventListener('resize', resized);
+    return () => window.removeEventListener('resize', resized);
+  }, []);
+
+  useLayoutEffect(() => {
+    const button = buttonRef.current;
+    if (!button || restoring || failed) return;
+    const state = runtime.current;
+    const width = notchWidth(notchSizes[target].width, viewport);
+    const height = notchSizes[target].height;
+    const opening = target === 'preview';
+    const from = state.drawn.shape;
+    const epoch = nextNotchEpoch();
+    let active = true;
+    let sequence = 0;
+    let raf = 0;
+    let present = 0;
+    let fallback: ReturnType<typeof setTimeout> | undefined;
+    let pending: { contour: Contour; final: boolean; commit: boolean } | undefined;
+    let waiting = false;
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    let firstFrame = true;
+    const compact = button.querySelector<HTMLElement>('.yqt-notch__compact')!;
+    const preview = button.querySelector<HTMLElement>('.yqt-notch__preview')!;
+    const incoming = opening ? preview : compact;
+    const outgoing = opening ? compact : preview;
+    const changed = state.content !== target;
+    const motionChanged = state.motion !== motion;
+
+    function startContent() {
+      firstFrame = false;
+      state.content = target;
+      state.motion = motion;
+      if (!changed) {
+        if (motionChanged) {
+          animateLayer(incoming, true, opening, 'none', 0);
+          animateLayer(outgoing, false, opening, 'none', 0);
+        }
+        return;
+      }
+      animateLayer(outgoing, false, opening, motion, 0);
+      if (opening) {
+        const delay = motion === 'standard' ? motionMilliseconds(button!, '--notch-content-delay') : 0;
+        animateLayer(incoming, true, true, motion, delay);
+      } else if (Number(getComputedStyle(compact).opacity) > 0) {
+        // A reversal during the compact layer's exit can continue from its current opacity.
+        animateLayer(compact, true, false, motion, 0);
+      }
+    }
+
+    // Protect the visible recovery action if a WebView IPC acknowledgement never arrives.
+    const watchHost = () => {
+      clearTimeout(watchdog);
+      watchdog = setTimeout(() => { if (active) setFailed(true); }, 3000);
+    };
+
+    function settled() {
+      button!.dataset.motionPhase = 'settled';
+    }
+    function received(contour: Contour, final: boolean, commit: boolean) {
+      if (!active) return;
+      if (commit) { settled(); return; }
+      paint(button!, contour);
+      state.drawn = contour;
+      if (firstFrame) startContent();
+      if (!final) return;
+      if (!opening && compact.style.opacity === '0') animateLayer(compact, true, false, motion, 0);
+      if (!setFrame) { settled(); return; }
+      // Tighten the last two-frame union only after the WebView presents its endpoint.
+      // The timer also covers occluded WebViews that throttle animation frames.
+      let submitted = false;
+      function commitPainted() {
+        if (!active || submitted) return;
+        submitted = true;
+        cancelAnimationFrame(present);
+        clearTimeout(fallback);
+        submit(contour, true, true);
+      }
+      present = requestAnimationFrame(() => { present = requestAnimationFrame(commitPainted); });
+      fallback = setTimeout(commitPainted, 100);
+    }
+    function flush() {
+      if (!active || !pending) return;
+      if (state.flight) {
+        if (!waiting) {
+          waiting = true;
+          watchHost();
+          void state.flight.then(() => { clearTimeout(watchdog); waiting = false; flush(); });
+        }
+        return;
+      }
+      const { contour, final, commit } = pending;
+      pending = undefined;
+      if (!setFrame) { received(contour, final, commit); return; }
+      watchHost();
+      const job = setFrame({ epoch, sequence: ++sequence, commit, shape: contour.shape,
+        previous: commit ? undefined : state.drawn.shape,
+        shadowAlpha: motion === 'standard' ? Math.max(0, Math.min(1, (contour.shape.height - 37.8) / 50.2)) : 0 });
+      state.flight = job.then(applied => {
+        if (applied) received(contour, final, commit);
+        else if (active) setFailed(true);
+      }, () => { if (active) setFailed(true); }).finally(() => {
+        clearTimeout(watchdog);
+        state.flight = null;
+      });
+    }
+    function submit(contour: Contour, final: boolean, commit = false) {
+      pending = { contour, final, commit };
+      flush();
+    }
+    const alreadyThere = from.width === width && from.height === height;
+    if (alreadyThere && !changed && !motionChanged && !state.flight && button.dataset.motionPhase === 'settled') return;
+    button.dataset.motionPhase = opening ? 'expanding' : 'collapsing';
+    const start = performance.now();
+    let last = start;
+    const lead = motion === 'standard' && !opening ? 40 : 0;
+    const duration = motionMilliseconds(button, opening ? '--notch-light-open' : '--notch-light-close');
+    function tick(now: number) {
+      if (!active) return;
+      const elapsed = now - start - lead;
+      let done = false;
+      if (elapsed >= 0 && motion === 'standard') {
+        const dt = (now - Math.max(last, start + lead)) / 1000;
+        const w = stepNotchSpring(state.width, width, opening ? 190 : 260, opening ? 22 : 28, dt);
+        const h = stepNotchSpring(state.height, height, opening ? 210 : 260, opening ? 23 : 28, dt);
+        done = w && h;
+      } else if (motion === 'light') {
+        const progress = duration ? Math.max(0, Math.min(1, elapsed / duration)) : 1;
+        const ease = 1 - (1 - progress) ** 3;
+        state.width.value = from.width + (width - from.width) * ease;
+        state.height.value = from.height + (height - from.height) * ease;
+        state.width.velocity = state.height.velocity = 0;
+        done = progress === 1;
+      }
+      last = now;
+      if (elapsed >= 0) submit(notchContour(state.width.value, state.height.value), done);
+      if (!done) raf = requestAnimationFrame(tick);
+    }
+    // Retarget from the last painted position, retaining momentum on a reversal.
+    state.width.value = from.width;
+    state.height.value = from.height;
+    if (motion === 'none' || alreadyThere) {
+      state.width = { value: width, velocity: 0 };
+      state.height = { value: height, velocity: 0 };
+      submit(notchContour(width, height), true);
+    } else raf = requestAnimationFrame(tick);
+    return () => {
+      active = false;
+      cancelAnimationFrame(raf);
+      cancelAnimationFrame(present);
+      clearTimeout(fallback);
+      clearTimeout(watchdog);
+    };
+  }, [buttonRef, target, motion, restoring, failed, viewport, setFrame]);
+  return { initial, failed };
+}

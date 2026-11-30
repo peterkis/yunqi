@@ -23,10 +23,9 @@ function assertTierSizes(css: string) {
     const value = match[2].replace(/\s*!important\s*$/i, '').trim();
     if (property === 'font-size' && value === 'var(--ts-countdown)') {
       expect(source.slice(0, match.index + 1)).toMatch(/(?:^|[{}])\s*\.current-period-cell--remaining\s*\{[^{}]*$/);
-    } else if (property === 'font-size' && value === 'var(--ts-notch-meta)') {
+    } else if (property === 'font-size' && /^var\(--notch-(meta|body|title)-size\)$/.test(value)) {
       const selector = source.slice(0, match.index + 1).split(/[{}]/).at(-2)?.trim() ?? '';
-      const allowed = ['.yqt-notch__compact .yqt-notch__seal', '.yqt-notch__compact .yqt-notch__badge'];
-      for (const part of selector.split(',')) expect(allowed).toContain(part.trim());
+      for (const part of selector.split(',')) expect(part.trim()).toMatch(/\.yqt-notch(?:__[\w-]+)?(?![\w-])/);
     } else if (property === 'font-size') expect(sizeVariables, match[0]).toContain(value);
     // A shorthand can otherwise bypass the font-size check entirely.
     if (property === 'font') expect(value, match[0]).toBe('inherit');
@@ -43,7 +42,7 @@ describe('application typography scale', () => {
       .matchAll(/(--type-[\w-]+)\s*:\s*([^;]+);/g)].map((match) => [match[1], match[2].trim()]));
     expect(tokens['--type-meta-size']).toBe('11px');
     const expected: Record<string, string> = {
-      '--ts-countdown': 'var(--type-meta-size)', '--ts-notch-meta': 'var(--type-meta-size)',
+      '--ts-countdown': 'var(--type-meta-size)',
     };
     for (const [tier, [token, pixels]] of Object.entries(tiers)) {
       for (const [suffix, property] of [['', 'size'], ['-line', 'line'], ['-weight', 'weight']]) {
@@ -81,8 +80,8 @@ describe('application typography scale', () => {
     ['direct legacy tokens', '.invalid { font-size: var(--type-value-size); }'],
     ['non-tier aliases', '.invalid { font-size: var(--button-size); }'],
     ['countdown size used for ordinary text', '.invalid { font-size: var(--ts-countdown); }'],
-    ['notch metadata size on panel text', '.invalid { font-size: var(--ts-notch-meta); }'],
-    ['notch metadata size on preview text', '.yqt-notch__preview .yqt-notch__seal { font-size: var(--ts-notch-meta); }'],
+    ['notch metadata size on panel text', '.invalid { font-size: var(--notch-meta-size); }'],
+    ['unrecognized notch role', '.yqt-notch__preview { font-size: var(--notch-unknown-size); }'],
     ['fallbacks', '.invalid { font-size: var(--ts-body, 13px); }'],
     ['inherited sizes', '.invalid { font-size: inherit; }'],
     ['shorthands', '.invalid { font: 600 13px sans-serif; }'],

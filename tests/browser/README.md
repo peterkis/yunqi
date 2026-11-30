@@ -105,7 +105,7 @@ the installed-browser run separately. CI keeps its default bundled Chromium.
 
 `workbench.visual.spec.mjs` covers 27 panel states and one compact notch capture
 in each panel/workstation project. The dedicated notch suite captures the
-compact and preview states in both themes.
+compact and preview states in both themes. Five real November snapshots (2023–2027) cover all five annual elements. The desktop LCD ring stays emerald across years, uses the server-supplied annual fraction and leaves its center empty. The two-character year label sits alongside it in both layers. An annual query without an instant displays a neutral track. Both themes check the borderless relation colors and the inset stage strip. The longest relation labels are measured in the expanded strip.
 
 | Prototype / area | Test states |
 | --- | --- |
@@ -123,7 +123,7 @@ compact and preview states in both themes.
 ## UI refactor migration
 
 Migration is complete: projects use the panel matrix below; only the
-`compact-notch` capture uses the fixed 372×88 notch host. There are no demo responsive projects. Historical screenshots
+`compact-notch` capture uses the fixed 416×184 notch host. There are no demo responsive projects. Historical screenshots
 are retained as evidence only, not as an approved visual baseline.
 
 | Project | Viewport | Theme / states |
@@ -131,7 +131,7 @@ are retained as evidence only, not as an approved visual baseline.
 | `panel-light` | 400 × 860 | Light, 27 panel states |
 | `panel-dark` | 400 × 860 | Dark, 27 panel states |
 | `panel-min-height` | 400 × 640 | Light, 27 panel states; current content scrolls while header, navigation and footer stay fixed |
-| `top-notch` | 372 × 88 in both states | Both themes, fixed black body and transparent host |
+| `top-notch` | 416 × 184 in both states | Both themes, fixed black body and transparent host |
 | `workstation-light` | 1366 × 900 | Light, 27 states; 400px panel at the right edge |
 | `workstation-768` | 1366 × 768 | Light, 27 states; same right-edge panel, submitted birth headings and annual-movement row fit in the first screen |
 | `workstation-1080` | 1920 × 1080 | Light, 27 states; same right-edge panel |
@@ -145,21 +145,23 @@ left edges, whole current-qi phrases, full accessible type lists, and seven-matc
 reference cells of equal height with at most two summary lines.
 
 The Tauri notch stays centered on the monitor's physical top edge. Compact and preview share a fixed
-372 × 88 logical-pixel host. The compact silhouette occupies 196 × 28 at its top center.
-Both shapes include two 12px concave ears outside the pure-black body. The browser suite checks both
-themes, transparent corners, top-edge hover, compact seal and badge at 11px/400,
+416 × 184 logical-pixel host. The compact body is 187.6 × 36 and the preview body is 372 × 168.
+The concave ears extend 7px per side when compact and 10px per side in preview. The browser suite checks both
+themes, transparent corners, top-edge hover, and the notch-specific [ring and typography](../../docs/design/notch/README.md),
 whole-surface activation, rapid re-entry, keyboard opening,
-Escape, restoration and WCAG 2.1 A/AA. Windows checks measure native position
+Escape, restoration and WCAG 2.1 A/AA. At 100%, 125%, 150% and 200% display scale, each `*-ink-dpr-*` JSON attachment records the vertical center of painted text, progress rings, qi markers, separators and the expand arrow. The optical check scans the device-scale PNG inside text ranges and marker bounds. It allows one logical pixel for mixed font sizes plus half a physical pixel for rasterization. The 2026 snapshot covers solid annual fire and metal, hollow guest metal and the compound relation. The light and dark runs also sample the expand pill’s top edge, interior and keyboard focus indicator during keyboard, hover and pressed interaction.
+
+Windows checks measure native position
 and input separately from the browser's logical geometry. On an isolated Windows
 test desktop with the installed WebView smoke-test kit, start the tested binary
 with its local CDP endpoint and run `desktop/verify-window-geometry.ps1 -Phase Notch`.
 Set `YUNQI_TEST_EXE` to that executable and `YUNQI_TEST_DEBUG_ENDPOINT` when the
 endpoint differs from `http://127.0.0.1:19382`. The check moves the physical pointer
 to the top edge, verifies stable window bounds and the transparent hit regions in both states, then single-clicks
-the seal, summary, bottom padding and painted ear to restore the panel.
+the summary, black padding and painted ear to restore the panel. It sends both native activation states to the notch and checks composited fringe pixels against a controlled backdrop.
 
 The suite discovers **133 flow/foundation/oracle tests in each of three motion
-projects + 23 capability tests + 170 visual/accessibility tests + 2 notch motion tests = 594 tests in
+projects + 23 capability tests + 170 visual/accessibility tests + 7 notch motion and edge tests + 6 notch semantic rendering tests = 605 tests in
 17 files**. These are test cases and repeated state checks,
 not independent clinical samples. Reproduce the inventory without launching a
 browser (global setup and browser assertions do not run):
@@ -228,8 +230,8 @@ use opacity or color for up to 120ms. A separate window geometry check
 covers the top-edge notch. A fresh profile starts with Standard selected.
 A real hover must paint intermediate widths on opening and closing even with
 a saved slow-frame sample. A separate flow checks that choosing Automatic
-survives a reload. In Standard the shell expands over 500ms after a 20ms
-lead. An automatic frame-rate or view-transition capability
+survives a reload. In Standard, separate width and height springs briefly overshoot before settling.
+The entering content starts after 90ms with a 40ms row stagger. An automatic frame-rate or view-transition capability
 downgrade permits a 320ms opening and 220ms closing on the notch itself.
 System reduced motion in automatic mode and explicit reduced/off choices
 switch the silhouette immediately. Off mode sets all transitions to zero.

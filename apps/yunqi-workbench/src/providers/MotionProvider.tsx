@@ -4,6 +4,7 @@ import {
   type InFlightProbeHandle,
 } from '../lib/in-flight-motion-probe';
 import {
+  DEFAULT_MOTION_PREFERENCE,
   detectBrowserEngine,
   evaluateFrameIntervals,
   MOTION_IDLE_FRAME_STORAGE_KEY,
@@ -117,7 +118,7 @@ export function MotionProvider({ children }: { readonly children: ReactNode }) {
   // All initial inputs are read synchronously, so ThemeProvider emits the
   // correct data-motion on its very first commit.
   const [storedPreference, setStoredPreference] = useState(readPreference);
-  const preference = storedPreference ?? 'full';
+  const preference = storedPreference ?? DEFAULT_MOTION_PREFERENCE;
   const [environment] = useState(() => {
     const supportsHas = Boolean(window.CSS?.supports?.('selector(:has(*))'));
     return {
@@ -236,7 +237,7 @@ export function useMotionLevel(): MotionLevel {
   return useContext(MotionContext)?.level ?? 'off';
 }
 
-/** A two-state CSS silhouette still works on a slow device or without page
+/** A lighter silhouette animation still works on a slow device or without page
  * view transitions. Accessibility and explicit reduced/off choices stay instant. */
 export function useNotchMotion(): 'standard' | 'light' | 'none' {
   const motion = useContext(MotionContext);

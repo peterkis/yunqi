@@ -153,15 +153,27 @@ describe('MotionProvider', () => {
     expect(screen.getByTestId('notch-motion')).toHaveTextContent('light');
   });
 
-  it('respects system reduced motion on first use until the user explicitly confirms standard', () => {
+  it('applies Standard on the first commit even with system reduced motion, just like clicking Standard', () => {
     localStorage.removeItem('yunqi-motion');
-    mount();
-    media('(prefers-reduced-motion: reduce)', true);
-    expectLevel('reduced');
-    expect(screen.getByTestId('notch-motion')).toHaveTextContent('none');
-    choose('标准'); expectLevel('full');
-    expect(localStorage.getItem('yunqi-motion')).toBe('full');
+    const matchMedia = window.matchMedia;
+    vi.stubGlobal('matchMedia', (query: string) => {
+      const result = matchMedia(query);
+      if (query.includes('reduced-motion')) queries.get(query)!.matches = true;
+      return result;
+    });
+    const first = mount();
+    expect(first.firstCommit).toEqual(['full']);
+    screen.getByText('动效设置').closest('details')!.open = true;
+    expect(screen.getByRole('radio', { name: '标准' })).toBeChecked();
     expect(screen.getByTestId('notch-motion')).toHaveTextContent('standard');
+    expect(localStorage.getItem('yunqi-motion')).toBeNull();
+    choose('标准');
+    expectLevel('full');
+    expect(screen.getByTestId('notch-motion')).toHaveTextContent('standard');
+    expect(localStorage.getItem('yunqi-motion')).toBe('full');
+    choose('自动'); expectLevel('reduced');
+    expect(screen.getByTestId('notch-motion')).toHaveTextContent('none');
+    media('(prefers-reduced-motion: reduce)', false); expectLevel('full');
     media('(forced-colors: active)', true); expectLevel('off');
   });
 

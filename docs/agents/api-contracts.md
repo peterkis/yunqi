@@ -2,7 +2,7 @@
 
 修改Service、OpenAPI、Contracts或Client前读取
 [ADR-002](../architecture/ADR-002-yunqi-contract-freeze.md)和
-[当前契约](../contracts/YQ-API-CONTRACT-1.4.0.md)。
+[当前契约](../contracts/YQ-API-CONTRACT-1.5.0.md)。
 
 ## 所有权
 
@@ -15,7 +15,7 @@
 
 ## 冻结与升级
 
-当前Contract为 `YQ-API-CONTRACT-1.4.0`，精确覆盖：
+当前Contract为 `YQ-API-CONTRACT-1.5.0`，精确覆盖：
 
 ```text
 GET /api/v1/yunqi/year/{year}
@@ -41,6 +41,8 @@ API工程冻结不代表规则已获专家冻结。路径/API、OpenAPI文档、
 消费方的范围限制、精确文案/版本检查和缓存须按迁移说明处理。
 1.3.0新增必填阶段边界、主客运关系和输入时刻进度；闭合校验消费方须升级。
 learning及出生对照的教学ruleVersion现为1.3.0（E5确认同五行、太少相同的标签），精确版本检查与缓存须处理迁移。
+
+1.5.0 在时点结果增设可选字段 `yearElapsedRatio`，按该运气年的两次实际大寒交界计算。无时点的年度查询不提供比例。
 
 ## 服务与验证边界
 

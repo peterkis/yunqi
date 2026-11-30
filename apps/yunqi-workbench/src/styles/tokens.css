@@ -2,13 +2,6 @@
 :root,
 [data-theme="light"] {
   --surface-page: #fbfaf7;
-  --notch-bg: #000000;
-  --notch-ink: #ffffff;
-  --notch-muted: #b3c7ba;
-  --notch-mint: #bcd8ca;
-  --notch-badge: #9acbf8;
-  --notch-on-mint: #0f211a;
-  --notch-on-badge: #0e2c47;
   --confirm-hud-surface: #1e332b;
   --confirm-hud-text: #f5f8f6;
   --confirm-hud-muted: #aec1b7;
@@ -117,13 +110,6 @@
   --panel-min-height: 640px;
   --header-height: 52px;
   --footer-height: 36px;
-  --notch-ear: 12px;
-  --notch-compact-width: 172px;
-  --notch-compact-height: 28px;
-  --notch-preview-width: 348px;
-  --notch-preview-height: 88px;
-  --notch-compact-radius: 12px;
-  --notch-preview-radius: 22px;
   --control-height: 40px;
   --input-height: 36px;
   --option-height: 48px;
@@ -190,10 +176,6 @@
   --type-micro-line: 1.2;
   --type-micro-weight: 400;
   --motion-instant: 0ms;
-  --notch-open: 500ms;
-  --notch-close: 320ms;
-  --notch-light-open: 320ms;
-  --notch-light-close: 220ms;
   --motion-fast: 120ms;
   --motion-base: 180ms;
   --motion-slow: 240ms;
@@ -210,13 +192,6 @@
 
 [data-theme="dark"] {
   --surface-page: #151816;
-  --notch-bg: #000000;
-  --notch-ink: #ffffff;
-  --notch-muted: #b3c7ba;
-  --notch-mint: #bcd8ca;
-  --notch-badge: #9acbf8;
-  --notch-on-mint: #0f211a;
-  --notch-on-badge: #0e2c47;
   --confirm-hud-surface: #274036;
   --confirm-hud-text: #f5f8f6;
   --confirm-hud-muted: #b8c9bf;
@@ -325,13 +300,6 @@
   --panel-min-height: 640px;
   --header-height: 52px;
   --footer-height: 36px;
-  --notch-ear: 12px;
-  --notch-compact-width: 172px;
-  --notch-compact-height: 28px;
-  --notch-preview-width: 348px;
-  --notch-preview-height: 88px;
-  --notch-compact-radius: 12px;
-  --notch-preview-radius: 22px;
   --control-height: 40px;
   --input-height: 36px;
   --option-height: 48px;
@@ -398,10 +366,6 @@
   --type-micro-line: 1.2;
   --type-micro-weight: 400;
   --motion-instant: 0ms;
-  --notch-open: 500ms;
-  --notch-close: 320ms;
-  --notch-light-open: 320ms;
-  --notch-light-close: 220ms;
   --motion-fast: 120ms;
   --motion-base: 180ms;
   --motion-slow: 240ms;

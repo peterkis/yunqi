@@ -54,6 +54,7 @@ export interface BrowserEngineSource {
   readonly userAgent?: string;
 }
 
+export const DEFAULT_MOTION_PREFERENCE = 'full';
 export const MOTION_PREFERENCE_STORAGE_KEY = 'yunqi-motion';
 export const MOTION_IDLE_FRAME_STORAGE_KEY = 'yunqi-motion-frame-rate';
 export const MOTION_IN_FLIGHT_FRAME_STORAGE_KEY = 'yunqi-motion-frame-in-flight';
@@ -99,9 +100,11 @@ export function resolveMotionState(input: MotionResolutionInput): MotionResoluti
   if (input.urlOff) return { level: 'off', reason: 'url' };
   if (input.forcedColors) return { level: 'off', reason: 'forced-colors' };
   if (!input.supportsHas) return { level: 'off', reason: 'no-has' };
-  if (input.preference !== undefined && input.preference !== 'auto') return { level: input.preference, reason: 'manual' };
+  const preference = input.preference ?? DEFAULT_MOTION_PREFERENCE;
+  if (preference !== 'auto') {
+    return { level: preference, reason: input.preference === undefined ? 'initial-standard' : 'manual' };
+  }
   if (input.systemReduced) return { level: 'reduced', reason: 'system' };
-  if (input.preference === undefined) return { level: 'full', reason: 'initial-standard' };
   if (!input.supportsViewTransition || input.supportsStartingStyle === false) {
     return { level: 'reduced', reason: 'no-view-transition' };
   }

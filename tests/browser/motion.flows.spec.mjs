@@ -194,8 +194,21 @@ test.describe('first-run motion preference', () => {
     await settings.locator('summary').click();
     expect(await page.evaluate(() => localStorage.getItem('yunqi-motion'))).toBeNull();
     await expect(settings.getByRole('radio', { name: '标准', exact: true })).toBeChecked();
-    const initialLevel = motionMode === 'off' ? 'off' : motionMode === 'reduced' ? 'reduced' : 'full';
+    const initialLevel = motionMode === 'off' ? 'off' : 'full';
     await expect(root).toHaveAttribute('data-motion', initialLevel);
+    const chevron = settings.locator('.current-more__chevron');
+    await expect(chevron).toHaveCSS('transition-duration', initialLevel === 'full' ? '0.18s' : '0s');
+    const main = page.getByRole('main');
+    await main.hover();
+    await main.evaluate(node => {
+      node.scrollTop = 0;
+      window.firstRunWheel = new Promise(resolve => document.addEventListener('wheel', event => {
+        resolve(event.defaultPrevented && node.classList.contains('lenis-smooth'));
+      }, { once: true, passive: true }));
+    });
+    await page.mouse.wheel(0, 120);
+    expect(await page.evaluate(() => window.firstRunWheel)).toBe(initialLevel === 'full');
+    await expect.poll(() => main.evaluate(node => node.scrollTop)).toBe(initialLevel === 'full' ? 108 : 120);
 
     const automatic = settings.getByRole('radio', { name: '自动', exact: true });
     await automatic.click();

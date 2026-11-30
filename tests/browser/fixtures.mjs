@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { test as base, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+
+const notchType = JSON.parse(readFileSync(new URL('../../docs/design/notch/tokens.json', import.meta.url), 'utf8')).tokens.type;
 
 export const test = base.extend({
   acceptanceTheme: ['light', { option: true }],
@@ -168,10 +171,15 @@ export async function expectTypeScale(page, testInfo, name = 'type-scale') {
       if (!rects.some(rect => rect.width > 0 && rect.height > 0 &&
         Math.min(rect.right, bounds.right) > Math.max(rect.left, bounds.left) &&
         Math.min(rect.bottom, bounds.bottom) > Math.max(rect.top, bounds.top))) return;
+      let notchRole;
+      if (element.closest('.yqt-notch')) {
+        if (element.closest('.yqt-notch__annual strong')) notchRole = 'title-size';
+        else if (element.closest('.yqt-notch__badge, .yqt-notch__hint')) notchRole = 'meta-size';
+        else notchRole = 'body-size';
+      }
       samples.push({
         element: `${element.tagName.toLowerCase()}.${element.getAttribute('class') || ''}`,
-        smallSize: element.matches('.current-period-grid .current-period-cell--remaining, ' +
-          '.yqt-notch[data-state="compact"] .yqt-notch__compact > :is(.yqt-notch__seal, .yqt-notch__badge)'),
+        smallSize: element.matches('.current-period-grid .current-period-cell--remaining'), notchRole,
         text: text.trim().slice(0, 100), size: Number.parseFloat(getComputedStyle(element).fontSize),
       });
     };
@@ -194,7 +202,11 @@ export async function expectTypeScale(page, testInfo, name = 'type-scale') {
   if (testInfo) await testInfo.attach(`typography-${name}`, { body: JSON.stringify(typography, null, 2), contentType: 'application/json' });
   const allowed = [40, 30, 24, 20, 15, 14, 12];
   expect(typography.samples.length, 'Typography gate must inspect visible text').toBeGreaterThan(0);
-  expect(typography.samples.filter(sample => sample.smallSize ? sample.size !== 11 : !allowed.includes(sample.size)), 'Visible text uses only the approved type sizes').toEqual([]);
+  const invalid = typography.samples.filter(sample => {
+    if (sample.notchRole) return sample.size !== Number.parseFloat(notchType[sample.notchRole]);
+    return sample.smallSize ? sample.size !== 11 : !allowed.includes(sample.size);
+  });
+  expect(invalid, 'Visible text uses the type scale for its surface and role').toEqual([]);
   const tiers = new Set(typography.samples.map(sample => sample.smallSize ? 12 : sample.size));
   expect(tiers.size, 'Each screen uses at most five sizes').toBeLessThanOrEqual(5);
   expect(typography.sizes.filter(size => [40, 30, 24].includes(size)).length, 'Each screen uses only one display size').toBeLessThanOrEqual(1);

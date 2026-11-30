@@ -10,7 +10,7 @@ export function MotionSettings() {
     <div className="motion-settings__content">
       <span>动效</span>
       <SegmentedControl label="动效" value={preference} onChange={setPreference}
-        allowReselect={preference === 'full' && (reason === 'initial-standard' || reason === 'system')} segments={[
+        allowReselect={reason === 'initial-standard'} segments={[
         { value: 'auto', label: '自动' }, { value: 'full', label: '标准' },
         { value: 'reduced', label: '精简' }, { value: 'off', label: '关闭' },
       ]} />

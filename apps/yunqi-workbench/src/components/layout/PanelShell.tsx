@@ -9,6 +9,7 @@ import { useTheme } from '../../providers/ThemeProvider';
 import { useMotionLevel, useMotionPreference } from '../../providers/MotionProvider';
 import { animateMotion, motionMilliseconds } from '../../lib/motion';
 import { Button } from '../design/Button';
+import type { SetNotchFrame } from '../../lib/notch-geometry';
 import { NotchIsland } from './NotchIsland';
 import { PanelHeader } from '../design/PanelHeader';
 import { SegmentedNav } from '../design/SegmentedNav';
@@ -22,7 +23,7 @@ export interface PanelHostMotionHooks {
   readonly updates?: DesktopUpdates;
   readonly onBeforeCollapse?: () => void | Promise<void>;
   readonly onAfterExpand?: () => void | Promise<void>;
-  readonly onNotchPreview?: (expanded: boolean) => Promise<void>;
+  readonly onNotchFrame?: SetNotchFrame;
   readonly onTitleDrag?: () => void;
   readonly onResizeHeight?: (step?: -1 | 1) => Promise<void>;
 }
@@ -36,7 +37,7 @@ export function PanelShell(props: PanelShellProps) {
   return <PanelNavigation><PanelFrame {...props} /></PanelNavigation>;
 }
 
-function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotchPreview, onTitleDrag, onResizeHeight, pin, updates }: PanelShellProps) {
+function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotchFrame, onTitleDrag, onResizeHeight, pin, updates }: PanelShellProps) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const route = getPanelRoute(pathname);
@@ -124,7 +125,7 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
       <div className={`panel-viewport${collapsed ? ' panel-viewport--collapsed' : ''}`} data-panel-phase={phase}>
         {hostError && !collapsed && <span role="alert">窗口调整失败，请重试</span>}
         {collapsed && <NotchIsland summary={summary} buttonRef={expandRef} onRestore={expand}
-          onPreviewChange={onNotchPreview} restoring={phase === 'notch-exit'} restoreFailed={hostError} />}
+          onFrame={onNotchFrame} restoring={phase === 'notch-exit'} restoreFailed={hostError} />}
         {/* Keep the route mounted so collapsing cannot destroy local form state. */}
         <div className="panel-shell jade-surface" id="yunqi-panel" data-route={route.id} ref={shellRef} hidden={collapsed}>
           <a className="panel-shell__skip-link" href="#workbench-content" onClick={() => mainRef.current?.focus()}>跳至主要内容</a>

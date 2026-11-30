@@ -4,14 +4,11 @@ const {setTimeout:delay} = require('node:timers/promises');
 async function waitForNotch(page, state) {
   await page.waitForFunction(expected => {
     const notch = document.querySelector('.yqt-notch');
-    if (notch?.dataset.state !== expected) return false;
-    // Fractional DPI can shift an endpoint by a fraction of a CSS pixel.
-    // A near-final frame still has a running shell transition.
-    if (notch.getAnimations().some(animation => animation.pending || animation.playState === 'running')) return false;
+    if (notch?.dataset.state !== expected || notch.dataset.motionPhase !== 'settled') return false;
     const rect = notch.getBoundingClientRect();
-    const width = expected === 'compact' ? 172 : 348;
-    const height = expected === 'compact' ? 28 : 88;
-    return Math.abs(innerWidth - 372) <= 1 && Math.abs(innerHeight - 88) <= 1
+    const width = expected === 'compact' ? 187.6 : 372;
+    const height = expected === 'compact' ? 36 : 168;
+    return Math.abs(innerWidth - 416) <= 1 && Math.abs(innerHeight - 184) <= 1
       && Math.abs(rect.width - width) <= 1 && Math.abs(rect.height - height) <= 1
       && Math.abs(rect.left + rect.right - innerWidth) <= 1 && Math.abs(rect.top) <= 1;
   }, state, { timeout: 8000 });

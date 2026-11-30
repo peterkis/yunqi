@@ -123,11 +123,13 @@ export interface YunQiYearResult extends StemBranch {
 export interface YunQiResult extends YunQiYearResult {
   input: YunQiInstant;
   currentStep: SixQiStep;
+  readonly yearElapsedRatio: number;
   readonly currentStepProgress: StageProgress;
 }
 
 export interface YunQiCalendarResult extends YunQiYearResult {
   readonly input: YunQiCalendarTime;
   readonly currentStep: SixQiStep;
+  readonly yearElapsedRatio: number;
   readonly currentStepProgress: StageProgress;
 }

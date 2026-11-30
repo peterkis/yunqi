@@ -41,10 +41,10 @@ optional chaining、方法引用、bracket access、解构也不能取得client�
 窗口的静默、速览几何及恢复行为见[独立侧栏窗口](../design/README.md#独立侧栏窗口)。浏览器验收轮廓、主题与交互，Windows 验收物理顶边与点击穿透。
 重构前页面的布局、样式、组件形态和浏览器截图均为demo，不再作为设计参考或验收基线；新增或修改界面不得沿用demo样式。
 
-- 颜色、字号、间距、圆角、阴影、尺寸只取[设计令牌](../design/design-system/tokens.json)，以CSS变量实现，不写裸值；浅/深两主题。
+- 常规面板与小程序使用[通用设计令牌](../design/design-system/tokens.json)的浅深双主题。桌面贴顶刘海使用[独立视觉规范](../design/notch/README.md)与[刘海令牌](../design/notch/tokens.json)。两个作用域各自维护颜色、字体和内部尺寸，组件通过 CSS 变量取值。
 - 按[工作台离线字体](../design/README.md#工作台离线字体)使用 YunQi 常用黑体/宋体，其他字形按需读取随包的完整思源字库。保留 OFL 许可。仅预载常用黑体，所有字体和图标均从本地加载。
   `pnpm test:workbench-governance` 拒绝index.html与CSS中的远程资源，浏览器验收拒绝离开自有origin的请求。
-- 字号只用[全应用 5 档字号阶梯](../design/type-scale.md)（40/30/24 首眼、20、15、14、12），每屏不超过 5 级、首眼只一个。静默刘海印章和关系标签采用小字档的局部 11px 变体。
+- 常规工作台遵循[五档字号阶梯](../design/type-scale.md)（40/30/24 首眼、20、15、14、12），每屏不超过五级、首眼只一个。桌面刘海使用其专项字号。
 - 动效遵守[本地 M1 约定](../design/design-system/1-layout.md#动效2026-11-19-本地授权-m1)：复用 motion tokens、`useMotionLevel` 三档；默认终态可见，WAAPI 守卫，不等待动画事件。
   宿主同步钩子只定接口；收起先退出再缩窗，展开先放大再入场。量表停留为三档一致的 240ms。
   先天/量表由 `RetainedSession` 常驻；隐藏时不自动刷新、不重播装饰动画、不抢焦点。

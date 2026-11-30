@@ -88,6 +88,7 @@ export type CurrentSixQiStageTuple =
   SixQiStageTuple<CurrentSixQiStageViewModel>;
 
 export interface YunQiYearSummaryViewModel {
+  readonly yearProgress?: number;
   readonly year: YunQiYearDto['year'];
   readonly stemBranch: {
     readonly ganzhi: YunQiYearDto['stemBranch']['ganzhi'];

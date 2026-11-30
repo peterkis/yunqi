@@ -270,7 +270,7 @@ describe('CurrentYunQiPage', () => {
     expect(within(ruleNotes).getAllByRole('listitem')).toHaveLength(4);
     const trace = screen.getByRole('region', { name: '追溯信息' });
     expect(trace).toHaveTextContent('YunQi 当前查询 API');
-    expect(trace).toHaveTextContent('YQ-API-CONTRACT-1.4.0');
+    expect(trace).toHaveTextContent('YQ-API-CONTRACT-1.5.0');
     expect(trace).toHaveTextContent('YQ-MVP-RULES-1.1.0');
     expect(trace).not.toHaveTextContent('北京时间 UTC+08');
   });

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: YunQi Service API
-  version: 1.6.0
+  version: 1.7.0
   description: Versioned YunQi time-fact and rule-mapping contract.
 components:
   schemas:
@@ -493,6 +493,10 @@ components:
           $ref: "#/components/schemas/YunQiTimeDto"
         currentStep:
           $ref: "#/components/schemas/SixQiStepDto"
+        yearElapsedRatio:
+          type: number
+          minimum: 0
+          exclusiveMaximum: 1
         currentStepProgress:
           $ref: "#/components/schemas/StageProgressDto"
       additionalProperties: false
@@ -1710,4 +1714,4 @@ tags:
     description: YunQi contract endpoints
   - name: constitution
     description: Versioned questionnaire and non-persistent scoring
-x-yunqi-contract-id: YQ-API-CONTRACT-1.4.0
+x-yunqi-contract-id: YQ-API-CONTRACT-1.5.0

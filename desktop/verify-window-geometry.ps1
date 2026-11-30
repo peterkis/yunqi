@@ -17,6 +17,18 @@ public static class Probe {
  [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l,int t,int r,int b);
  [DllImport("gdi32.dll")] static extern int GetRgnBox(IntPtr region,out Rect bounds);
  [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr handle);
+ [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,uint flags);
+ [DllImport("user32.dll", SetLastError=true)] static extern IntPtr SendMessageTimeout(IntPtr h,uint message,UIntPtr w,IntPtr l,uint flags,uint timeout,out UIntPtr result);
+ [DllImport("dwmapi.dll")] static extern int DwmFlush();
+ public static void PlaceBeneath(IntPtr backdrop,IntPtr main){
+   if(!SetWindowPos(backdrop,main,0,0,0,0,0x13))throw new Exception("Cannot place test backdrop");
+   DwmFlush();
+ }
+ public static void ActivateNonClient(IntPtr h,int active){
+   UIntPtr result;
+   if(SendMessageTimeout(h,0x86,new UIntPtr((uint)active),IntPtr.Zero,2,2000,out result)==IntPtr.Zero)throw new Exception("Notch did not process WM_NCACTIVATE");
+   DwmFlush();
+ }
  public static Rect RegionBounds(IntPtr hwnd){
    var region=CreateRectRgn(0,0,0,0);
    if(region==IntPtr.Zero)throw new Exception("Cannot allocate region probe");
@@ -65,7 +77,7 @@ do {
 $hwnd=$proc.MainWindowHandle
 $work=[Probe]::Work()
 $dpi=[Probe]::GetDpiForWindow($hwnd)
-function Px([int]$dip){[int][Math]::Round($dip*$dpi/96)}
+function Px([double]$dip){[int][Math]::Round($dip*$dpi/96)}
 function Bounds { [Probe]::Bounds($hwnd) }
 function Require([bool]$ok,[string]$message){if(!$ok){throw $message};Write-Output "PASS $message"}
 function MovePointer([int]$x,[int]$y){$null=[Probe]::SetCursorPos($x,$y)}
@@ -138,22 +150,55 @@ if($Phase -eq 'Legacy') {
 }
 function RequireNotch([ValidateSet('compact','preview')][string]$state) {
  Ui "$state-settled"
- $width=if($state -eq 'compact'){196}else{372}
- $height=if($state -eq 'compact'){28}else{88}
- # On closing the DOM may reach its endpoint just before the native commit.
- $until=(Get-Date).AddSeconds(4)
- do{
-   $r=Bounds
-   $region=[Probe]::RegionBounds($hwnd)
-   $settled=[Math]::Abs($region.W-(Px $width)) -le 1 -and [Math]::Abs($region.H-(Px $height)) -le 1
-   if($settled){break}
-   Start-Sleep -Milliseconds 15
- }while((Get-Date) -lt $until)
- Require $settled "$state native hit region is ${width}x${height} DIP"
- Require ([Math]::Abs($r.W-(Px 372)) -le 1 -and [Math]::Abs($r.H-(Px 88)) -le 1) 'stable 372x88 DIP native notch host'
- Require ([Math]::Abs($region.L+$region.R-$r.W) -le 1 -and $region.T -eq 0) "$state hit region centered on the host top"
+ $width=if($state -eq 'compact'){187.6}else{372}
+ $ears=if($state -eq 'compact'){14}else{20}
+ $height=if($state -eq 'compact'){36}else{168}
+ $r=Bounds
+ $region=[Probe]::RegionBounds($hwnd)
+ # A binary region samples the flared ear at pixel centers. Its two-pixel
+ # antialias fringe is in physical pixels, even on scaled displays.
+ Require ($region.W -ge (Px $width) -and $region.W -le (Px ($width+$ears))+5) "$state region includes the body and fits its flared ears"
+ Require ([Math]::Abs($region.H-(Px $height)-2) -le 1) "$state region leaves two physical pixels for antialiasing"
+ Require ([Math]::Abs($r.W-(Px 416)) -le 1 -and [Math]::Abs($r.H-(Px 184)) -le 1) 'stable 416x184 DIP native notch host'
+ Require ([Math]::Abs($region.L+$region.R-$r.W) -le 2 -and $region.T -eq 0) "$state hit region centered on the host top"
  $screen=[Windows.Forms.Screen]::FromHandle($hwnd).Bounds
  Require ([Math]::Abs($r.L+$r.W/2-($screen.Left+$screen.Width/2)) -le 1 -and $r.T -eq $screen.Top) 'notch centered on physical monitor top'
+}
+function TestNotchActivationFringe {
+ # The two physical pixels reserved for WebView antialiasing must not expose
+ # the Windows active/inactive caption painted underneath the transparent SVG.
+ $r=Bounds
+ $cx=$r.L+[int]($r.W/2)
+ $bg=[Drawing.Color]::FromArgb(67,83,99)
+ $back=New-Object Windows.Forms.Form
+ try {
+   $back.FormBorderStyle='None';$back.StartPosition='Manual';$back.ShowInTaskbar=$false
+   $back.BackColor=$bg
+   $back.Bounds=[Drawing.Rectangle]::new($r.L-8,$r.T,$r.W+16,(Px 40))
+   $back.Show()
+   [Windows.Forms.Application]::DoEvents()
+   [Probe]::PlaceBeneath($back.Handle,$hwnd)
+   foreach($active in @(1,0)) {
+     [Probe]::ActivateNonClient($hwnd,$active)
+     [Windows.Forms.Application]::DoEvents()
+     $image=[Drawing.Bitmap]::new($r.W+16,(Px 26))
+     $canvas=[Drawing.Graphics]::FromImage($image)
+     try {
+       $canvas.CopyFromScreen($r.L-8,$r.T,0,0,$image.Size)
+       $y=Px 16
+       Require ($image.GetPixel(1,$y).ToArgb() -eq $bg.ToArgb()) 'native activation probe backdrop is visible'
+       $middle=$cx-$r.L+8
+       foreach($x in @(($middle-(Px 93.8)-2),($middle+(Px 93.8)+1))) {
+         $pixel=$image.GetPixel($x,$y)
+         foreach($channel in @('R','G','B')) {
+           if($pixel.$channel -gt $bg.$channel+4){throw "Windows caption bled through transparent notch at ($x,$y), active=$active, pixel=$($pixel.Name)"}
+         }
+       }
+       Require ($image.GetPixel($middle,1).GetBrightness() -lt .12) 'notch remains painted during native activation'
+     } finally {$canvas.Dispose();$image.Dispose()}
+   }
+   Write-Output 'PASS both native activation states preserve the antialias fringe'
+ } finally {$back.Close();$back.Dispose()}
 }
 function RequirePassThrough([int]$x,[int]$y,[string]$label) {
  $hit=[Probe]::Hit($x,$y)
@@ -166,6 +211,7 @@ if($Phase -eq 'Notch'){
  Ui collapse
  try{
    RequireNotch compact
+   TestNotchActivationFringe
    $canvas=Bounds
    Ui watch-viewport
    foreach($state in @('compact','preview','compact')){
@@ -175,33 +221,35 @@ if($Phase -eq 'Notch'){
      }
      $r=Bounds
      Require ($r.L -eq $canvas.L -and $r.T -eq $canvas.T -and $r.R -eq $canvas.R -and $r.B -eq $canvas.B) "$state keeps the original native canvas bounds"
-     $region=[Probe]::RegionBounds($hwnd)
-     $left=$r.L+$region.L
-     $right=$r.L+$region.R
-     $bottom=$r.T+$region.B
+     $half=if($state -eq 'compact'){93.8}else{186}
+     $height=if($state -eq 'compact'){36}else{168}
+     $left=$center-(Px $half)
+     $right=$center+(Px $half)
+     $bottom=$r.T+(Px $height)
      Require ([Probe]::Hit($center,$r.T) -eq $hwnd) 'physical top row belongs to the notch'
-     foreach($x in @(($left+(Px 9)),($right-(Px 9)))){
+     foreach($x in @(($left-(Px 2)),($right+(Px 1)))){
        Require ([Probe]::Hit($x,$r.T+(Px 1)) -eq $hwnd) 'painted ear is interactive'
      }
-     foreach($x in @(($left+(Px 2)),($right-(Px 2)))){
-       RequirePassThrough $x ($r.T+(Px 10)) 'transparent ear cutout'
+     foreach($x in @(($left-(Px 7)),($right+(Px 7)))){
+       RequirePassThrough $x ($r.T+(Px 9)) 'transparent ear cutout'
      }
-     foreach($x in @(($left+(Px 13)),($right-(Px 13)))){
+     foreach($x in @(($left-(Px 4)),($right+(Px 4)))){
        RequirePassThrough $x ($bottom-1) 'transparent bottom cutout'
      }
      Require ([Probe]::Hit($center,$bottom-2) -eq $hwnd) 'bottom center remains interactive'
+     RequirePassThrough $center ($bottom+(Px 7)) 'transparent area below the body, including any shadow'
      if($state -eq 'compact'){
        RequirePassThrough ($r.L+(Px 8)) $r.T 'left transparent host padding'
        RequirePassThrough ($r.R-(Px 8)) $r.T 'right transparent host padding'
        RequirePassThrough $center ($r.T+(Px 48)) 'lower transparent host padding'
      }else{
-       MovePointer $center ($screen.Top+(Px 110))
+       MovePointer $center ($screen.Top+(Px 200))
        RequireNotch compact
      }
    }
    Ui check-viewport
  }finally{Ui expand}
- foreach($point in @(@(44,44),@(100,35),@(186,84),@(10,1))){
+ foreach($point in @(@(85,30),@(208,83),@(330,142),@(21,1))){
    MovePointer ($center+(Px 230)) ($screen.Top+(Px 110))
    Ui collapse
    MovePointer $center $screen.Top

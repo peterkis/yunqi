@@ -136,7 +136,7 @@ test('Contract 1.2.0 freezes all five added endpoints and exactly their new reac
     'packages/yunqi-contracts/contract/registry.json'), 'utf8'));
   assert.deepEqual(registry.contractIds, [
     'YQ-API-CONTRACT-1.0.0', 'YQ-API-CONTRACT-1.1.0', 'YQ-API-CONTRACT-1.2.0',
-    'YQ-API-CONTRACT-1.3.0', 'YQ-API-CONTRACT-1.4.0',
+    'YQ-API-CONTRACT-1.3.0', 'YQ-API-CONTRACT-1.4.0', 'YQ-API-CONTRACT-1.5.0',
   ]);
 });
 
@@ -207,12 +207,22 @@ test('Contract 1.4 adds only birth preview and annual comparison to 1.3', () => 
   for (const [path, operation] of Object.entries(previous.paths)) assert.deepEqual(frozen.paths[path], operation);
   assert.deepEqual(Object.keys(frozen.paths).filter(path => !(path in previous.paths)).sort(),
     ['/api/v1/yunqi/learning/birth-date-preview', '/api/v1/yunqi/learning/birth-year-comparison']);
+  assertContractProjectionMatchesFreeze(frozen, createContractProjection(readFrozenDocument(frozen.contractId)));
+});
+
+test('Contract 1.5 adds only the optional input-relative year fraction', () => {
+  const expected = readFrozenContract('YQ-API-CONTRACT-1.4.0');
+  expected.contractId = 'YQ-API-CONTRACT-1.5.0';
+  expected.documentVersion = '1.7.0';
+  expected.schemas.YunQiCalculationDto.properties.yearElapsedRatio = { type: 'number', minimum: 0, exclusiveMaximum: 1 };
+  const frozen = readFrozenContract(expected.contractId);
+  assert.deepEqual(frozen, expected);
   assertContractProjectionMatchesFreeze(frozen, createContractProjection(readProductionDocument()));
 });
 
-for (const version of ['1.2.0', '1.3.0', '1.4.0']) {
+for (const version of ['1.2.0', '1.3.0', '1.4.0', '1.5.0']) {
   const contractId = `YQ-API-CONTRACT-${version}`;
-  const currentDocument = () => version === '1.4.0'
+  const currentDocument = () => version === '1.5.0'
     ? readProductionDocument() : readFrozenDocument(contractId);
 
 test(`Contract ${version} requires every added path instead of silently projecting only the legacy API`, () => {

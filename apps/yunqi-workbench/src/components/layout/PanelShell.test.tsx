@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
+import type { SetNotchFrame } from '../../lib/notch-geometry';
 import { ThemeProvider } from '../../providers/ThemeProvider';
 import type { PanelSummaryViewModel } from '../../features/yunqi/presentation/panel-summary';
 import { PanelShell } from './PanelShell';
@@ -22,8 +23,9 @@ function renderShell(route = '/yunqi/current', children: ReactNode = <h2>页面�
 }
 
 const snapshot: PanelSummaryViewModel = {
-  ganzhi: '丙午', annual: '水运太过', sitian: '少阴君火', zaiquan: '阳明燥金',
-  stage: '五之气', guestQi: '少阳相火',
+  year: 2026, ganzhi: '丙午', annual: '水运太过', yearElement: 'water', yearProgress: 0.29,
+  sitian: '少阴君火', sitianElement: 'fire', zaiquan: '阳明燥金', zaiquanElement: 'metal',
+  stage: '五之气', guestQi: '少阳相火', guestElement: 'fire',
   relation: { label: '相生 · 相得', badgeLabel: '相得', tone: 'favorable', explanation: '主气生客气，保留方向并说明相得。' },
 };
 
@@ -130,13 +132,34 @@ describe('PanelShell', () => {
     expect(glance).toHaveFocus();
     expect(glance).toHaveAttribute('aria-expanded', 'false');
     expect(glance).toHaveAccessibleName(/^速览运气通.*丙午.*五之气.*相得/);
-    expect(glance).not.toHaveAccessibleName(/水运太过|司天|在泉|客气|相生/);
+    expect(glance).toHaveAccessibleDescription(expect.stringContaining(snapshot.annual));
+    expect(glance).not.toHaveAccessibleName(/司天|在泉|客气|相生/);
+    const compact = glance.querySelector('.yqt-notch__compact')!;
+    const ring = compact.querySelector('.yqt-notch__progress-ring')!;
+    expect(ring).toHaveAttribute('aria-hidden', 'true');
+    expect(ring).toHaveTextContent(/^$/);
+    expect(ring.nextElementSibling).toHaveTextContent('丙午 · 五之气');
+    expect(compact).not.toHaveTextContent(snapshot.annual);
+    expect(compact.querySelector('.yqt-notch__arc')).toHaveAttribute('stroke-dasharray', '29 100');
+    expect(compact.querySelector('.yqt-notch__dot')).toHaveAttribute('data-element', 'fire');
+    expect(compact.querySelector('.yqt-notch__badge')).toHaveAttribute('data-tone', 'favorable');
     await user.keyboard(' ');
     const expand = screen.getByRole('button', { name: /^展开运气通/ });
     expect(expand).toBe(glance);
     expect(expand).toHaveFocus();
     expect(expand).toHaveAccessibleName(/^展开运气通.*丙午.*水运太过.*少阴君火.*阳明燥金.*五之气.*少阳相火.*相生/);
     expect(expand).not.toHaveAccessibleName(/丙午.*丙午|速览运气通/);
+    const preview = expand.querySelector('.yqt-notch__preview')!;
+    expect(preview.querySelector('.yqt-notch__progress-ring')?.nextElementSibling).toHaveTextContent('丙午 · 2026 年度运气');
+    const hint = preview.querySelector('.yqt-notch__header .yqt-notch__hint')!;
+    expect(hint).toHaveTextContent(/^展开$/);
+    expect(hint.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(preview.querySelector('.yqt-notch__badge')).toHaveTextContent(snapshot.relation!.label);
+    expect(preview.querySelector('.yqt-notch__badge .yqt-notch__separator')).toHaveAttribute('aria-hidden', 'true');
+    expect(Array.from(preview.querySelectorAll<HTMLElement>('.yqt-notch__qi .yqt-notch__dot'),
+      dot => dot.dataset.element)).toEqual(['fire', 'metal']);
+    expect(preview.querySelector('.yqt-notch__footer')).toHaveTextContent('客气少阳相火');
+    expect(expand).toHaveAccessibleDescription(expect.stringContaining('运气年度进度29%'));
     expect(expand.closest('.yqt-notch')).toHaveAttribute('data-state', 'preview');
     expect(expand).toHaveAccessibleDescription(expect.stringContaining(snapshot.relation!.explanation));
     expect(expand.closest('.yqt-notch')).toHaveTextContent(snapshot.annual);
@@ -168,7 +191,10 @@ describe('PanelShell', () => {
       const [visible, setVisible] = useState(true);
       const [updated, setUpdated] = useState(false);
       return <>
-        {visible && <PanelSummary viewModel={updated ? { ganzhi: '丁未', annual: '年度新摘要', sitian: '太阴湿土', zaiquan: '太阳寒水' } : snapshot} />}
+        {visible && <PanelSummary viewModel={updated ? {
+          year: 2027, ganzhi: '丁未', annual: '年度新摘要', yearElement: 'wood',
+          sitian: '太阴湿土', sitianElement: 'earth', zaiquan: '太阳寒水', zaiquanElement: 'water',
+        } : snapshot} />}
         <button onClick={() => setUpdated(true)}>更新摘要</button>
         <button onClick={() => setVisible(false)}>编辑输入</button>
       </>;
@@ -178,7 +204,12 @@ describe('PanelShell', () => {
     await user.click(screen.getByRole('button', { name: '更新摘要' }));
     await user.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
     await user.keyboard('{Enter}');
-    expect(screen.getByRole('button', { name: /^展开运气通/ })).toHaveAccessibleDescription(expect.stringContaining('丁未，年度新摘要'));
+    const annual = screen.getByRole('button', { name: /^展开运气通/ });
+    expect(annual).toHaveAccessibleDescription(expect.stringContaining('丁未，年度新摘要'));
+    expect(annual).not.toHaveAccessibleDescription(expect.stringContaining('进度'));
+    expect(annual.querySelector('.yqt-notch__compact-title')).toHaveTextContent('丁未 · 年度新摘要');
+    expect(annual.querySelector('.yqt-notch__track')).toHaveAttribute('data-static');
+    expect(annual.querySelector('.yqt-notch__arc, .yqt-notch__footer')).toBeNull();
     expect(screen.getByRole('button', { name: /^展开运气通/ })).not.toHaveAccessibleDescription(expect.stringContaining('五之气'));
     await user.click(screen.getByRole('button', { name: /^展开运气通/ }));
     await user.click(screen.getByRole('button', { name: '编辑输入' }));
@@ -188,27 +219,73 @@ describe('PanelShell', () => {
     expect(empty).toHaveAccessibleName(/^展开运气通.*本视图暂无运气摘要/);
     expect(empty).not.toHaveAccessibleName(/教学参考/);
     expect(empty).toHaveAccessibleDescription('本视图暂无运气摘要');
-    expect(empty.closest('.yqt-notch')!.querySelector('.yqt-notch__seal')).toBeNull();
+    expect(empty.closest('.yqt-notch')!.querySelector('.yqt-notch__progress-ring')).toBeNull();
   });
 
-  it('widens the native clip before preview and cancels a pending leave on re-entry', async () => {
+  it('presents the accepted silhouette, cancels a pending leave on re-entry, and commits the endpoint', async () => {
     const user = userEvent.setup();
-    let finishResize!: () => void;
-    const resize = vi.fn().mockImplementationOnce(() => new Promise<void>(resolve => { finishResize = resolve; }))
-      .mockResolvedValue(undefined);
-    render(<MemoryRouter><ThemeProvider><PanelShell onNotchPreview={resize}>内容</PanelShell></ThemeProvider></MemoryRouter>);
+    let acknowledge!: (value: boolean) => void;
+    const setFrame = vi.fn<SetNotchFrame>().mockResolvedValue(true);
+    render(<MemoryRouter><ThemeProvider><PanelShell onNotchFrame={setFrame}>内容</PanelShell></ThemeProvider></MemoryRouter>);
     await user.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
-    const notch = screen.getByRole('button', { name: /^速览运气通/ }).closest('.yqt-notch')!;
+    const notch = screen.getByRole('button', { name: /^速览运气通/ });
+    expect(notch.style.width).toBe('187.6px');
+    setFrame.mockImplementationOnce(() => new Promise(resolve => { acknowledge = resolve; }));
     fireEvent.pointerEnter(notch, { pointerType: 'mouse' });
-    await waitFor(() => expect(resize).toHaveBeenCalledWith(true));
-    expect(notch).toHaveAttribute('data-state', 'compact');
+    await waitFor(() => expect(setFrame.mock.calls.at(-1)?.[0]).toMatchObject({
+      commit: false, shape: { width: 372, height: 168 }, previous: { width: 187.6, height: 36 },
+    }));
+    expect(notch.style.width).toBe('187.6px');
     fireEvent.pointerLeave(notch, { pointerType: 'mouse' });
     fireEvent.pointerEnter(notch, { pointerType: 'mouse' });
-    await act(async () => finishResize());
-    expect(notch).toHaveAttribute('data-state', 'preview');
+    await act(async () => acknowledge(true));
+    await waitFor(() => expect(setFrame.mock.calls.at(-1)?.[0]).toMatchObject({ commit: true, shape: { width: 372 } }));
+    expect(notch.style.width).toBe('372px');
     fireEvent.pointerLeave(notch, { pointerType: 'mouse' });
-    await waitFor(() => expect(resize.mock.calls).toEqual([[true], [false]]));
+    await waitFor(() => expect(setFrame.mock.calls.at(-1)?.[0]).toMatchObject({ commit: true, shape: { width: 187.6 } }));
     expect(notch).toHaveAttribute('data-state', 'compact');
+    expect(notch.style.width).toBe('187.6px');
+  });
+
+  it('ignores a late open acknowledgement after the pointer leaves', async () => {
+    const user = userEvent.setup();
+    let acknowledge!: (value: boolean) => void;
+    const setFrame = vi.fn<SetNotchFrame>().mockResolvedValue(true);
+    render(<MemoryRouter><ThemeProvider><PanelShell onNotchFrame={setFrame}>内容</PanelShell></ThemeProvider></MemoryRouter>);
+    await user.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
+    const notch = screen.getByRole('button', { name: /^速览运气通/ });
+    setFrame.mockImplementationOnce(() => new Promise(resolve => { acknowledge = resolve; }));
+    fireEvent.pointerEnter(notch, { pointerType: 'mouse' });
+    await waitFor(() => expect(setFrame.mock.calls[0]?.[0].shape.width).toBe(372));
+    fireEvent.pointerLeave(notch, { pointerType: 'mouse' });
+    await waitFor(() => expect(notch).toHaveAttribute('data-state', 'compact'));
+    await act(async () => acknowledge(true));
+    await waitFor(() => expect(setFrame.mock.calls.at(-1)?.[0]).toMatchObject({ commit: true, shape: { width: 187.6 } }));
+    const [first, second] = setFrame.mock.calls;
+    expect(second![0].epoch).toBeGreaterThan(first![0].epoch);
+    expect(notch.style.width).toBe('187.6px');
+    expect(notch).not.toHaveTextContent('窗口调整失败');
+  });
+
+  it('offers keyboard restore when the host stops acknowledging frames', async () => {
+    vi.useFakeTimers();
+    try {
+      const restore = vi.fn();
+      const setFrame = vi.fn<SetNotchFrame>(() => new Promise(() => {}));
+      render(<MemoryRouter><ThemeProvider><PanelShell onAfterExpand={restore} onNotchFrame={setFrame}>内容</PanelShell></ThemeProvider></MemoryRouter>);
+      fireEvent.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
+      const notch = screen.getByRole('button', { name: /^速览运气通/ });
+      fireEvent.pointerEnter(notch, { pointerType: 'mouse' });
+      expect(setFrame).toHaveBeenCalledOnce();
+      await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+      expect(screen.getByRole('alert')).toHaveTextContent('窗口调整失败');
+      vi.useRealTimers();
+      notch.focus();
+      await userEvent.setup().keyboard('{Enter}');
+      expect(restore).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('opens a touch preview and restores the panel on a second tap anywhere on it', async () => {
@@ -224,6 +301,16 @@ describe('PanelShell', () => {
     expect(screen.getByRole('main')).toBeVisible();
   });
 
+  it('renders an explicitly supplied strong relation on both notch layers', async () => {
+    const user = userEvent.setup();
+    const relation = { label: '强克', badgeLabel: '强克', explanation: '测试明确标记的强克关系。', tone: 'alert' } as const;
+    renderShell('/yunqi/current', <PanelSummary viewModel={{ ...snapshot, relation }} />);
+    await user.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
+    const notch = screen.getByRole('button', { name: /^速览运气通/ });
+    const badges = notch.querySelectorAll('.yqt-notch__badge[data-tone="alert"]');
+    expect(Array.from(badges, badge => badge.textContent)).toEqual(['强克', '强克']);
+  });
+
   it('restores on a single click in the preview body and retracts on window blur', async () => {
     const user = userEvent.setup();
     renderShell('/yunqi/current', <PanelSummary viewModel={snapshot} />);
@@ -236,7 +323,7 @@ describe('PanelShell', () => {
     expect(notch).toHaveAttribute('data-state', 'compact');
     fireEvent.pointerEnter(notch, { pointerType: 'mouse' });
     expect(notch).toHaveAccessibleName(/^展开运气通/);
-    fireEvent.click(within(notch).getByText(snapshot.annual));
+    fireEvent.click(within(notch.querySelector<HTMLElement>('.yqt-notch__preview')!).getByText(snapshot.annual));
     expect(collapse).toHaveFocus();
   });
 
@@ -244,7 +331,7 @@ describe('PanelShell', () => {
     const user = userEvent.setup();
     const restore = vi.fn<() => void>();
     render(<MemoryRouter><ThemeProvider><PanelShell onAfterExpand={restore}
-      onNotchPreview={async () => { throw new Error('resize failed'); }}>内容</PanelShell></ThemeProvider></MemoryRouter>);
+      onNotchFrame={async frame => { if (frame.shape.height > 36) throw new Error('resize failed'); return true; }}>内容</PanelShell></ThemeProvider></MemoryRouter>);
     await user.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('alert')).toHaveTextContent('窗口调整失败');

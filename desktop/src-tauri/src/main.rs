@@ -24,7 +24,7 @@ fn change_mode(window: &WebviewWindow, mode: dock::ModeAction) -> Result<(), &'s
 }
 
 #[tauri::command]
-async fn set_collapsed(window: WebviewWindow, collapsed: bool) -> Result<(), &'static str> {
+async fn set_collapsed(window: WebviewWindow, collapsed: bool, shape: Option<dock::NotchShape>, epoch: Option<u64>) -> Result<(), &'static str> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let target = window.clone();
     window
@@ -33,7 +33,7 @@ async fn set_collapsed(window: WebviewWindow, collapsed: bool) -> Result<(), &'s
                 .hwnd()
                 .map_err(|_| "无法读取侧栏窗口")
                 .and_then(|hwnd| {
-                    dock::set_collapsed(hwnd.0, collapsed, |skip| {
+                    dock::set_collapsed(hwnd.0, collapsed, shape, epoch, |skip| {
                         target
                             .set_skip_taskbar(skip)
                             .map_err(|_| "无法更新任务栏状态")
@@ -46,7 +46,7 @@ async fn set_collapsed(window: WebviewWindow, collapsed: bool) -> Result<(), &'s
 }
 
 #[tauri::command]
-async fn set_notch_preview(window: WebviewWindow, expanded: bool) -> Result<(), &'static str> {
+async fn set_notch_frame(window: WebviewWindow, frame: dock::NotchFrame) -> Result<bool, &'static str> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let target = window.clone();
     window
@@ -54,7 +54,7 @@ async fn set_notch_preview(window: WebviewWindow, expanded: bool) -> Result<(), 
             let result = target
                 .hwnd()
                 .map_err(|_| "无法读取窗口")
-                .and_then(|hwnd| dock::set_notch_preview(hwnd.0, expanded));
+                .and_then(|hwnd| dock::set_notch_frame(hwnd.0, frame));
             let _ = tx.send(result);
         })
         .map_err(|_| "窗口无法响应")?;
@@ -152,7 +152,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             service::calculate,
             set_collapsed,
-            set_notch_preview,
+            set_notch_frame,
             window_pin,
             resize_panel_height,
             drag_window,
