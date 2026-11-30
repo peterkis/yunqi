@@ -2,6 +2,7 @@ import { test, expect, loadCurrent, settle, screenshot, scanAccessibility } from
 import { expectNotchInk } from './notch-ink-assertions.mjs';
 import { useCalculatedCurrentSnapshot } from './stage-facts-helpers.mjs';
 import { expectNotchGeometry } from './consistency-helpers.mjs';
+import { observeNotchInterruption } from './notch-interruption-helpers.mjs';
 
 async function samplePixels(page, png, points) {
   return page.evaluate(async ({ encoded, points }) => {
@@ -460,6 +461,93 @@ for (const deviceScaleFactor of [1, 1.25, 1.5, 2]) {
 test.describe('interrupted standard hover', () => {
   test.use({ motionMode: 'full', motionPreference: 'full' });
 
+  async function compactNotch(page) {
+    await loadCurrent(page);
+    await page.getByRole('button', { name: '收起为贴顶刘海' }).press('Enter');
+    await page.setViewportSize({ width: 480, height: 240 });
+    await expectNotchGeometry(page, 'compact');
+    return page.locator('.yqt-notch');
+  }
+
+  test('re-entry at about 350 px keeps the ring inside while the shell is still contracting', async ({ page }, testInfo) => {
+    const notch = await compactNotch(page);
+    await page.mouse.move(240, 0);
+    await expectNotchGeometry(page, 'preview');
+    // Step the shell clock so that automation latency cannot miss the narrow
+    // early-reversal window. Pointer events still use the real button.
+    await page.clock.install({ time: new Date('2030-01-01T00:00:00Z') });
+    await page.clock.pauseAt(new Date('2030-01-01T00:00:01Z'));
+    const watch = await notch.evaluateHandle(observeNotchInterruption);
+    await page.mouse.move(8, 230);
+    let before;
+    for (let i = 0; i < 22; i++) {
+      await page.clock.runFor(16);
+      before = await watch.evaluate(w => w.snapshot());
+      if (before.width <= 356) break;
+    }
+    expect(before.width).toBeGreaterThanOrEqual(343);
+    await page.mouse.move(240, 0);
+    const reversed = [];
+    for (let i = 0; i < 48; i++) {
+      await page.clock.runFor(16);
+      reversed.push(await watch.evaluate(w => w.snapshot()));
+    }
+    await watch.evaluate(w => w.stop());
+    await watch.dispose();
+    await testInfo.attach('early-reversal', { body: JSON.stringify({ before, reversed }), contentType: 'application/json' });
+    expect(Math.min(...reversed.map(f => f.width))).toBeLessThan(before.width - 5);
+    const index = reversed.findIndex(f => f.targetOpacity === '1');
+    expect(index).toBeGreaterThan(0);
+    expect(reversed[index].width).toBeGreaterThan(reversed[index - 1].width);
+    for (const frame of reversed.filter(f => f.ringAlpha > 0.05)) {
+      expect(frame.ringInset).toBeGreaterThanOrEqual(-0.25);
+    }
+    expect(reversed.every(f => (f.compactAlpha > 0.25 && f.compactInset >= -0.25) ||
+      (f.ringAlpha > 0.25 && f.ringInset >= -0.25))).toBe(true);
+    expect(reversed.at(-1).width).toBeCloseTo(372, 0);
+  });
+
+  for (const action of ['leave', 'Escape']) {
+    test(`first expansion interrupted at 190 ms by ${action} preserves the footer's visible pose`, async ({ page }, testInfo) => {
+      const notch = await compactNotch(page);
+      const watch = await notch.evaluateHandle(observeNotchInterruption);
+      await page.mouse.move(240, 0);
+      // Schedule against the actual entry effect, including its start delay.
+      await watch.evaluate(w => new Promise(resolve => {
+        function wait() {
+          if (!w.entries.length) return requestAnimationFrame(wait);
+          setTimeout(resolve, Math.max(0, w.entries[0].time + 186 - performance.now()));
+        }
+        wait();
+      }));
+      if (action === 'leave') await page.mouse.move(8, 230);
+      else await page.keyboard.press('Escape');
+      await expectNotchGeometry(page, 'compact');
+      const { events, entries, exits, frames } = await watch.evaluate(w => w.stop());
+      await watch.dispose();
+      await testInfo.attach('footer-handoff', { body: JSON.stringify({ events, entries, exits, frames }), contentType: 'application/json' });
+      expect(await notch.evaluate(n => n.getAnimations({ subtree: true }).filter(a => a.playState === 'paused').length)).toBe(0);
+      const input = events.find(e => action === 'leave' ? e.type === 'pointerleave' : e.key === 'Escape');
+      expect(input.time - entries[0].time).toBeGreaterThanOrEqual(160);
+      expect(input.time - entries[0].time).toBeLessThanOrEqual(225);
+      expect(exits.length).toBeGreaterThan(0);
+      expect(frames.some(f => f.phase === 'collapsing' && f.targetOpacity === '1'),
+        'an interrupted entrance yields before the shell starts shrinking').toBe(false);
+      const { before, after } = exits[0];
+      expect(Math.abs(after.rowOpacity - before.rowOpacity)).toBeLessThan(0.015);
+      expect(Math.abs(after.previewOpacity - before.previewOpacity)).toBeLessThan(0.015);
+      expect(Math.abs(after.top - before.top)).toBeLessThan(0.25);
+      expect(Math.abs(after.blur - before.blur)).toBeLessThan(0.05);
+      let lastOpacity = after.rowOpacity * after.previewOpacity;
+      for (const frame of frames.filter(f => f.time >= after.time && f.targetOpacity === '0')) {
+        const opacity = frame.rowOpacity * frame.previewOpacity;
+        expect(opacity).toBeLessThanOrEqual(lastOpacity + 0.015);
+        if (opacity > 0.05) expect(Math.abs(frame.top - before.top)).toBeLessThan(0.25);
+        lastOpacity = opacity;
+      }
+    });
+  }
+
   test('re-entering during contraction reverses the visible contour without snapping to compact', async ({ page }) => {
     await loadCurrent(page);
     await page.getByRole('button', { name: '收起为贴顶刘海' }).press('Enter');
@@ -497,6 +585,7 @@ test.describe('interrupted standard hover', () => {
     await page.mouse.move(240, 0);
     await expectNotchGeometry(page, 'preview');
     const frames = await stopRecording(observation);
+    expect(await notch.evaluate(n => n.getAnimations({ subtree: true }).filter(a => a.playState === 'paused').length)).toBe(0);
     expect(Math.min(...frames.map(frame => frame.width))).toBeGreaterThan(187.7);
     expect(frames.some(frame => frame.width > 368)).toBe(true);
     for (const frame of frames) {

@@ -24,24 +24,52 @@ function animateLayer(layer: HTMLElement, entering: boolean, opening: boolean, m
   const from = { opacity: current.opacity, filter: current.filter, transform: current.transform };
   const animations = layer.getAnimations?.() ?? [];
   const interrupted = animations.some(animation => animation.playState === 'running');
+  if (motion === 'crossfade' && !entering && layer.animate) {
+    // Keep the compositor's original transforms and filters. Recreating them
+    // from a computed matrix can rerasterize the text even at the same pose.
+    const held = layer.getAnimations?.({ subtree: true }) ?? [];
+    for (const effect of held) {
+      const time = effect.currentTime;
+      effect.pause();
+      if (time !== null) effect.currentTime = time;
+    }
+    layer.style.opacity = '0';
+    const fade = layer.animate([{ opacity: from.opacity }, { opacity: 0 }], {
+      duration: motionMilliseconds(layer, '--notch-content-exit'), easing: 'ease-in-out', fill: 'both',
+    });
+    const release = () => {
+      for (const effect of held) effect.cancel();
+      fade.cancel();
+    };
+    void fade.finished.then(release, release);
+    return;
+  }
   for (const animation of animations) animation.cancel();
   const standard = motion === 'standard';
   const rows = layer.querySelectorAll<HTMLElement>('[data-notch-row]');
+  layer.style.opacity = entering ? '1' : '0';
+  if (motion === 'crossfade' && layer.animate) {
+    const timing = {
+      duration: motionMilliseconds(layer, '--notch-content-exit'), easing: 'ease-in-out',
+    };
+    // A returning row resumes from the pose held by the outgoing fade.
+    for (const row of rows) {
+      const running = row.getAnimations?.() ?? [];
+      if (!running.length) continue;
+      const style = getComputedStyle(row);
+      const pose = { opacity: style.opacity, transform: style.transform };
+      for (const animation of running) animation.cancel();
+      row.animate([pose, { opacity: 1, transform: 'none' }], timing);
+    }
+    layer.animate([from, { opacity: 1, filter: 'none', transform: 'none' }], timing);
+    return;
+  }
   if (!standard) {
-    for (const row of Array.from(rows)) {
+    for (const row of rows) {
       for (const animation of row.getAnimations?.() ?? []) animation.cancel();
     }
   }
-  layer.style.opacity = entering ? '1' : '0';
   if (motion === 'none' || !layer.animate) return;
-  if (motion === 'crossfade') {
-    // Both summaries use the same clock. Retarget from the opacity on screen,
-    // including when an earlier handoff is only part of the way through.
-    layer.animate([{ opacity: from.opacity }, { opacity: layer.style.opacity }], {
-      duration: motionMilliseconds(layer, '--notch-content-exit'), easing: 'ease-in-out',
-    });
-    return;
-  }
   const atRest = { filter: 'blur(0px)', transform: 'translateY(0px) scale(1)' };
   const hidden = standard ? {
     filter: `blur(${entering ? 12 : opening ? 6 : 8}px)`,
@@ -140,7 +168,8 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
       const before = state.drawn.shape;
       paint(button!, contour);
       state.drawn = contour;
-      if (firstFrame && (final || contour.shape.width >= handoffWidth)) startContent();
+      if (firstFrame && (final || !reopening ||
+        (contour.shape.width > before.width && contour.shape.width >= handoffWidth))) startContent();
       if (setFrame) {
         // A DOM write is not presentation. Protect the replaced shape across a
         // render opportunity. A second in-flight paint can share the native union
@@ -202,6 +231,11 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
     const alreadyThere = from.width === width && from.height === height;
     if (alreadyThere && !changed && !motionChanged && !state.flight && button.dataset.motionPhase === 'settled') return;
     button.dataset.motionPhase = opening ? 'expanding' : 'collapsing';
+    // An interrupted entrance can already fade inside the painted shell.
+    // Hold its ink now, before the first smaller native contour is submitted.
+    if (changed && !opening && motion === 'standard' && preview.getAnimations?.({ subtree: true }).length) {
+      startContent();
+    }
     const start = performance.now();
     let last = start;
     const lead = motion === 'standard' && !opening ? 40 : 0;

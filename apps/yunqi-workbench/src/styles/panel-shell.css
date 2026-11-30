@@ -216,6 +216,7 @@
 }
 .yqt-notch__clip {
   position: absolute;
+  container-type: inline-size;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
@@ -377,6 +378,9 @@
   align-items: center;
 }
 .yqt-notch__header {
+  /* A fading preview ring still needs clearance while the spring moves inward. */
+  align-self: center;
+  width: min(100%, max(0px, calc(100cqw - 2 * var(--notch-inset-inline))));
   gap: var(--notch-gap-md);
   font-size: var(--notch-body-size);
   color: var(--notch-muted);
