@@ -35,6 +35,11 @@ export async function runCases(check, formatLocal, { exhaustive = false } = {}) 
       }
     }
   }
+  for (const ms of [582, 583, 584]) {
+    const body = { dateTime: `2024-07-21T17:26:43.${ms}+08:00` };
+    await post('annual-progress-rounding/core/' + ms, base + '/calculate', body);
+    await post('annual-progress-rounding/learning/' + ms, learning + '/calculate', body);
+  }
   for (const bad of ['1899', '2101', 'abc', '2020.5']) await get('year-invalid/' + bad, base + '/year/' + bad);
   const forms = [
     '1988-07-01T04:00:00Z', '1988-07-01T12:00:00+08:00', '1988-07-01T12:00:00',

@@ -1,5 +1,5 @@
 import type { CalendarProvider } from '../calendar/provider.js';
-import { calculateElapsedRatio, calculateStageProgress } from '../calendar/stage-progress.js';
+import { calculateYearElapsedRatio, calculateStageProgress } from '../calendar/stage-progress.js';
 import {
   assertYunQiCalendarTimeStructure,
   assertYunQiInstant,
@@ -55,7 +55,7 @@ export function calculateYunQiByCalendarTime(
   const inputInstant = createYunQiCalendarTime(input.localDateTime).instant;
   return {
     ...annual,
-    yearElapsedRatio: calculateElapsedRatio(annual.start, annual.end, inputInstant),
+    yearElapsedRatio: calculateYearElapsedRatio(annual.start, annual.end, inputInstant),
     input,
     currentStep,
     currentStepProgress: calculateStageProgress(

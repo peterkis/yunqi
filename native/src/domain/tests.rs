@@ -163,6 +163,14 @@ fn original_2026_progress_and_boundary_witness() {
 }
 
 #[test]
+fn annual_progress_rounds_exact_half_thousandth_up() {
+    for (millisecond, ratio) in [(582, 0.500), (583, 0.501), (584, 0.501)] {
+        let time = parse_datetime(&format!("2024-07-21T17:26:43.{millisecond}+08:00")).unwrap();
+        assert_eq!(current(time).unwrap()["yearElapsedRatio"], ratio);
+    }
+}
+
+#[test]
 fn beijing_midnight_and_gregorian_centuries_use_calendar_days() {
     for (y, days, ratio) in [
         (1900, 1, 0.333),

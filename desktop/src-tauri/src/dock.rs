@@ -352,10 +352,10 @@ fn sync_shadow(hwnd: HWND, frame: Option<&NotchFrame>) {
         let (width, height, radius, alpha) = frame.shadow();
         if shadow::draw(hwnd, width, height, radius, alpha).is_err() {
             // A compositor or GDI failure must never obstruct the interactive surface.
-            shadow::close();
+            shadow::close(hwnd);
         }
     } else {
-        shadow::close();
+        shadow::close(hwnd);
     }
 }
 
@@ -378,7 +378,7 @@ pub fn set_collapsed(
         None
     };
     set_taskbar_skip(value)?;
-    if !value {shadow::close();}
+    if !value {shadow::close(hwnd);}
     let old = NOTCH.replace(next);
     if let Err(error) = reveal(hwnd) {
         NOTCH.replace(old);
@@ -738,15 +738,19 @@ unsafe extern "system" fn messages(
         WM_SIZE => {
             sync_memory(hwnd);
             if w == SIZE_MINIMIZED as usize {
-                shadow::hide();
+                shadow::close(hwnd);
             } else if collapsed() && !LAYOUT.get() {
                 queue_reflow(hwnd);
             }
         }
-        WM_SHOWWINDOW if w == 0 => shadow::hide(),
+        WM_SHOWWINDOW if w == 0 => shadow::close(hwnd),
         WM_SHOWWINDOW if collapsed() && !LAYOUT.get() => queue_reflow(hwnd),
         WM_TIMER if w == super::webview_memory::TIMER => {
             super::webview_memory::deadline(hwnd, memory_inactive(hwnd));
+            return 0;
+        }
+        WM_TIMER if w == shadow::TIMER => {
+            shadow::release_if_idle(hwnd);
             return 0;
         }
         WM_TIMER if w == EDGE_TIMER => {
@@ -769,7 +773,7 @@ unsafe extern "system" fn messages(
             return 0;
         }
         WM_DESTROY => {
-            shadow::close();
+            shadow::close(hwnd);
             super::webview_memory::detach(hwnd);
             RESIZE.set(None);
             KillTimer(hwnd, EDGE_TIMER);

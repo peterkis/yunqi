@@ -5,6 +5,7 @@ import { nextNotchEpoch, notchContour, notchEar, notchSizes, notchWidth, stepNot
 type Motion = 'standard' | 'light' | 'none';
 type Contour = ReturnType<typeof notchContour>;
 type Mode = keyof typeof notchSizes;
+type PaintGuard = { shape: Contour['shape']; ready: Promise<void> };
 
 function paint(button: HTMLButtonElement, contour: Contour) {
   const { width, height } = contour.shape;
@@ -63,6 +64,7 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
     drawn: initial, content: 'compact' as Mode, motion,
     width: { value: initial.shape.width, velocity: 0 }, height: { value: initial.shape.height, velocity: 0 },
     flight: null as Promise<void> | null,
+    paints: [] as PaintGuard[],
   });
   useLayoutEffect(() => {
     const resized = () => setViewport(window.innerWidth);
@@ -83,9 +85,7 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
     let active = true;
     let sequence = 0;
     let raf = 0;
-    let present = 0;
-    let fallback: ReturnType<typeof setTimeout> | undefined;
-    let pending: { contour: Contour; final: boolean; commit: boolean } | undefined;
+    let pending: { width: number; height: number; final: boolean; commit: boolean } | undefined;
     let waiting = false;
     let watchdog: ReturnType<typeof setTimeout> | undefined;
     let firstFrame = true;
@@ -129,42 +129,52 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
     function received(contour: Contour, final: boolean, commit: boolean) {
       if (!active) return;
       if (commit) { settled(); return; }
+      const before = state.drawn.shape;
       paint(button!, contour);
       state.drawn = contour;
       if (firstFrame) startContent();
+      if (setFrame) {
+        // A DOM write is not presentation. Protect the replaced shape across a
+        // render opportunity. A second in-flight paint can share the native union
+        // without gating ordinary 60 Hz delivery on two callbacks per frame.
+        let guard: PaintGuard;
+        const ready = new Promise<void>(resolve => {
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            const index = state.paints.indexOf(guard);
+            if (index !== -1) state.paints.splice(index, 1);
+            resolve();
+          }));
+        });
+        guard = { shape: before, ready };
+        state.paints.push(guard);
+      }
       if (!final) return;
       if (!opening && compact.style.opacity === '0') animateLayer(compact, true, false, motion, 0);
       if (!setFrame) { settled(); return; }
-      // Tighten the last two-frame union only after the WebView presents its endpoint.
-      // The timer also covers occluded WebViews that throttle animation frames.
-      let submitted = false;
-      function commitPainted() {
-        if (!active || submitted) return;
-        submitted = true;
-        cancelAnimationFrame(present);
-        clearTimeout(fallback);
-        submit(contour, true, true);
-      }
-      present = requestAnimationFrame(() => { present = requestAnimationFrame(commitPainted); });
-      fallback = setTimeout(commitPainted, 100);
+      submit(contour.shape.width, contour.shape.height, true, true);
     }
     function flush() {
       if (!active || !pending) return;
-      if (state.flight) {
+      const paint = pending.commit || state.paints.length >= 2 ? state.paints[0] : undefined;
+      const blocked = state.flight ?? paint?.ready;
+      if (blocked) {
         if (!waiting) {
           waiting = true;
-          watchHost();
-          void state.flight.then(() => { clearTimeout(watchdog); waiting = false; flush(); });
+          if (state.flight) watchHost();
+          void blocked.then(() => { clearTimeout(watchdog); waiting = false; flush(); });
         }
         return;
       }
-      const { contour, final, commit } = pending;
+      const frame = pending;
       pending = undefined;
+      const { width, height, final, commit } = frame;
+      const contour = commit ? state.drawn : notchContour(width, height);
       if (!setFrame) { received(contour, final, commit); return; }
       watchHost();
       const job = setFrame({ epoch, sequence: ++sequence, commit, shape: contour.shape,
         previous: commit ? undefined : state.drawn.shape,
-        shadowAlpha: motion === 'standard' ? Math.max(0, Math.min(1, (contour.shape.height - 37.8) / 50.2)) : 0 });
+        earlier: commit ? undefined : state.paints[0]?.shape,
+        shadowAlpha: motion === 'standard' ? Math.max(0, Math.min(1, (height - 37.8) / 50.2)) : 0 });
       state.flight = job.then(applied => {
         if (applied) received(contour, final, commit);
         else if (active) setFailed(true);
@@ -173,8 +183,13 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
         state.flight = null;
       });
     }
-    function submit(contour: Contour, final: boolean, commit = false) {
-      pending = { contour, final, commit };
+    function submit(width: number, height: number, final: boolean, commit = false) {
+      if (pending) {
+        pending.width = width;
+        pending.height = height;
+        pending.final = final;
+        pending.commit = commit;
+      } else pending = { width, height, final, commit };
       flush();
     }
     const alreadyThere = from.width === width && from.height === height;
@@ -202,7 +217,7 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
         done = progress === 1;
       }
       last = now;
-      if (elapsed >= 0) submit(notchContour(state.width.value, state.height.value), done);
+      if (elapsed >= 0) submit(state.width.value, state.height.value, done);
       if (!done) raf = requestAnimationFrame(tick);
     }
     // Retarget from the last painted position, retaining momentum on a reversal.
@@ -211,13 +226,11 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
     if (motion === 'none' || alreadyThere) {
       state.width = { value: width, velocity: 0 };
       state.height = { value: height, velocity: 0 };
-      submit(notchContour(width, height), true);
+      submit(width, height, true);
     } else raf = requestAnimationFrame(tick);
     return () => {
       active = false;
       cancelAnimationFrame(raf);
-      cancelAnimationFrame(present);
-      clearTimeout(fallback);
       clearTimeout(watchdog);
     };
   }, [buttonRef, target, motion, restoring, failed, viewport, setFrame]);

@@ -63,6 +63,12 @@ async function run() {
     }else if(op==='legacy-expand'){
       await page.getByRole('button',{name:/展开运气通/}).click();
       await page.getByRole('button',{name:'收起为胶囊条',exact:true}).waitFor();
+    }else if(op==='standard-motion'){
+      const settings=page.locator('details.motion-settings');
+      await settings.waitFor();
+      if(!await settings.evaluate(el=>el.open)) await settings.locator('summary').click();
+      await page.getByRole('radio',{name:'标准',exact:true}).click();
+      await page.locator('.theme-root[data-motion="full"]').waitFor();
     }else if(op==='collapse'){
       await page.getByRole('button',{name:'收起为贴顶刘海',exact:true}).click();
       await page.locator('.yqt-notch[data-state="compact"]').waitFor();

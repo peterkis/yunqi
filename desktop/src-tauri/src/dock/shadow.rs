@@ -1,12 +1,15 @@
 //! A compositor layer below the interactive notch. Its transparent pixels and
 //! its visible penumbra both pass input through to the application underneath.
-use super::shadow_raster::{render, ShadowSpec};
-use std::{cell::RefCell, ffi::c_void, mem::size_of, ptr::{null, null_mut}};
+use super::shadow_raster::{render, ShadowSpec, MARGIN};
+use std::{cell::{Cell, RefCell}, ffi::c_void, mem::size_of, ptr::{null, null_mut}, time::{Duration, Instant}};
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT, SIZE},
     Graphics::Gdi::*,
     UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*},
 };
+
+pub(super) const TIMER: usize = 0x5953;
+const IDLE: Duration = Duration::from_millis(500);
 
 struct Layer {
     hwnd: HWND,
@@ -20,6 +23,7 @@ struct Layer {
 
 thread_local! {
     // Commands, window messages and resource destruction share the UI thread.
+    static RELEASE_AT: Cell<Option<Instant>> = const { Cell::new(None) };
     static LAYER: RefCell<Option<Layer>> = const { RefCell::new(None) };
 }
 
@@ -96,7 +100,7 @@ impl Layer {
     }
 }
 
-pub(super) fn hide() {
+fn hide_for_idle(hwnd: HWND) {
     LAYER.with_borrow(|layer| {
         if let Some(layer)=layer {
             if unsafe {IsWindowVisible(layer.hwnd)} != 0 {
@@ -104,22 +108,48 @@ pub(super) fn hide() {
             }
         }
     });
+    if RELEASE_AT.get().is_none() && LAYER.with_borrow(Option::is_some) {
+        if unsafe { SetTimer(hwnd, TIMER, IDLE.as_millis() as u32, None) } == 0 {
+            close(hwnd);
+        } else {
+            RELEASE_AT.set(Some(Instant::now() + IDLE));
+        }
+    }
 }
 
-pub(super) fn close() {
+fn cancel_release(hwnd: HWND) {
+    if RELEASE_AT.take().is_some() {
+        unsafe { KillTimer(hwnd, TIMER); }
+    }
+}
+
+pub(super) fn close(hwnd: HWND) {
+    cancel_release(hwnd);
     drop(LAYER.take());
 }
 
+pub(super) fn release_if_idle(hwnd: HWND) {
+    // A timer message queued before a reversal must not close a reused layer.
+    if RELEASE_AT.get().is_some_and(|deadline| Instant::now() >= deadline) {
+        close(hwnd);
+    }
+}
+
 pub(super) fn draw(hwnd: HWND, width: f64, height: f64, radius: f64, alpha: f64) -> Result<(), &'static str> {
-    if alpha <= 0.001 || unsafe {IsWindowVisible(hwnd)==0 || IsIconic(hwnd)!=0} {
-        hide();
+    if unsafe {IsWindowVisible(hwnd)==0 || IsIconic(hwnd)!=0} {
+        close(hwnd);
         return Ok(());
     }
+    if alpha <= 0.001 {
+        hide_for_idle(hwnd);
+        return Ok(());
+    }
+    cancel_release(hwnd);
     let mut bounds=RECT::default();
     let dpi=unsafe {GetDpiForWindow(hwnd)};
     if dpi==0 || unsafe {GetWindowRect(hwnd,&mut bounds)}==0 {return Err("无法定位刘海阴影");}
     let scale=f64::from(dpi)/96.0;
-    let margin=(48.0*scale).ceil() as i32;
+    let margin=(MARGIN*scale).ceil() as i32;
     let bw=bounds.right-bounds.left+2*margin;
     let bh=bounds.bottom-bounds.top+margin;
     if bw<=0 || bh<=0 || i64::from(bw)*i64::from(bh)>16_777_216 {return Err("阴影尺寸无效");}

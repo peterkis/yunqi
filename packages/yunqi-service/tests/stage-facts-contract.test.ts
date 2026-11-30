@@ -99,6 +99,14 @@ describe('Contract 1.3.0 stage facts over HTTP', () => {
     expect(data).toMatchObject({ year, yearElapsedRatio: ratio });
   });
 
+  it.each([[582, 0.500], [583, 0.501], [584, 0.501]])(
+    'rounds annual progress from integer milliseconds at %i ms', async (millisecond, ratio) => {
+      const data = await success<YunQiCalculationDto>('/api/v1/yunqi/calculate',
+        { dateTime: `2024-07-21T17:26:43.${millisecond}+08:00` });
+      expect(data).toMatchObject({ year: 2024, yearElapsedRatio: ratio });
+    },
+  );
+
   it('returns the golden current facts using one injected clock read', async () => {
     expectCalculation(await success<YunQiCalculationDto>('/api/v1/yunqi/current'));
     expect(now).toHaveBeenCalledTimes(1);

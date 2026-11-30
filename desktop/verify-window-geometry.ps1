@@ -10,6 +10,14 @@ using System.Diagnostics;
 using System.Threading;
 using System.Windows.Forms;
 using System.Runtime.InteropServices;
+public sealed class InputBackdrop : Form {
+ public int Presses {get; private set;}
+ protected override bool ShowWithoutActivation {get{return true;}}
+ protected override void OnMouseDown(MouseEventArgs e){
+   if(e.Button==MouseButtons.Left)Presses++;
+   base.OnMouseDown(e);
+ }
+}
 public static class Probe {
  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L,T,R,B; public int W{get{return R-L;}}public int H{get{return B-T;}} }
  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Rect r);
@@ -43,6 +51,24 @@ public static class Probe {
  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
  [StructLayout(LayoutKind.Sequential)] public struct Pt { public int X,Y; public Pt(int x,int y){X=x;Y=y;} }
  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Pt point);
+ [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string name,string title);
+ [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint process);
+ [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+ public static IntPtr Shadow(int expectedProcess){
+   var hwnd=FindWindow("STATIC","YunQi Notch Shadow");
+   uint owner;
+   return hwnd!=IntPtr.Zero && GetWindowThreadProcessId(hwnd,out owner)!=0 && owner==expectedProcess ? hwnd : IntPtr.Zero;
+ }
+ public static bool ClickReaches(InputBackdrop back,int x,int y){
+   var before=back.Presses;
+   if(!SetCursorPos(x,y))throw new Exception("Cannot move pointer to backdrop probe");
+   mouse_event(2,0,0,0,UIntPtr.Zero);
+   try{
+     var sw=Stopwatch.StartNew();
+     while(back.Presses==before && sw.ElapsedMilliseconds<750){Application.DoEvents();Thread.Sleep(1);}
+     return back.Presses==before+1;
+   }finally{mouse_event(4,0,0,0,UIntPtr.Zero);Application.DoEvents();}
+ }
  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h,uint flags);
  public static IntPtr Hit(int x,int y){return GetAncestor(WindowFromPoint(new Pt(x,y)),2);}
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
@@ -200,18 +226,24 @@ function TestNotchActivationFringe {
    Write-Output 'PASS both native activation states preserve the antialias fringe'
  } finally {$back.Close();$back.Dispose()}
 }
-function RequirePassThrough([int]$x,[int]$y,[string]$label) {
- $hit=[Probe]::Hit($x,$y)
- Require ($hit -ne [IntPtr]::Zero -and $hit -ne $hwnd) "$label passes input to the window underneath"
+function RequirePassThrough([InputBackdrop]$back,[int]$x,[int]$y,[string]$label) {
+ Require ([Probe]::ClickReaches($back,$x,$y)) "$label delivered a physical mouse-down to the known backdrop"
 }
 if($Phase -eq 'Notch'){
  $panel=Bounds
  $screen=[Windows.Forms.Screen]::FromHandle($hwnd).Bounds
  $center=$screen.Left+[int]($screen.Width/2)
+ $back=New-Object InputBackdrop
+ $back.FormBorderStyle='None';$back.StartPosition='Manual';$back.ShowInTaskbar=$false
+ $back.BackColor=$brightBg
+ $back.Bounds=[Drawing.Rectangle]::new($center-(Px 275),$screen.Top,(Px 550),(Px 250))
+ Ui standard-motion
  Ui collapse
  try{
    RequireNotch compact
    TestNotchActivationFringe
+   $back.Show()
+   [Windows.Forms.Application]::DoEvents()
    $canvas=Bounds
    Ui watch-viewport
    foreach($state in @('compact','preview','compact')){
@@ -223,6 +255,13 @@ if($Phase -eq 'Notch'){
      Require ($r.L -eq $canvas.L -and $r.T -eq $canvas.T -and $r.R -eq $canvas.R -and $r.B -eq $canvas.B) "$state keeps the original native canvas bounds"
      $half=if($state -eq 'compact'){93.8}else{186}
      $height=if($state -eq 'compact'){36}else{168}
+     $shadow=[Probe]::Shadow($proc.Id)
+     if($state -eq 'preview'){
+       Require ($shadow -ne [IntPtr]::Zero -and [Probe]::IsWindowVisible($shadow)) 'preview has a live shadow above the backdrop'
+       [Probe]::PlaceBeneath($back.Handle,$shadow)
+     }else{
+       [Probe]::PlaceBeneath($back.Handle,$hwnd)
+     }
      $left=$center-(Px $half)
      $right=$center+(Px $half)
      $bottom=$r.T+(Px $height)
@@ -231,24 +270,33 @@ if($Phase -eq 'Notch'){
        Require ([Probe]::Hit($x,$r.T+(Px 1)) -eq $hwnd) 'painted ear is interactive'
      }
      foreach($x in @(($left-(Px 7)),($right+(Px 7)))){
-       RequirePassThrough $x ($r.T+(Px 9)) 'transparent ear cutout'
+       RequirePassThrough $back $x ($r.T+(Px 9)) 'transparent ear cutout'
+       if($state -eq 'preview'){MovePointer $center $screen.Top}
      }
      foreach($x in @(($left-(Px 4)),($right+(Px 4)))){
-       RequirePassThrough $x ($bottom-1) 'transparent bottom cutout'
+       RequirePassThrough $back $x ($bottom-1) 'transparent bottom cutout'
+       if($state -eq 'preview'){MovePointer $center $screen.Top}
      }
      Require ([Probe]::Hit($center,$bottom-2) -eq $hwnd) 'bottom center remains interactive'
-     RequirePassThrough $center ($bottom+(Px 7)) 'transparent area below the body, including any shadow'
+     RequirePassThrough $back $center ($bottom+(Px 7)) 'transparent area below the body, including any shadow'
+       if($state -eq 'preview'){MovePointer $center $screen.Top}
      if($state -eq 'compact'){
-       RequirePassThrough ($r.L+(Px 8)) $r.T 'left transparent host padding'
-       RequirePassThrough ($r.R-(Px 8)) $r.T 'right transparent host padding'
-       RequirePassThrough $center ($r.T+(Px 48)) 'lower transparent host padding'
+       RequirePassThrough $back ($r.L+(Px 8)) $r.T 'left transparent host padding'
+       RequirePassThrough $back ($r.R-(Px 8)) $r.T 'right transparent host padding'
+       RequirePassThrough $back $center ($r.T+(Px 48)) 'lower transparent host padding'
      }else{
        MovePointer $center ($screen.Top+(Px 200))
        RequireNotch compact
+       $until=(Get-Date).AddSeconds(2)
+       do {
+         if([Probe]::Shadow($proc.Id) -eq [IntPtr]::Zero){break}
+         [Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 25
+       }while((Get-Date) -lt $until)
+       Require ([Probe]::Shadow($proc.Id) -eq [IntPtr]::Zero) 'idle compact state releases the shadow window and its GDI allocation'
      }
    }
    Ui check-viewport
- }finally{Ui expand}
+ }finally{$back.Close();$back.Dispose();Ui expand}
  foreach($point in @(@(85,30),@(208,83),@(330,142),@(21,1))){
    MovePointer ($center+(Px 230)) ($screen.Top+(Px 110))
    Ui collapse

@@ -126,7 +126,7 @@ impl Annual {
         let mut result = self.dto();
         result["input"] = format_time(time);
         result["currentStep"] = result["sixQi"]["steps"][idx].clone();
-        result["yearElapsedRatio"] = json!(elapsed_ratio(self.bounds[0], self.bounds[6], time));
+        result["yearElapsedRatio"] = json!(year_elapsed_ratio(self.bounds[0], self.bounds[6], time));
         result["currentStepProgress"] = progress(self.bounds[idx], self.bounds[idx + 1], time);
         result
     }
@@ -139,6 +139,12 @@ impl Annual {
         validate_bounds(&bounds)?;
         Ok(bounds)
     }
+}
+fn year_elapsed_ratio(start: YunQiCalendarTime, end: YunQiCalendarTime, time: YunQiCalendarTime) -> f64 {
+    let duration = i128::from(end.milliseconds_since(start));
+    let elapsed = i128::from(time.milliseconds_since(start));
+    let thousandths = (elapsed * 2_000 + duration) / (duration * 2);
+    thousandths.min(999) as f64 / 1_000.0
 }
 fn elapsed_ratio(start: YunQiCalendarTime, end: YunQiCalendarTime, time: YunQiCalendarTime) -> f64 {
     (((time.milliseconds_since(start) as f64 / end.milliseconds_since(start) as f64) * 1000.0)

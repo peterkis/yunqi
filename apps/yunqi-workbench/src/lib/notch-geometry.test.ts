@@ -28,11 +28,11 @@ describe('notch geometry', () => {
     }
   });
 
-  it.each([60, 120])('finishes the standard opening without a subpixel native frame tail at %i Hz', hz => {
+  it.each([10, 15, 30, 60, 120])('finishes the standard opening without a subpixel native frame tail at %i Hz', hz => {
     const { compact, preview } = notchSizes;
     const width = { value: compact.width, velocity: 0 };
     const height = { value: compact.height, velocity: 0 };
-    for (let i = 0; i < Math.ceil(0.8 * hz); i++) {
+    for (let i = 0; i < Math.floor(0.85 * hz); i++) {
       stepNotchSpring(width, preview.width, 190, 22, 1 / hz);
       stepNotchSpring(height, preview.height, 210, 23, 1 / hz);
     }
@@ -47,13 +47,12 @@ describe('notch geometry', () => {
     expect(axis.velocity).toBeGreaterThan(0);
     stepNotchSpring(axis, notchSizes.compact.width, 260, 28, 1 / hz);
     expect(axis.value).toBeGreaterThan(before);
-    const bounded = { ...axis };
-    stepNotchSpring(axis, notchSizes.compact.width, 260, 28, 1);
-    stepNotchSpring(bounded, notchSizes.compact.width, 260, 28, 1 / 30);
-    expect(axis).toEqual(bounded);
-    for (let frame = 0; frame < 3 * hz; frame++) {
-      if (stepNotchSpring(axis, notchSizes.compact.width, 260, 28, 1 / hz)) break;
-    }
+    const skipped = { ...axis };
+    const continuous = { ...axis };
+    stepNotchSpring(skipped, notchSizes.compact.width, 260, 28, 0.1);
+    for (let i = 0; i < 6; i++) stepNotchSpring(continuous, notchSizes.compact.width, 260, 28, 1 / 60);
+    expect(skipped).toEqual(continuous);
+    expect(stepNotchSpring(axis, notchSizes.compact.width, 260, 28, 1)).toBe(true);
     expect(axis).toEqual({ value: notchSizes.compact.width, velocity: 0 });
   });
 });

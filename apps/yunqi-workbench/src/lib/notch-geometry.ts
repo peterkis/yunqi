@@ -21,6 +21,7 @@ export interface NotchFrame {
   commit: boolean;
   shape: NotchShape;
   previous?: NotchShape;
+  earlier?: NotchShape;
   shadowAlpha: number;
 }
 export type SetNotchFrame = (frame: NotchFrame) => Promise<boolean>;
@@ -84,7 +85,14 @@ export function notchContour(width: number, height: number) {
 export interface SpringAxis { value: number; velocity: number }
 
 export function stepNotchSpring(axis: SpringAxis, target: number, stiffness: number, damping: number, elapsed: number) {
-  const dt = Math.min(elapsed, 1 / 30);
+  // Integrate elapsed wall time in stable substeps (at most 60). A suspended
+  // WebView should resume at the endpoint instead of replaying stale movement.
+  if (elapsed > 0.25) {
+    axis.value = target;
+    axis.velocity = 0;
+    return true;
+  }
+  const dt = Math.max(0, elapsed);
   const steps = Math.max(1, Math.ceil(dt * 240));
   const step = dt / steps;
   for (let i = 0; i < steps; i++) {

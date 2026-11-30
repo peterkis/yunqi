@@ -76,6 +76,7 @@ pub struct Frame {
     commit: bool,
     shape: Shape,
     previous: Option<Shape>,
+    earlier: Option<Shape>,
     #[serde(rename = "shadowAlpha", default)]
     shadow_alpha: f64,
 }
@@ -89,6 +90,7 @@ impl Frame {
             commit: true,
             shape,
             previous: None,
+            earlier: None,
             shadow_alpha: 0.0,
         })
     }
@@ -115,9 +117,9 @@ impl Frame {
         self.shape.validate()?;
         let contours = self.shape.outline(width, scale)?;
         if !self.commit {
-            if let Some(previous) = &self.previous {
-                previous.validate()?;
-                contours.union(&previous.outline(width, scale)?)?;
+            for older in [&self.previous, &self.earlier].into_iter().flatten() {
+                older.validate()?;
+                contours.union(&older.outline(width, scale)?)?;
             }
         }
         // Square dilation is separable. Combining five horizontal translations
@@ -234,7 +236,7 @@ mod tests {
 
     #[test]
     fn mask_keeps_physical_fringe_and_releases_old_contour_after_paint() {
-        for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25] {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 3.0] {
             let w = (CANVAS_WIDTH as f64 * scale) as i32;
             let h = (CANVAS_HEIGHT as f64 * scale) as i32;
             let mut frame = Frame {
@@ -242,7 +244,8 @@ mod tests {
                 sequence: 1,
                 commit: false,
                 shadow_alpha: 1.0,
-                previous: Some(sample(372.0, 168.0, 10.0)),
+                previous: Some(sample(280.0, 80.0, 8.0)),
+                earlier: Some(sample(372.0, 168.0, 10.0)),
                 shape: sample(187.6, 36.0, 7.0),
             };
             let handoff = frame.region(w, h, scale).unwrap();
