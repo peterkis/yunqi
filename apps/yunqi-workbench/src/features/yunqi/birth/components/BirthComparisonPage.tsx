@@ -58,6 +58,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
   const [submitted, setSubmitted] = useState<BirthSubmission>();
   const summary = submitted && ('year' in submitted ? `公历 ${submitted.year} 年 · 仅年份`
     : `${submitted.birthDate} · ${submitted.birthTime ?? '时刻不详'}`);
+  const [entryVersion, setEntryVersion] = useState(0);
   const [cleared, setCleared] = useState(false);
   const [comparisonDateChanged, setComparisonDateChanged] = useState(false);
   const submitting = useRef(false);
@@ -73,6 +74,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
   function clearSession() {
     setGuides({}); setAnchor(undefined); readingOpener.current = null; setLeaving(false);
     comparison.reset(); onDiscardAssessment(); setEditor(undefined); setSubmitted(undefined);
+    setEntryVersion(version => version + 1);
     clearDraft();
   }
   function openEditor(event: MouseEvent<HTMLButtonElement>, intent: 'modify' | 'complete') {
@@ -142,8 +144,8 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
       {!reading && result && <PanelView actions={<div className="birth-actions" inert={editing || undefined} aria-hidden={editing || undefined}>
         <Button disabled={editing} variant={editing ? 'secondary' : 'primary'} onClick={onAssess}>{assessmentLabel}</Button>
       </div>} />}
-      {(showForm || leaving) && visible && !reading && <BirthEntryForm variant={editing || leaving ? 'sheet' : 'inline'} closing={leaving} onExited={finishExit} initialFocus={editor?.focus} draft={draft} onEdit={edit}
-        onClear={clearDraft} cleared={cleared} onConfirm={submit} pending={pending} error={error} comparisonDateChanged={comparisonDateChanged}
+      {(showForm || leaving) && visible && !reading && <BirthEntryForm key={entryVersion} variant={editing || leaving ? 'sheet' : 'inline'} closing={leaving} onExited={finishExit} initialFocus={editor?.focus} draft={draft} onEdit={edit}
+        onClear={editing ? clearDraft : () => setImpact('clear')} cleared={cleared} onConfirm={submit} pending={pending} error={error} comparisonDateChanged={comparisonDateChanged}
         onReturn={editing ? cancelEdit : undefined} />}
       {impact && visible && !reading && <BirthImpactDialog replacing={impact !== 'clear'} completed={completed} onCancel={() => setImpact(undefined)}
         onConfirm={() => {
@@ -157,7 +159,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
           {result && <div className="birth-input-summary" role="group" aria-label="出生资料摘要">
             <span className="num"><InlineText>{summary + ' · '}</InlineText></span>
             <Button variant="text" onClick={event => openEditor(event, 'modify')}>修改</Button>
-            <Button variant="text" onClick={() => completed ? setImpact('clear') : clearSession()}>清空本次资料</Button>
+            <Button variant="text" onClick={() => setImpact('clear')}>清空本次资料</Button>
           </div>}
         </div>
         {pending ? <p role="status" className="birth-note">正在计算出生与当前运气</p> : null}

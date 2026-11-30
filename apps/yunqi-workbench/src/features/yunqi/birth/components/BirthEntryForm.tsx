@@ -1,5 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { animateMotion, motionMilliseconds } from '../../../../lib/motion';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { animateMotion } from '../../../../lib/motion';
 import { useMotionLevel } from '../../../../providers/MotionProvider';
 import { Delete, X } from 'lucide-react';
 import { Button } from '../../../../components/design/Button';
@@ -7,6 +7,7 @@ import { NumericKeypad } from '../../../../components/design/NumericKeypad';
 import { SegmentedControl } from '../../../../components/design/SegmentedControl';
 import { useBirthPreview, useBirthReferenceDate } from '../hooks/useBirthEntry';
 import { BIRTH_AGE_RANGE_ERROR, approximateBirthAge, attainedAge, birthdayAdjustment, birthReferenceDate, birthYear, dayError, futureSolarBirthSlot, isBirthAgeInRange, lunarAgeBirthYears, sharedBirthYear, slotError, type BirthSlot, type BirthDraft, type BirthSubmission } from '../presentation/birth-entry';
+import { BirthEditSheet } from './BirthEditSheet';
 import { BirthYearSeal } from './BirthYearSeal';
 import '../../../../styles/views/birth-entry.css';
 
@@ -35,7 +36,6 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
   const rejected = feedback?.kind === 'error' ? feedback : undefined;
   const retained = feedback?.kind === 'retained' ? feedback : undefined;
   const inputBlocked = Boolean(leadingZero || rejected);
-  const dialog = useRef<HTMLDialogElement>(null);
   const mounted = useRef(false);
   const checkingRef = useRef(false);
   const focusAfterSwitch = useRef(false);
@@ -119,25 +119,10 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  useLayoutEffect(() => {
-    if (closing && dialog.current?.open) dialog.current.close?.();
-  }, [closing]);
   useEffect(() => {
-    if (closing) return;
-    const sheet = dialog.current;
-    if (sheet) {
-      if (sheet.showModal) sheet.showModal(); else sheet.setAttribute('open', '');
-    }
-    focus(initialFocus);
-    return () => { shake.current?.cancel(); if (sheet?.open) sheet.close?.(); };
+    if (!closing) focus(initialFocus);
+    return () => { shake.current?.cancel(); };
   }, [variant, initialFocus, closing]);
-  useEffect(() => {
-    if (!closing || !onExited) return;
-    const duration = motion === 'full' && dialog.current ? motionMilliseconds(dialog.current, '--motion-fast') : 0;
-    if (!duration) { onExited(); return; }
-    const timer = setTimeout(onExited, duration);
-    return () => clearTimeout(timer);
-  }, [closing, motion, onExited]);
   useEffect(() => {
     if (draft.timeFor && draft.timeFor !== previousTimeFor.current) hourField.current?.focus({ preventScroll: true });
     previousTimeFor.current = draft.timeFor;
@@ -203,6 +188,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
     input?.setSelectionRange(input.value.length, input.value.length);
   }
   function virtualKey(value: string) {
+    if (value === '清空' && variant === 'inline') { onClear(); return; }
     if (value === '清空') { enterIntent.current = undefined; setFeedback(undefined); setDateChanged(false); onClear(); focus('primary'); return; }
     if (value === '退格') { backspace(slot); return; }
     const input = inputs.current[slot];
@@ -418,10 +404,5 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
       {cleared && <span className="visually-hidden" role="status">{variant === 'sheet' ? '已清空输入' : '已清空本次资料'}</span>}
     </form>;
   if (variant === 'inline') return form;
-  return <dialog ref={dialog} className="birth-edit-sheet" data-lenis-prevent="" data-closing={closing || undefined} inert={closing || undefined} aria-hidden={closing || undefined} aria-label="修改出生信息" aria-modal="true"
-    onCancel={event => { event.preventDefault(); if (!pending) onReturn?.(); }}
-    onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); if (!pending) onReturn?.(); } }}
-    onClick={event => { if (event.target === event.currentTarget && !pending) onReturn?.(); }}>
-    {form}
-  </dialog>;
+  return <BirthEditSheet closing={closing} pending={pending} onReturn={onReturn} onExited={onExited}>{form}</BirthEditSheet>;
 }

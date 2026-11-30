@@ -429,14 +429,40 @@
 .birth-technical .yunqi-time-details { display: grid; gap: var(--space-2); margin: var(--space-2) 0 0; }
 .birth-technical .yunqi-time-details dd { margin: 0; }
 
+@property --birth-modal-amount { syntax: '<number>'; inherits: true; initial-value: 0; }
+
 .birth-impact {
-  max-width: min(calc(100% - var(--space-8)), var(--panel-width));
-  padding: var(--space-4); border: 0; border-radius: var(--radius-lg);
-  background: var(--surface-card); color: var(--ink-primary); box-shadow: var(--shadow-float);
+  --birth-modal-close: 280ms; --birth-modal-amount: 0;
+  position: fixed; inset: 0; box-sizing: border-box; margin: 0; padding: var(--space-4);
+  width: 100%; height: 100%; max-width: 100%; max-height: 100%;
+  border: 0; background: rgb(18 20 28 / calc(.42 * var(--birth-modal-amount))); color: var(--ink-primary);
 }
-.birth-impact::backdrop { background: var(--sheet-scrim); }
-.birth-impact p { margin: 0 0 var(--space-3); font-size: var(--ts-body); }
-.birth-impact > div { display: flex; gap: var(--space-2); justify-content: flex-end; }
-.birth-impact .ds-button--text { color: var(--ink-primary); }
+.birth-impact[open] { --birth-modal-amount: 1; display: grid; place-items: center; }
+.birth-impact::backdrop { background: transparent; }
+.birth-impact__window {
+  position: relative; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-2);
+  width: min(280px, 100%); min-height: 140px; padding: 16px 24px 14px;
+  background: var(--surface-card); border-radius: 12px; box-shadow: 0 8px 24px rgb(18 20 28 / .25);
+  opacity: var(--birth-modal-amount); transform: scale(calc(.9 + .1 * var(--birth-modal-amount)));
+}
+.birth-impact__window h3 { margin: 0; padding-right: var(--space-5); font-size: var(--ts-body); }
+.birth-impact__window p { margin: 0; font-size: var(--ts-small); line-height: 1.5; color: var(--ink-secondary); }
+.birth-impact__close {
+  position: absolute; right: 10px; top: 6px; display: grid; place-items: center; width: 32px; height: 32px;
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-secondary); cursor: pointer;
+}
+.birth-impact__close:hover { background: var(--surface-sunken); }
+.birth-impact__actions { display: flex; gap: var(--space-2); justify-content: flex-end; margin-top: auto; }
+.birth-impact__actions .ds-button { height: 30px; min-height: 30px; padding-block: 0; }
+.birth-impact__actions .ds-button--primary { min-width: 88px; border-radius: 7px; }
+.birth-impact__actions .ds-button--text { color: var(--ink-primary); }
+[data-motion=full] .birth-impact[open] { transition: --birth-modal-amount 320ms var(--motion-ease-out-cubic); }
+[data-motion=full] .birth-impact[data-closing] {
+  --birth-modal-amount: 0; transition: --birth-modal-amount var(--birth-modal-close) var(--motion-ease-in-out-cubic);
+}
+@starting-style { [data-motion=full] .birth-impact[open] { --birth-modal-amount: 0; } }
+@media (forced-colors: active) {
+  .birth-impact__window { outline: 1px solid CanvasText; }
+}
 .birth-passage-link { min-height: var(--space-6); margin-bottom: var(--space-2); font-size: var(--ts-small); text-decoration: none; }
 .birth-passage-link:hover { text-decoration: underline; }

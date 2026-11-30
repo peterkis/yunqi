@@ -3,6 +3,7 @@ import { Button } from '../../../components/design/Button';
 import type { MovementViewModel } from '../presentation/map-learning';
 import type { CurrentSixQiStageTuple } from '../presentation/view-model';
 import { StageTimelineItem } from './StageTimelineItem';
+import { useStageMarker } from './useStageMarker';
 
 export type StageTimelineProps = { readonly currentStepIndex: number } & (
   | { readonly kind: 'qi'; readonly steps: CurrentSixQiStageTuple }
@@ -10,6 +11,7 @@ export type StageTimelineProps = { readonly currentStepIndex: number } & (
 );
 
 export function StageTimeline({ currentStepIndex, steps, kind }: StageTimelineProps) {
+  const marker = useStageMarker(currentStepIndex);
   const timelineId = `${kind === 'qi' ? 'sixqi' : 'movement'}-timeline-${useId()}`;
   const rootId = (index: number) => `${timelineId}-step-${index}`;
   const [expandedSteps, setExpandedSteps] = useState<
@@ -62,6 +64,7 @@ export function StageTimeline({ currentStepIndex, steps, kind }: StageTimelinePr
           <StageTimelineItem
             key={step.index}
             step={step}
+            marker={step.status.code === 'current' ? marker : undefined}
             isExpanded={expandedSteps.has(step.index)}
             onToggle={() => toggleStep(step.index)}
             rootId={rootId(step.index)}

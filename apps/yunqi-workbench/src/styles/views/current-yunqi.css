@@ -289,6 +289,16 @@
   white-space: nowrap;
 }
 .current-stage-row__heading h3 .ds-element { display: flex; font: inherit; }
+.current-stage-marker {
+  background: linear-gradient(var(--stage-marker-ink), var(--stage-marker-ink)) no-repeat left calc(50% + .23em) / 0 11px;
+}
+.current-stage-marker[data-marked] { background-size: 100% 11px; }
+[data-motion="full"] .current-stage-marker[data-marked] {
+  transition: background-size 800ms var(--motion-ease-out-cubic);
+}
+@media (forced-colors: active) {
+  .current-stage-marker[data-marked] { text-decoration: underline; }
+}
 .current-stage-row__heading h3 .ds-element__dot {
   position: absolute;
   inset-inline-start: calc(-1 * var(--stage-indent));

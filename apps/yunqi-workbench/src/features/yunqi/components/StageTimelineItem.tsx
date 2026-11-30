@@ -1,4 +1,5 @@
 import { ChevronDown, ChevronUp } from 'lucide-react';
+import type { Ref } from 'react';
 import { Button } from '../../../components/design/Button';
 import { ElementDot } from '../../../components/design/ElementDot';
 import { RelationChip } from '../../../components/design/RelationChip';
@@ -8,13 +9,14 @@ import type { CurrentSixQiStageViewModel } from '../presentation/view-model';
 import { CurrentElementValue, CurrentTimeRange } from './CurrentYunQiParts';
 
 interface StageTimelineItemProps {
+  readonly marker?: Ref<HTMLHeadingElement>;
   readonly isExpanded: boolean;
   readonly onToggle: () => void;
   readonly step: CurrentSixQiStageViewModel | MovementViewModel;
   readonly rootId: string;
 }
 
-export function StageTimelineItem({ isExpanded, onToggle, step, rootId }: StageTimelineItemProps) {
+export function StageTimelineItem({ isExpanded, onToggle, step, rootId, marker }: StageTimelineItemProps) {
   const detailId = `${rootId}-details`;
   const labelId = `${rootId}-label`;
   const Chevron = isExpanded ? ChevronUp : ChevronDown;
@@ -27,7 +29,9 @@ export function StageTimelineItem({ isExpanded, onToggle, step, rootId }: StageT
   return <article id={rootId} data-disclosure-row="" className={isQi ? 'current-stage-row' : 'current-stage-row current-period'} data-expanded={isExpanded}>
     <div className="current-stage-row__heading">
       <div className="current-stage-row__title">
-        <h3>{step.guestElement ? <ElementDot compact semanticTitle element={step.guestElement} label={step.name} /> : step.name}</h3>
+        <h3 ref={marker} className={marker ? 'current-stage-marker' : undefined}>
+          {step.guestElement ? <ElementDot compact semanticTitle element={step.guestElement} label={step.name} /> : step.name}
+        </h3>
         <span className={step.status.code === 'current' ? 'current-stage-badge' : 'current-stage-status'}>{step.status.label}</span>
       </div>
       <CurrentTimeRange start={step.start} end={step.end} variant={isExpanded ? 'compact' : 'date-only'} />

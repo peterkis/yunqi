@@ -153,7 +153,8 @@ describe('birth comparison assessment session', () => {
     if (action === 'known-time') await user.click(screen.getByRole('button', { name: '时刻不详' }));
     if (action === 'clear') await user.click(screen.getByRole('button', { name: '清空本次资料' }));
     else await user.click(screen.getByRole('button', { name: '确认并对照' }));
-    const warning = screen.getByRole('alertdialog', { name: /关联量表已答的 1 题/ });
+    const warning = screen.getByRole('alertdialog');
+    expect(warning).toHaveAccessibleDescription(/关联量表已答的 1 题/);
     expect(within(warning).getByRole('button', { name: '取消' })).toHaveFocus();
     await user.click(within(warning).getByRole('button', { name: action === 'clear' ? '确认清空' : '确认替换' }));
     if (action === 'clear') {
@@ -280,6 +281,7 @@ describe('birth comparison assessment session', () => {
     await user.click(screen.getByRole('link', { name: '先天对照' }));
     expect(screen.getByRole('region', { name: '出生与当前运气对照结果' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: '清空本次资料' }));
+    await user.click(screen.getByRole('button', { name: '确认清空' }));
     await act(async () => { reject(new Error('private questionnaire failure')); });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await submitBirth(user);
@@ -291,6 +293,7 @@ describe('birth comparison assessment session', () => {
     await user.click(screen.getByRole('link', { name: '先天对照' }));
     expect(screen.getByRole('region', { name: '出生与当前运气对照结果' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: '清空本次资料' }));
+    await user.click(screen.getByRole('button', { name: '确认清空' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -317,6 +320,7 @@ describe('birth comparison assessment session', () => {
     await user.click(screen.getByRole('link', { name: '先天对照' }));
     expect(screen.getByRole('region', { name: '出生与当前运气对照结果' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: '清空本次资料' }));
+    await user.click(screen.getByRole('button', { name: '确认清空' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 

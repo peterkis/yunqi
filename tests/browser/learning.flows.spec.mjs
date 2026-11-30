@@ -252,6 +252,7 @@ test('birth comparison submits only requested precision, displays both contexts 
   await expectBirthComparison(page, exact);
   expect(JSON.parse(diagnostics.requests.filter(request => request.url.endsWith('/learning/birth-comparison')).at(-1).body)).toEqual({ birthDate: '1990-03-21', birthTime: '09:30:21' });
   await page.getByRole('button', { name: '清空本次资料' }).click();
+  await page.getByRole('button', { name: '确认清空' }).click();
   await expect(result).toHaveCount(0);
   await expectBirthDate(page, '');
   await expect(page.getByRole('button', { name: /补录时刻/ })).toHaveCount(0);

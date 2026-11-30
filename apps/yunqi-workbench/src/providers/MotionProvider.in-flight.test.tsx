@@ -197,6 +197,12 @@ function Entries() {
   </PanelNavigation></MemoryRouter>;
 }
 describe('three real animation entry points', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
+    vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.textContent === '第二段' ? 100 : 0;
+    });
+  });
   it.each(['navigation', 'wheel', 'segment'] as const)('lets %s win, rejects concurrent entry points, and never samples again after completion', async first => {
     mount(<Entries />);
     if (first === 'navigation') {
@@ -235,8 +241,10 @@ describe('three real animation entry points', () => {
   it.each(['selection', 'resize'] as const)('cancels an interrupted segment sample on %s without recording', interruption => {
     mount(<Entries />); fireEvent.click(screen.getByRole('radio', { name: '第二段' }));
     frame(0); frame(80);
-    if (interruption === 'resize') act(() => resize());
-    else fireEvent.click(screen.getByRole('radio', { name: '第一段' }));
+    if (interruption === 'resize') {
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(90);
+      act(() => resize());
+    } else fireEvent.click(screen.getByRole('radio', { name: '第一段' }));
     expect(observers[0].disconnect).toHaveBeenCalledOnce();
     expect(observers[0].takeRecords).not.toHaveBeenCalled();
     expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBeNull();

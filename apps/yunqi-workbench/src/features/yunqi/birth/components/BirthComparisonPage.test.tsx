@@ -26,10 +26,12 @@ describe('BirthComparisonPage', () => {
     await user.click(screen.getByRole('radio', { name: '按出生年份' }));
     await user.type(screen.getByRole('textbox', { name: '年' }), '198');
     await user.click(screen.getByRole('button', { name: '清空本次资料' }));
+    await user.click(screen.getByRole('button', { name: '确认清空' }));
     expect(screen.getByRole('textbox', { name: '年' })).toHaveValue('');
     expect(screen.getByRole('textbox', { name: '年' })).toHaveFocus();
     await user.type(screen.getByRole('textbox', { name: '年' }), '20');
     await user.click(screen.getByRole('button', { name: '清空本次资料' }));
+    await user.click(screen.getByRole('button', { name: '确认清空' }));
     expect(screen.getByRole('textbox', { name: '年' })).toHaveValue('');
     expect(screen.getByRole('textbox', { name: '年' })).toHaveFocus();
   });
@@ -133,6 +135,7 @@ describe('BirthComparisonPage', () => {
     expect(screen.getByText('时刻已知 · 归属唯一')).toBeVisible();
     expect(document.querySelector('.birth-candidate-interval')).toBeNull();
     await user.click(screen.getByRole('button', { name: '清空本次资料' }));
+    await user.click(screen.getByRole('button', { name: '确认清空' }));
     expect(screen.queryByRole('button', { name: /补录时刻/ })).not.toBeInTheDocument();
     expect(screen.getByRole('form', { name: '出生运气输入' })).toBeVisible();
     expect(screen.getByRole('textbox', { name: '年' })).toHaveValue('');

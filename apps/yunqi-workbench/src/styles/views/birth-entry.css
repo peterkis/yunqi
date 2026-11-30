@@ -93,19 +93,46 @@
 [data-motion=full] .birth-keypad button { transition: background-color 90ms ease, transform 90ms ease; }
 [data-motion=full] .birth-keypad button:active:not(:disabled) { transform: scale(.95); }
 .birth-entry__privacy { margin: var(--space-2) 0 0; color: var(--ink-tertiary); text-align: center; font-size: var(--ts-small); }
+@property --birth-sheet-amount { syntax: '<number>'; inherits: true; initial-value: 0; }
+
 .birth-edit-sheet {
-  position: fixed; inset: 0 0 0 auto; margin: 0; width: min(100%, var(--panel-width)); max-width: 100%;
-  height: 100%; max-height: 100%; overflow: hidden; padding: 0; border: 0; background: var(--sheet-scrim); color: var(--ink-primary);
+  --birth-sheet-close: 600ms; --birth-sheet-amount: 0;
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: 100%; max-height: 100%; margin: 0;
+  justify-content: flex-end; align-items: flex-end; overflow: hidden; padding: 0; border: 0; color: var(--ink-primary);
+  background: rgb(18 20 28 / calc(.36 * var(--birth-sheet-amount)));
 }
-.birth-edit-sheet[open] { display: flex; align-items: flex-end; }
+.birth-edit-sheet[open] { --birth-sheet-amount: 1; display: flex; }
 .birth-edit-sheet::backdrop { background: transparent; }
-.birth-entry--sheet {
-  width: 100%; max-height: calc(100% - var(--header-height)); overflow: auto; overscroll-behavior: contain;
-  border-radius: var(--space-6) var(--space-6) 0 0; background: var(--surface-page); box-shadow: var(--shadow-float);
+.birth-sheet__panel {
+  width: min(100%, var(--panel-width)); max-height: min(calc(100% * 136 / 191), calc(100% - var(--header-height)));
+  display: flex; flex-direction: column;
+  flex: none; overflow: hidden; border-radius: 18px 18px 0 0; background: var(--surface-page);
+  box-shadow: 0 -4px 22px rgb(18 20 28 / .2); transform: translateY(calc((1 - var(--birth-sheet-amount)) * 100%));
 }
+@media (max-width: 542px) { .birth-sheet__panel { width: 100%; } }
+.birth-sheet__handle {
+  display: grid; place-items: center; flex: none; height: 26px; touch-action: none; cursor: grab; user-select: none;
+}
+.birth-sheet__handle::before { content: ''; width: 52px; height: 6px; border-radius: 3px; background: var(--ink-tertiary); }
+.birth-edit-sheet[data-dragging] .birth-sheet__handle { cursor: grabbing; }
+.birth-edit-sheet[data-pending] .birth-sheet__handle { cursor: default; }
+.birth-entry--sheet { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .birth-entry--sheet > :is(.birth-entry__canvas, .birth-entry__dock) { flex-shrink: 0; }
-[data-motion=full] .birth-entry--sheet { animation: birth-sheet-enter var(--motion-slow) var(--ease-standard); }
-@keyframes birth-sheet-enter { from { transform: translateY(100%); } to { transform: translateY(0); } }
+/* Preserve only the pixels in the top layer on exit. The restored page is immediately interactive. */
+[data-motion=full] .birth-edit-sheet {
+  transition: --birth-sheet-amount var(--birth-sheet-close) var(--motion-ease-in-out-cubic),
+    display var(--birth-sheet-close) allow-discrete, overlay var(--birth-sheet-close) allow-discrete;
+}
+[data-motion=full] .birth-edit-sheet[open] {
+  transition: --birth-sheet-amount 400ms var(--motion-ease-out-cubic) 50ms, display 400ms allow-discrete, overlay 400ms allow-discrete;
+}
+[data-motion=full] .birth-edit-sheet[data-dragging] { transition: none; }
+@starting-style { [data-motion=full] .birth-edit-sheet[open] { --birth-sheet-amount: 0; } }
+.birth-edit-sheet[data-closing], .birth-edit-sheet[data-closing]::backdrop { pointer-events: none; }
+@media (forced-colors: active) {
+  .birth-sheet__panel { outline: 1px solid CanvasText; }
+  .birth-sheet__handle::before { background: ButtonText; }
+}
 @media (max-height: 660px) {
   .birth-entry__canvas { padding-block: var(--space-1) var(--space-3); }
   .birth-entry__head { margin-bottom: var(--space-1); }
@@ -225,16 +252,4 @@
   .birth-landscape::before { display: none; }
   .birth-entry--inline { --birth-rim: GrayText; --birth-seal-ink: CanvasText; }
   .birth-entry--inline .birth-keypad button { border: var(--birth-hairline) solid ButtonText; }
-}
-
-/* Keep only the closing visual in the top layer while the restored page accepts input. */
-[data-motion=full] .birth-edit-sheet {
-  transition: display var(--motion-fast) allow-discrete, overlay var(--motion-fast) allow-discrete, opacity var(--motion-fast) var(--ease-standard);
-}
-.birth-edit-sheet[data-closing], .birth-edit-sheet[data-closing]::backdrop { pointer-events: none; }
-[data-motion=full] .birth-edit-sheet[data-closing] { opacity: 0; }
-[data-motion=full] .birth-edit-sheet[data-closing] .birth-entry--sheet {
-  animation: none;
-  transform: translateY(var(--space-6));
-  transition: transform var(--motion-fast) var(--ease-standard);
 }

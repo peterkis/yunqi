@@ -138,6 +138,7 @@ describe('tab session retention', () => {
     expect(within(linked).getByRole('radio', { name: '女性量表' })).not.toBeChecked();
     await user.click(screen.getByRole('link', { name: '先天对照' }));
     await user.click(screen.getByRole('button', { name: '清空本次资料' }));
+    await user.click(screen.getByRole('button', { name: '确认清空' }));
     await user.click(screen.getByRole('link', { name: '体质量表' }));
     expect(screen.getByRole('form', { name: '中医体质量表' })).toBe(draft);
     expect(within(draft).getByRole('img', { name: /已答 1 \/ 8/ })).toBeVisible();
@@ -172,6 +173,7 @@ describe('tab session retention', () => {
     expect(screen.queryByText('答卷已销毁')).not.toBeInTheDocument();
     await user.click(screen.getByRole('link', { name: '先天对照' }));
     await user.click(screen.getByRole('button', { name: '清空本次资料' }));
+    await user.click(screen.getByRole('button', { name: '确认清空' }));
     await user.click(screen.getByRole('link', { name: '当下运气' }));
     await user.click(screen.getByRole('link', { name: '先天对照' }));
     await waitFor(() => expect(screen.getByRole('textbox', { name: '年' })).toHaveValue(''));

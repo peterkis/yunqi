@@ -1,6 +1,68 @@
 import { test, expect, loadCurrent, settle, screenshot, expectPanelLayout, waitForAnimations } from './fixtures.mjs';
 import { expectMoreRows } from './consistency-helpers.mjs';
 
+test('annual year picker opens four rows, preserves cancelled choices and commits native keyboard selection', async ({ page, motionMode }) => {
+  await page.goto('/yunqi/year/2024');
+  const field = page.getByRole('combobox', { name: '分析年份' });
+  const value = page.locator('.drilldown-year-selector__value');
+  await expect(field).toHaveValue('2024');
+  await field.click();
+  await expect.poll(() => field.evaluate(node => node.matches(':open'))).toBe(true);
+  const metrics = await field.evaluate(node => {
+    const picker = getComputedStyle(node, '::picker(select)');
+    const fieldBox = node.getBoundingClientRect();
+    return {
+      width: fieldBox.width, height: fieldBox.height, listWidth: parseFloat(picker.width),
+      listHeight: parseFloat(picker.height), rowHeight: node.options[1].getBoundingClientRect().height,
+      timing: picker.transitionDuration.split(',')[0].trim(),
+    };
+  });
+  expect(metrics).toMatchObject({ width: 260, height: 38, listWidth: 260, listHeight: 112, rowHeight: 26 });
+  expect(metrics.timing).toBe(motionMode === 'full' ? '0.25s' : '0s');
+  await expect.poll(() => field.evaluate(node => {
+    const top = node.getBoundingClientRect().bottom + 6;
+    return Array.from(node.options).filter(option => {
+      const row = option.getBoundingClientRect();
+      return row.top >= top && row.bottom <= top + 112;
+    }).length;
+  })).toBe(4);
+  await page.keyboard.press('End');
+  await page.keyboard.press('Escape');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('2024');
+  await field.press('Space');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect(field).toHaveValue('2100');
+  await expect(value).toHaveText('2100');
+  await expect(page).toHaveURL(/\/yunqi\/year\/2100/);
+  await expect(field).toBeFocused();
+  await field.click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(field).toHaveValue('1900');
+  await field.click();
+  await page.keyboard.type('2027');
+  await page.keyboard.press('Enter');
+  await expect(field).toHaveValue('2027');
+  await expect(value).toHaveText('2027');
+  await field.click();
+  const next = field.getByRole('option', { name: '2028', exact: true });
+  await next.hover();
+  await expect(next).not.toHaveCSS('background-color',
+    await field.getByRole('option', { name: '2026', exact: true }).evaluate(node => getComputedStyle(node).backgroundColor));
+  await next.click();
+  await expect(field).toHaveValue('2028');
+  await expect(value).toHaveText('2028');
+  const closeDuration = await field.evaluate(node => getComputedStyle(node, '::picker(select)').transitionDuration.split(',')[0].trim());
+  expect(closeDuration).toBe(motionMode === 'full' ? '0.15s' : '0s');
+  await field.click();
+  await page.getByRole('heading', { name: '选择运气年' }).click();
+  await expect.poll(() => field.evaluate(node => node.matches(':open'))).toBe(false);
+  await expect(field).toHaveValue('2028');
+});
+
 test('current-year shortcut and adjacent-year controls retain URL, bounds and history', async ({ page, diagnostics }) => {
   const currentResponse = page.waitForResponse(response => response.url().endsWith('/learning/current'));
   await page.goto('/yunqi/year');

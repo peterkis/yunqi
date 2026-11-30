@@ -290,50 +290,82 @@ test('tab feedback settles on the latest selection when reversed mid-flight', as
   const nav = page.getByRole('navigation', { name: '视图', exact: true });
   await expectIndicatorAligned(page, nav);
   const last = nav.getByRole('link', { name: '体质量表' });
+  const indicator = nav.locator('.motion-segment-indicator');
   if (motionMode !== 'full') {
     await last.press('Enter');
     await expect(last).toHaveAttribute('aria-current', 'page');
-    await expect(nav.locator('.ds-segmented-nav__thumb')).toHaveCSS('animation-name', 'none');
+    await expect(nav).toHaveAttribute('data-indicator-animated', 'false');
     await expectIndicatorAligned(page, nav);
     return;
   }
-  // Seek the live CSS animations inside the start event so frame-rate variance
-  // cannot hide a short recoil. Reverse the actual navigation at its first peak.
-  const frames = await nav.evaluateHandle(track => {
-    const samples = [];
-    const indicator = track.querySelector('.motion-segment-indicator');
-    track.addEventListener('animationstart', event => {
-      if (event.animationName !== 'nav-thumb-settle') return;
-      const thumb = event.target;
-      const squash = thumb.getAnimations().find(animation => animation.animationName === event.animationName);
-      const slide = indicator.getAnimations().find(animation => animation.transitionProperty === 'transform');
-      if (!slide || !squash) { samples.push({ missingMotion: true }); return; }
-      const link = track.querySelector('[aria-current="page"]');
-      const target = link.getBoundingClientRect();
-      const frame = fraction => {
-        for (const animation of [slide, squash]) animation.currentTime = animation.effect.getTiming().duration * fraction;
-        return { offset: indicator.getBoundingClientRect().x - target.x, scale: getComputedStyle(thumb).scale };
-      };
-      samples.push({ label: link.textContent, moving: frame(.30), peak: frame(.62) });
-      if (samples.length === 1) track.querySelector('a').click();
-    });
-    return samples;
+  // Sample the rendered edges in the same frame. Reverse before reaching the
+  // far target, then verify the thumb retains momentum and the latest selection.
+  const trace = await nav.evaluateHandle(track => {
+    const pill = track.querySelector('.motion-segment-indicator');
+    const links = [...track.querySelectorAll('a')];
+    const home = links[0].getBoundingClientRect();
+    const frames = [];
+    let reversed = false;
+    function sample() {
+      const rect = pill.getBoundingClientRect();
+      frames.push({ x: rect.left - home.left, width: rect.width, height: rect.height,
+        selected: track.querySelector('[aria-current="page"]').textContent });
+      if (!reversed && frames.at(-1).x > 24) {
+        reversed = true;
+        links[0].click();
+      }
+      if (frames.length < 240 && (!reversed || track.dataset.indicatorAnimated === 'true')) requestAnimationFrame(sample);
+    }
+    requestAnimationFrame(sample);
+    return { frames, width: home.width, height: home.height };
   });
   try {
     await last.press('Enter');
-    await expect.poll(() => frames.evaluate(samples => samples.length)).toBe(2);
-    const samples = await frames.jsonValue();
-    await testInfo.attach('tab-rebound-frames', { body: JSON.stringify(samples), contentType: 'application/json' });
-    expect(samples.map(sample => sample.label)).toEqual(['体质量表', '当下运气']);
-    for (const sample of samples) {
-      expect(sample.moving.scale).toBe('1 0.98');
-      expect(sample.peak.scale).toBe('0.98 1');
-    }
-    expect(samples[0].peak.offset).toBeGreaterThan(0.5);
-    expect(samples[1].peak.offset).toBeLessThan(-0.5);
     await expect(nav.getByRole('link', { name: '当下运气' })).toHaveAttribute('aria-current', 'page');
+    await expect.poll(() => trace.evaluate(t => t.frames.some(f => f.selected === '体质量表'))).toBe(true);
+    await expect(nav).toHaveAttribute('data-indicator-animated', 'false');
     await expectIndicatorAligned(page, nav);
-  } finally { await frames.dispose(); }
+    const { frames, width, height } = await trace.jsonValue();
+    await testInfo.attach('tab-rebound-frames', { body: JSON.stringify(frames), contentType: 'application/json' });
+    expect(frames.some(f => f.width > width * 1.05 && f.height < height * .99)).toBe(true);
+    const returned = frames.filter(f => f.selected === '当下运气' && f.x > 5);
+    expect(returned.length).toBeGreaterThan(1);
+    expect(Math.max(...returned.map(f => f.x))).toBeGreaterThan(returned[0].x);
+    await last.hover();
+    await page.mouse.down();
+    try {
+      await expect.poll(async () => (await indicator.boundingBox()).height / height).toBeLessThan(.975);
+    } finally { await page.mouse.up(); }
+    await expect(nav).toHaveAttribute('data-indicator-animated', 'false');
+    await expectIndicatorAligned(page, nav);
+    const bounds = await nav.evaluate(async track => {
+      const links = [...track.querySelectorAll('a')];
+      const pill = track.querySelector('.motion-segment-indicator');
+      const rail = track.getBoundingClientRect();
+      const samples = [];
+      async function move(index, interrupt) {
+        const target = links[index];
+        target.click();
+        for (let i = 0; i < 200; i++) {
+          await new Promise(requestAnimationFrame);
+          const rect = pill.getBoundingClientRect();
+          samples.push({ left: rect.left - rail.left, right: rail.right - rect.right });
+          if (target.getAttribute('aria-current') !== 'page') continue;
+          if (interrupt ? rect.left < rail.x + rail.width / 2 : track.dataset.indicatorAnimated === 'false') return;
+        }
+        throw new Error('Segment travel did not reach its expected position');
+      }
+      await move(0, false);
+      await move(2, false);
+      await move(0, true);
+      await move(2, false);
+      return { minLeft: Math.min(...samples.map(v => v.left)), minRight: Math.min(...samples.map(v => v.right)), frames: samples.length };
+    });
+    await testInfo.attach('tab-track-bounds', { body: JSON.stringify(bounds), contentType: 'application/json' });
+    expect(bounds.minLeft).toBeGreaterThanOrEqual(0);
+    expect(bounds.minRight).toBeGreaterThanOrEqual(0);
+    await expectIndicatorAligned(page, nav);
+  } finally { await trace.dispose(); }
 });
 
 test('segmented indicators align after selection and narrow resize across tabs, reading scopes and sex', async ({ page, motionMode }, testInfo) => {
@@ -356,12 +388,9 @@ test('segmented indicators align after selection and narrow resize across tabs, 
       await expect(page.getByRole('textbox', { name: '年龄' })).toBeFocused();
     } else await expect(page.getByRole('main')).toBeFocused();
     await expect.poll(() => page.getByRole('main').evaluate(element => element.scrollTop)).toBe(0);
-    await expect(tabs.locator('.motion-segment-indicator')).toHaveCSS('transition-duration', motionMode === 'full' ? '0.18s, 0.18s' : '0s');
-    const thumb = tabs.locator('.ds-segmented-nav__thumb');
-    await expect(thumb).toHaveCSS('animation-name', motionMode === 'full' ? 'nav-thumb-settle' : 'none');
-    if (motionMode === 'full') await expect(thumb).toBeVisible();
+    await expect(tabs.locator('.motion-segment-indicator')).toBeVisible();
     await checkResize(tabs);
-    await expect(thumb).toHaveCSS('animation-name', 'none');
+    await expect(tabs).toHaveAttribute('data-indicator-animated', 'false');
     // Inspect retained-session rectangles after navigation and resize settle.
     await waitForAnimations(page);
     const hiddenSessions = page.locator('.retained-session[hidden]');

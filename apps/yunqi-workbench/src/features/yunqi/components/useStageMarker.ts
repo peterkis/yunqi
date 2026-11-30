@@ -1,0 +1,46 @@
+import { useEffect, useRef } from 'react';
+import { useSessionVisible } from '../../../components/layout/SessionVisibility';
+
+/** Draw on crossing the reading line. Keep the ink until the name leaves below the panel. */
+export function useStageMarker(currentStepIndex: number) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const visible = useSessionVisible();
+  useEffect(() => {
+    const target = heading.current;
+    const root = target?.closest('main');
+    if (!target || !visible) return;
+    if (!root || typeof IntersectionObserver === 'undefined') {
+      target.dataset.marked = 'true';
+      return () => { delete target.dataset.marked; };
+    }
+    const bounds = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting && entry.rootBounds && entry.boundingClientRect.top >= entry.rootBounds.bottom) {
+        delete target.dataset.marked;
+      }
+    }, { root });
+    bounds.observe(target);
+
+    let entrance: IntersectionObserver | undefined;
+    let height = -1;
+    function observeReadingLine() {
+      if (!root || !target || height === root.clientHeight) return;
+      height = root.clientHeight;
+      entrance?.disconnect();
+      // Percentage rootMargins are relative to width, even on the vertical axis.
+      entrance = new IntersectionObserver(([entry]) => {
+        if (entry.isIntersecting && entry.boundingClientRect.height > 0) target.dataset.marked = 'true';
+      }, { root, rootMargin: `0px 0px -${height * 0.2}px 0px` });
+      entrance.observe(target);
+    }
+    observeReadingLine();
+    const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(observeReadingLine);
+    resize?.observe(root);
+    return () => {
+      bounds.disconnect();
+      entrance?.disconnect();
+      resize?.disconnect();
+      delete target.dataset.marked;
+    };
+  }, [currentStepIndex, visible]);
+  return heading;
+}
