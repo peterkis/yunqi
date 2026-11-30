@@ -55,8 +55,6 @@
   white-space: nowrap;
 }
 
-/* Four visible rows preserve the reference menu's dimensions, while the
-   native picker owns the complete range, type-ahead and keyboard focus. */
 .drilldown-year-navigation {
   display: flex;
   flex-wrap: wrap;
@@ -127,8 +125,8 @@
   .drilldown-year-selector select::picker(select) {
     box-sizing: border-box;
     width: anchor-size(width);
-    height: 112px;
-    max-height: min(112px, 50dvh);
+    height: 190px; /* Seven 26px rows plus padding and border. */
+    max-height: 50dvh;
     margin-block: 6px;
     padding: 3px;
     overflow-y: auto;
@@ -363,9 +361,7 @@
 }
 
 .drilldown-stage-selector__range {
-  display: grid;
-  min-width: 0;
-  gap: var(--space-1);
+  white-space: nowrap;
   color: var(--ink-tertiary);
   font-size: var(--ts-small);
   line-height: var(--type-meta-line);

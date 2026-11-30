@@ -1,11 +1,11 @@
 import { test, expect, loadCurrent, settle, screenshot, expectPanelLayout, waitForAnimations } from './fixtures.mjs';
 import { expectMoreRows } from './consistency-helpers.mjs';
 
-test('annual year picker opens four rows, preserves cancelled choices and commits native keyboard selection', async ({ page, motionMode }) => {
-  await page.goto('/yunqi/year/2024');
+test('annual year picker opens seven full rows, preserves cancelled choices and commits native keyboard selection', async ({ page, motionMode }) => {
+  await page.goto('/yunqi/year/2050');
   const field = page.getByRole('combobox', { name: '分析年份' });
   const value = page.locator('.drilldown-year-selector__value');
-  await expect(field).toHaveValue('2024');
+  await expect(field).toHaveValue('2050');
   await field.click();
   await expect.poll(() => field.evaluate(node => node.matches(':open'))).toBe(true);
   const metrics = await field.evaluate(node => {
@@ -17,19 +17,19 @@ test('annual year picker opens four rows, preserves cancelled choices and commit
       timing: picker.transitionDuration.split(',')[0].trim(),
     };
   });
-  expect(metrics).toMatchObject({ width: 260, height: 38, listWidth: 260, listHeight: 112, rowHeight: 26 });
+  expect(metrics).toMatchObject({ width: 260, height: 38, listWidth: 260, listHeight: 190, rowHeight: 26 });
   expect(metrics.timing).toBe(motionMode === 'full' ? '0.25s' : '0s');
   await expect.poll(() => field.evaluate(node => {
-    const top = node.getBoundingClientRect().bottom + 6;
     return Array.from(node.options).filter(option => {
       const row = option.getBoundingClientRect();
-      return row.top >= top && row.bottom <= top + 112;
+      const x = (row.left + row.right) / 2;
+      return [row.top + 1, row.bottom - 1].every(y => option.contains(document.elementFromPoint(x, y)));
     }).length;
-  })).toBe(4);
+  })).toBe(7);
   await page.keyboard.press('End');
   await page.keyboard.press('Escape');
   await expect(field).toBeFocused();
-  await expect(field).toHaveValue('2024');
+  await expect(field).toHaveValue('2050');
   await field.press('Space');
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
@@ -146,6 +146,37 @@ test('panel stage selection keeps six single-column choices above nearby detail 
   const detail = page.getByRole('region', { name: '已选择：三之气', exact: true });
   await expect(detail).toBeVisible();
   await waitForAnimations(page);
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 400]) {
+    await page.setViewportSize({ width, height: 860 });
+    const rows = await page.locator('.drilldown-stage-selector__option').evaluateAll(options =>
+      options.map(option => {
+        const textBounds = node => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return range.getBoundingClientRect();
+        };
+        const name = textBounds(option.querySelector('strong'));
+        const [start, end] = [...option.querySelectorAll('time')].map(textBounds);
+        const row = option.getBoundingClientRect();
+        return {
+          label: option.querySelector('strong').textContent,
+          lineOffset: end.top - start.top,
+          nameGap: start.left - name.right,
+          timeGap: end.left - start.right,
+          rightInset: Math.min(row.right, document.documentElement.clientWidth) - end.right,
+        };
+      }),
+    );
+    expect(rows).toHaveLength(6);
+    for (const row of rows) {
+      const context = `${width}px ${row.label}`;
+      expect(Math.abs(row.lineOffset), `${context} boundaries share a line`).toBeLessThan(1);
+      expect(row.nameGap, `${context} label does not overlap its range`).toBeGreaterThan(0);
+      expect(row.timeGap, `${context} has room for its range arrow`).toBeGreaterThan(0);
+      expect(row.rightInset, `${context} end time fits inside its visible row`).toBeGreaterThan(0);
+    }
+  }
   const selector = await page.locator('.drilldown-stage-selector__options').boundingBox();
   const detailBox = await detail.boundingBox();
   const choices = await page.locator('.drilldown-stage-selector__option').all();

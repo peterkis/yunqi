@@ -1,4 +1,5 @@
 import { expect, loadCurrent, test, waitForAnimations } from './fixtures.mjs';
+import { expectTextContrast } from './visual-assertions.mjs';
 
 async function placeName(name, ratio) {
   await name.evaluate((node, position) => {
@@ -25,17 +26,40 @@ test('only the current qi and movement names draw at 80% and reset below the scr
     await placeName(name, 1.1);
     await expect(name).not.toHaveAttribute('data-marked', 'true');
     await placeName(name, 0.87);
-    await expect(name).toHaveCSS('background-size', '0px 11px');
+    await expect(name).toHaveCSS('background-size', '0px 100%');
+    const before = await name.boundingBox();
     await placeName(name, 0.77);
     await expect(name).toHaveAttribute('data-marked', 'true');
     await expect(name).toHaveCSS('transition-duration', motionMode === 'full' ? '0.8s' : '0s');
-    await expect(name).toHaveCSS('background-size', '100% 11px');
+    await expect(name).toHaveCSS('background-size', '100% 100%');
+    const after = await name.boundingBox();
+    expect(after).toMatchObject({ x: before.x, width: before.width, height: before.height });
     await expect(section.locator('h3[data-marked]')).toHaveCount(1);
     await placeName(name, 0.9);
-    await expect(name).toHaveCSS('background-size', '100% 11px');
+    await expect(name).toHaveCSS('background-size', '100% 100%');
     await placeName(name, 1.1);
     await expect(name).not.toHaveAttribute('data-marked', 'true');
     await placeName(name, 0.77);
     await expect(name).toHaveAttribute('data-marked', 'true');
+  }
+});
+
+test('both current stage badges use the current node color and readable text in each theme', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await loadCurrent(page);
+  await page.locator('.current-all-stages > summary').click();
+  for (const theme of ['light', 'dark']) {
+    if (theme === 'dark') await page.getByRole('button', { name: '切换至深色主题' }).click();
+    await expect(page.locator('.theme-root')).toHaveAttribute('data-theme', theme);
+    await waitForAnimations(page);
+    const badges = page.locator('.current-stage-row .current-stage-badge');
+    await expect(badges).toHaveText(['当前', '正在此段']);
+    // Compare the resolved foreground of the current navigation node with each badge's fill.
+    const currentLabel = page.locator('.current-stage-navigation [aria-current="step"] .current-stage-navigation__label').first();
+    const color = await currentLabel.evaluate(node => getComputedStyle(node).color);
+    for (const badge of await badges.all()) {
+      await expect(badge).toHaveCSS('background-color', color);
+      await expectTextContrast(badge);
+    }
   }
 });

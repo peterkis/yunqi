@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import { InfoCard } from '../../../../components/design/InfoCard';
 import { InlineText } from '../../../../components/design/InlineText';
-import { YunQiTimeDisplay } from '../../../../components/time/YunQiTimeDisplay';
+import { YunQiTimeRange } from '../../../../components/time/YunQiTimeDisplay';
 import type {
   SixQiStageTuple,
   SixQiStageViewModel,
@@ -43,8 +43,7 @@ export function AnnualSixQiSelector({
               />
               <strong>{stage.name}</strong>
               <span className="drilldown-stage-selector__range">
-                <YunQiTimeDisplay value={stage.start} variant="compact" />
-                <span>→ <YunQiTimeDisplay value={stage.end} variant="compact" /></span>
+                <YunQiTimeRange start={stage.start} end={stage.end} />
               </span>
               <span className="visually-hidden" id={`${groupName}-${stage.index}-range`}>
                 开始 {stage.start.localTime.slice(5, 16).replace('T', ' ')}，结束 {stage.end.localTime.slice(5, 16).replace('T', ' ')}；精确边界见计算说明与版本
