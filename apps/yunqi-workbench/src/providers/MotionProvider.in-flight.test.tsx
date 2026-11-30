@@ -49,6 +49,7 @@ function expectState(level: string, reason: string) {
 }
 beforeEach(() => {
   vi.useFakeTimers(); localStorage.clear(); sessionStorage.clear();
+  localStorage.setItem('yunqi-motion', 'auto');
   sessionStorage.setItem('yunqi-motion-frame-rate', 'full');
   window.history.replaceState({}, '', '/yunqi/current');
   frames.clear(); observers.length = 0; animations.length = 0; nextHandle = 0;

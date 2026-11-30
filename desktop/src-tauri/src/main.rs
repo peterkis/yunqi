@@ -24,7 +24,7 @@ fn change_mode(window: &WebviewWindow, mode: dock::ModeAction) -> Result<(), &'s
 }
 
 #[tauri::command]
-async fn set_collapsed(window: WebviewWindow, collapsed: bool) -> Result<(), &'static str> {
+async fn set_collapsed(window: WebviewWindow, collapsed: bool, shape: Option<dock::NotchShape>, epoch: Option<u64>) -> Result<(), &'static str> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let target = window.clone();
     window
@@ -32,10 +32,29 @@ async fn set_collapsed(window: WebviewWindow, collapsed: bool) -> Result<(), &'s
             let result = target
                 .hwnd()
                 .map_err(|_| "无法读取侧栏窗口")
-                .and_then(|hwnd| dock::set_collapsed(hwnd.0, collapsed));
-            if result.is_ok() {
-                let _ = target.set_skip_taskbar(collapsed);
-            }
+                .and_then(|hwnd| {
+                    dock::set_collapsed(hwnd.0, collapsed, shape, epoch, |skip| {
+                        target
+                            .set_skip_taskbar(skip)
+                            .map_err(|_| "无法更新任务栏状态")
+                    })
+                });
+            let _ = tx.send(result);
+        })
+        .map_err(|_| "窗口无法响应")?;
+    rx.await.map_err(|_| "窗口已关闭")?
+}
+
+#[tauri::command]
+async fn set_notch_frame(window: WebviewWindow, frame: dock::NotchFrame) -> Result<bool, &'static str> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let target = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let result = target
+                .hwnd()
+                .map_err(|_| "无法读取窗口")
+                .and_then(|hwnd| dock::set_notch_frame(hwnd.0, frame));
             let _ = tx.send(result);
         })
         .map_err(|_| "窗口无法响应")?;
@@ -89,7 +108,9 @@ async fn resize_panel_height(window: WebviewWindow, step: Option<i32>) -> Result
 fn drag_window(window: WebviewWindow) {
     let target = window.clone();
     let _ = window.run_on_main_thread(move || {
-        let _ = target.start_dragging();
+        if !dock::collapsed() {
+            let _ = target.start_dragging();
+        }
     });
 }
 
@@ -131,6 +152,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             service::calculate,
             set_collapsed,
+            set_notch_frame,
             window_pin,
             resize_panel_height,
             drag_window,

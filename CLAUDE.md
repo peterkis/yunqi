@@ -55,6 +55,6 @@ The Windows application calls the Rust engine in `native/src` through Tauri IPC.
 
 For typography changes, follow the [local font-loading contract](docs/design/README.md#工作台离线字体). The Workbench ships small UI fonts and their complete offline fallbacks.
 
-UI design (since the 2026-11-17 refactor) is defined only by `docs/design/README.md`: design-system spec and tokens in `docs/design/design-system/`, the offline prototype in `docs/design/prototypes/`. Pre-refactor Workbench layouts/styles are demos — don't reuse them. Design elements beyond current authorization (HIS patient data, writing to the medical record, host docking) are listed there and need explicit user approval first.
+Start UI work with the [design index](docs/design/README.md). The Workbench panel and mini-app use the [general design system](docs/design/design-system/README.md). For the LCD desktop notch, including its progress ring, optical alignment and borderless controls, read the [notch visual and interaction spec](docs/design/notch/README.md) and its [scoped tokens](docs/design/notch/tokens.json). Keep notch colors, type, geometry and motion in that scope. The offline prototype lives in `docs/design/prototypes/`. HIS patient data and medical-record writes still require explicit authorization.
 
 Root `scripts/` hold the governance checkers (time, contract dependencies, workbench boundaries, project guidance) and contract generation/freeze; their tests are in root `tests/*.test.mjs`. Browser acceptance writes per-run reports to `.artifacts/browser/` (see `tests/browser/README.md`).

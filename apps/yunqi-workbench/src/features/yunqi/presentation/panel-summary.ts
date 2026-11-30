@@ -1,29 +1,46 @@
-import type { LearningRelationViewModel } from './map-learning';
-import type { SixQiStageViewModel, YunQiYearSummaryViewModel } from './view-model';
+import type { ScopedLearningRelation } from './map-learning';
+import type { ElementKind, SixQiStageViewModel, YunQiYearSummaryViewModel } from './view-model';
+import { mapMovementElement, mapQiElement } from './visual-mappings';
 
 export interface PanelSummaryViewModel {
+  readonly year: number;
   readonly ganzhi: string;
   readonly annual: string;
+  readonly yearElement: ElementKind;
+  readonly yearProgress?: number;
+  readonly sitian: string;
+  readonly sitianElement: ElementKind;
+  readonly zaiquan: string;
+  readonly zaiquanElement: ElementKind;
   readonly stage?: string;
-  readonly relation?: {
-    readonly label: string;
-    readonly explanation: string;
-    readonly tone: 'favorable' | 'adverse' | 'neutral';
+  readonly guestQi?: string;
+  readonly guestElement?: ElementKind;
+  readonly relation?: Pick<ScopedLearningRelation, 'label' | 'badgeLabel' | 'explanation'> & {
+    /** The current qi mapper supplies its teaching tone. Alert requires an explicit signal. */
+    readonly tone: ScopedLearningRelation['tone'] | 'alert';
   };
 }
 
 export function mapPanelSummary(
   summary: YunQiYearSummaryViewModel,
-  current?: { readonly step: SixQiStageViewModel; readonly relation: LearningRelationViewModel },
+  current?: { readonly step: SixQiStageViewModel; readonly relation: ScopedLearningRelation },
 ): PanelSummaryViewModel {
   return {
+    year: summary.year,
+    yearProgress: summary.yearProgress,
     ganzhi: summary.stemBranch.ganzhi,
-    annual: `${summary.suiYun.element}运${summary.suiYun.state} · ${summary.sitian}司天 · ${summary.zaiquan}在泉`,
-    stage: current ? `${current.step.name} · 客气${current.step.guestQi}` : undefined,
-    relation: current ? {
-      label: current.relation.label,
-      explanation: current.relation.explanation,
-      tone: current.relation.tone,
-    } : undefined,
+    annual: `${summary.suiYun.element}运${summary.suiYun.state}`,
+    yearElement: mapMovementElement(summary.suiYun.element),
+    sitian: summary.sitian,
+    sitianElement: mapQiElement(summary.sitian),
+    zaiquan: summary.zaiquan,
+    zaiquanElement: mapQiElement(summary.zaiquan),
+    stage: current?.step.name,
+    guestQi: current?.step.guestQi,
+    guestElement: current && mapQiElement(current.step.guestQi),
+    relation: current && {
+      label: current.relation.label, badgeLabel: current.relation.badgeLabel,
+      explanation: current.relation.explanation, tone: current.relation.tone,
+    },
   };
 }

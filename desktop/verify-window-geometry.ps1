@@ -1,5 +1,5 @@
 # Only for the interactive, isolated Windows test desktop.
-param([Parameter(Mandatory)][ValidateSet('Legacy','Upgrade','Default','Restore','RestoreEdge','Colors')][string]$Phase)
+param([Parameter(Mandatory)][ValidateSet('Legacy','Upgrade','Default','Restore','RestoreEdge','Colors','Notch')][string]$Phase)
 $ErrorActionPreference='Stop'
 $out=$env:YUNQI_TEST_EVIDENCE
 $exe = if ($env:YUNQI_TEST_EXE) { (Resolve-Path $env:YUNQI_TEST_EXE).Path } else { (Resolve-Path (Join-Path $PSScriptRoot 'src-tauri/target/release/yunqi-sidebar.exe')).Path }
@@ -10,12 +10,67 @@ using System.Diagnostics;
 using System.Threading;
 using System.Windows.Forms;
 using System.Runtime.InteropServices;
+public sealed class InputBackdrop : Form {
+ public int Presses {get; private set;}
+ protected override bool ShowWithoutActivation {get{return true;}}
+ protected override void OnMouseDown(MouseEventArgs e){
+   if(e.Button==MouseButtons.Left)Presses++;
+   base.OnMouseDown(e);
+ }
+}
 public static class Probe {
  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L,T,R,B; public int W{get{return R-L;}}public int H{get{return B-T;}} }
  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Rect r);
+ [DllImport("user32.dll")] static extern int GetWindowRgn(IntPtr h,IntPtr region);
+ [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l,int t,int r,int b);
+ [DllImport("gdi32.dll")] static extern int GetRgnBox(IntPtr region,out Rect bounds);
+ [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr handle);
+ [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,uint flags);
+ [DllImport("user32.dll", SetLastError=true)] static extern IntPtr SendMessageTimeout(IntPtr h,uint message,UIntPtr w,IntPtr l,uint flags,uint timeout,out UIntPtr result);
+ [DllImport("dwmapi.dll")] static extern int DwmFlush();
+ public static void PlaceBeneath(IntPtr backdrop,IntPtr main){
+   if(!SetWindowPos(backdrop,main,0,0,0,0,0x13))throw new Exception("Cannot place test backdrop");
+   DwmFlush();
+ }
+ public static void ActivateNonClient(IntPtr h,int active){
+   UIntPtr result;
+   if(SendMessageTimeout(h,0x86,new UIntPtr((uint)active),IntPtr.Zero,2,2000,out result)==IntPtr.Zero)throw new Exception("Notch did not process WM_NCACTIVATE");
+   DwmFlush();
+ }
+ public static Rect RegionBounds(IntPtr hwnd){
+   var region=CreateRectRgn(0,0,0,0);
+   if(region==IntPtr.Zero)throw new Exception("Cannot allocate region probe");
+   try{
+     Rect bounds;
+     if(GetWindowRgn(hwnd,region)<=1 || GetRgnBox(region,out bounds)<=1)return new Rect();
+     return bounds;
+   }finally{DeleteObject(region);}
+ }
  [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a,uint n,out Rect r,uint f);
  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+ [StructLayout(LayoutKind.Sequential)] public struct Pt { public int X,Y; public Pt(int x,int y){X=x;Y=y;} }
+ [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Pt point);
+ [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string name,string title);
+ [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint process);
+ [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+ public static IntPtr Shadow(int expectedProcess){
+   var hwnd=FindWindow("STATIC","YunQi Notch Shadow");
+   uint owner;
+   return hwnd!=IntPtr.Zero && GetWindowThreadProcessId(hwnd,out owner)!=0 && owner==expectedProcess ? hwnd : IntPtr.Zero;
+ }
+ public static bool ClickReaches(InputBackdrop back,int x,int y){
+   var before=back.Presses;
+   if(!SetCursorPos(x,y))throw new Exception("Cannot move pointer to backdrop probe");
+   mouse_event(2,0,0,0,UIntPtr.Zero);
+   try{
+     var sw=Stopwatch.StartNew();
+     while(back.Presses==before && sw.ElapsedMilliseconds<750){Application.DoEvents();Thread.Sleep(1);}
+     return back.Presses==before+1;
+   }finally{mouse_event(4,0,0,0,UIntPtr.Zero);Application.DoEvents();}
+ }
+ [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h,uint flags);
+ public static IntPtr Hit(int x,int y){return GetAncestor(WindowFromPoint(new Pt(x,y)),2);}
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint data,UIntPtr extra);
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -48,7 +103,7 @@ do {
 $hwnd=$proc.MainWindowHandle
 $work=[Probe]::Work()
 $dpi=[Probe]::GetDpiForWindow($hwnd)
-function Px([int]$dip){[int][Math]::Round($dip*$dpi/96)}
+function Px([double]$dip){[int][Math]::Round($dip*$dpi/96)}
 function Bounds { [Probe]::Bounds($hwnd) }
 function Require([bool]$ok,[string]$message){if(!$ok){throw $message};Write-Output "PASS $message"}
 function MovePointer([int]$x,[int]$y){$null=[Probe]::SetCursorPos($x,$y)}
@@ -109,34 +164,165 @@ if($Phase -eq 'Colors'){
  exit
 }
 if($Phase -eq 'Legacy') {
- Ui collapse
+ Ui legacy-collapse
  DragPill ($work.L+(Px 150)) ($work.T+(Px 80))
  $pill=Bounds
  $visual=[pscustomobject]@{Left=$pill.L+(Px 12);Top=$pill.T+(Px 10)}
  $visual | ConvertTo-Json | Set-Content "$out\old-pill.json"
- Ui expand; DragTitle ($work.L+(Px 320)) ($work.T+2)
+ Ui legacy-expand; DragTitle ($work.L+(Px 320)) ($work.T+2)
  Picture 'before' light $darkBg $false; Picture 'before' dark $brightBg $false
  Enter; Ui light; DragTitle ($work.L+(Px 100)) ($work.T+(Px 45))
  exit
 }
-if($Phase -eq 'Upgrade'){
+function RequireNotch([ValidateSet('compact','preview')][string]$state) {
+ Ui "$state-settled"
+ $width=if($state -eq 'compact'){187.6}else{372}
+ $ears=if($state -eq 'compact'){14}else{20}
+ $height=if($state -eq 'compact'){36}else{168}
+ $r=Bounds
+ $region=[Probe]::RegionBounds($hwnd)
+ # A binary region samples the flared ear at pixel centers. Its two-pixel
+ # antialias fringe is in physical pixels, even on scaled displays.
+ Require ($region.W -ge (Px $width) -and $region.W -le (Px ($width+$ears))+5) "$state region includes the body and fits its flared ears"
+ Require ([Math]::Abs($region.H-(Px $height)-2) -le 1) "$state region leaves two physical pixels for antialiasing"
+ Require ([Math]::Abs($r.W-(Px 416)) -le 1 -and [Math]::Abs($r.H-(Px 184)) -le 1) 'stable 416x184 DIP native notch host'
+ Require ([Math]::Abs($region.L+$region.R-$r.W) -le 2 -and $region.T -eq 0) "$state hit region centered on the host top"
+ $screen=[Windows.Forms.Screen]::FromHandle($hwnd).Bounds
+ Require ([Math]::Abs($r.L+$r.W/2-($screen.Left+$screen.Width/2)) -le 1 -and $r.T -eq $screen.Top) 'notch centered on physical monitor top'
+}
+function TestNotchActivationFringe {
+ # The two physical pixels reserved for WebView antialiasing must not expose
+ # the Windows active/inactive caption painted underneath the transparent SVG.
+ $r=Bounds
+ $cx=$r.L+[int]($r.W/2)
+ $bg=[Drawing.Color]::FromArgb(67,83,99)
+ $back=New-Object Windows.Forms.Form
+ try {
+   $back.FormBorderStyle='None';$back.StartPosition='Manual';$back.ShowInTaskbar=$false
+   $back.BackColor=$bg
+   $back.Bounds=[Drawing.Rectangle]::new($r.L-8,$r.T,$r.W+16,(Px 40))
+   $back.Show()
+   [Windows.Forms.Application]::DoEvents()
+   [Probe]::PlaceBeneath($back.Handle,$hwnd)
+   foreach($active in @(1,0)) {
+     [Probe]::ActivateNonClient($hwnd,$active)
+     [Windows.Forms.Application]::DoEvents()
+     $image=[Drawing.Bitmap]::new($r.W+16,(Px 26))
+     $canvas=[Drawing.Graphics]::FromImage($image)
+     try {
+       $canvas.CopyFromScreen($r.L-8,$r.T,0,0,$image.Size)
+       $y=Px 16
+       Require ($image.GetPixel(1,$y).ToArgb() -eq $bg.ToArgb()) 'native activation probe backdrop is visible'
+       $middle=$cx-$r.L+8
+       foreach($x in @(($middle-(Px 93.8)-2),($middle+(Px 93.8)+1))) {
+         $pixel=$image.GetPixel($x,$y)
+         foreach($channel in @('R','G','B')) {
+           if($pixel.$channel -gt $bg.$channel+4){throw "Windows caption bled through transparent notch at ($x,$y), active=$active, pixel=$($pixel.Name)"}
+         }
+       }
+       Require ($image.GetPixel($middle,1).GetBrightness() -lt .12) 'notch remains painted during native activation'
+     } finally {$canvas.Dispose();$image.Dispose()}
+   }
+   Write-Output 'PASS both native activation states preserve the antialias fringe'
+ } finally {$back.Close();$back.Dispose()}
+}
+function RequirePassThrough([InputBackdrop]$back,[int]$x,[int]$y,[string]$label) {
+ Require ([Probe]::ClickReaches($back,$x,$y)) "$label delivered a physical mouse-down to the known backdrop"
+}
+if($Phase -eq 'Notch'){
+ $panel=Bounds
+ $screen=[Windows.Forms.Screen]::FromHandle($hwnd).Bounds
+ $center=$screen.Left+[int]($screen.Width/2)
+ $back=New-Object InputBackdrop
+ $back.FormBorderStyle='None';$back.StartPosition='Manual';$back.ShowInTaskbar=$false
+ $back.BackColor=$brightBg
+ $back.Bounds=[Drawing.Rectangle]::new($center-(Px 275),$screen.Top,(Px 550),(Px 250))
+ Ui standard-motion
  Ui collapse
- $path="$out\pill-upgraded.json";Ui pill $path
- $box=Get-Content $path -Raw | ConvertFrom-Json
- $old=Get-Content "$out\old-pill.json" -Raw|ConvertFrom-Json; $r=Bounds
- Require (([Math]::Abs($r.L+(Px $box.x)-$old.Left) -le 1) -and ([Math]::Abs($r.T+(Px $box.y)-$old.Top) -le 1)) 'old manual visible pill anchor preserved'
+ try{
+   RequireNotch compact
+   TestNotchActivationFringe
+   $back.Show()
+   [Windows.Forms.Application]::DoEvents()
+   $canvas=Bounds
+   Ui watch-viewport
+   foreach($state in @('compact','preview','compact')){
+     if($state -eq 'preview'){
+       MovePointer $center $screen.Top
+       RequireNotch preview
+     }
+     $r=Bounds
+     Require ($r.L -eq $canvas.L -and $r.T -eq $canvas.T -and $r.R -eq $canvas.R -and $r.B -eq $canvas.B) "$state keeps the original native canvas bounds"
+     $half=if($state -eq 'compact'){93.8}else{186}
+     $height=if($state -eq 'compact'){36}else{168}
+     $shadow=[Probe]::Shadow($proc.Id)
+     if($state -eq 'preview'){
+       Require ($shadow -ne [IntPtr]::Zero -and [Probe]::IsWindowVisible($shadow)) 'preview has a live shadow above the backdrop'
+       [Probe]::PlaceBeneath($back.Handle,$shadow)
+     }else{
+       [Probe]::PlaceBeneath($back.Handle,$hwnd)
+     }
+     $left=$center-(Px $half)
+     $right=$center+(Px $half)
+     $bottom=$r.T+(Px $height)
+     Require ([Probe]::Hit($center,$r.T) -eq $hwnd) 'physical top row belongs to the notch'
+     foreach($x in @(($left-(Px 2)),($right+(Px 1)))){
+       Require ([Probe]::Hit($x,$r.T+(Px 1)) -eq $hwnd) 'painted ear is interactive'
+     }
+     foreach($x in @(($left-(Px 7)),($right+(Px 7)))){
+       RequirePassThrough $back $x ($r.T+(Px 9)) 'transparent ear cutout'
+       if($state -eq 'preview'){MovePointer $center $screen.Top}
+     }
+     foreach($x in @(($left-(Px 4)),($right+(Px 4)))){
+       RequirePassThrough $back $x ($bottom-1) 'transparent bottom cutout'
+       if($state -eq 'preview'){MovePointer $center $screen.Top}
+     }
+     Require ([Probe]::Hit($center,$bottom-2) -eq $hwnd) 'bottom center remains interactive'
+     RequirePassThrough $back $center ($bottom+(Px 7)) 'transparent area below the body, including any shadow'
+       if($state -eq 'preview'){MovePointer $center $screen.Top}
+     if($state -eq 'compact'){
+       RequirePassThrough $back ($r.L+(Px 8)) $r.T 'left transparent host padding'
+       RequirePassThrough $back ($r.R-(Px 8)) $r.T 'right transparent host padding'
+       RequirePassThrough $back $center ($r.T+(Px 48)) 'lower transparent host padding'
+     }else{
+       MovePointer $center ($screen.Top+(Px 200))
+       RequireNotch compact
+       $until=(Get-Date).AddSeconds(2)
+       do {
+         if([Probe]::Shadow($proc.Id) -eq [IntPtr]::Zero){break}
+         [Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 25
+       }while((Get-Date) -lt $until)
+       Require ([Probe]::Shadow($proc.Id) -eq [IntPtr]::Zero) 'idle compact state releases the shadow window and its GDI allocation'
+     }
+   }
+   Ui check-viewport
+ }finally{$back.Close();$back.Dispose();Ui expand}
+ foreach($point in @(@(85,30),@(208,83),@(330,142),@(21,1))){
+   MovePointer ($center+(Px 230)) ($screen.Top+(Px 110))
+   Ui collapse
+   MovePointer $center $screen.Top
+   RequireNotch preview
+   $r=Bounds
+   $x=$r.L+(Px $point[0]); $y=$r.T+(Px $point[1])
+   Require ([Probe]::Hit($x,$y) -eq $hwnd) "painted surface receives input at $($point -join ',') DIP"
+   MovePointer $x $y
+   [Probe]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+   [Probe]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+   Ui restored
+ }
+ $r=Bounds
+ Require ($r.L -eq $panel.L -and $r.T -eq $panel.T -and $r.W -eq $panel.W -and $r.H -eq $panel.H) 'restored original panel bounds'
+ exit
+}
+if($Phase -eq 'Upgrade'){
+ Ui collapse;RequireNotch compact
  Ui expand;exit
 }
 if($Phase -eq 'Default'){
  $r=Bounds;$max=[Math]::Min((Px 1020),$work.H)
  Require ($r.W -eq (Px 400) -and $r.H -eq $max) "fresh default height $max width $($r.W)"
  if($work.H -le (Px 1020)){Require ($r.T -eq $work.T) 'default fills available work area from top'}
- Ui collapse;$r=Bounds;$path="$out\pill-default.json";Ui pill $path;$box=Get-Content $path -Raw|ConvertFrom-Json
- $screen=[Windows.Forms.Screen]::FromHandle($hwnd).Bounds
- Require ([Math]::Abs($r.L+(Px $box.x)+(Px 200)-($screen.Left+$screen.Width/2)) -le 1) 'visible pill centered on display'
- Require ($r.T+(Px $box.y) -eq $work.T -and $box.height -eq 64 -and $box.width -eq 400) 'visible pill flush with work area'
- DragPill ($work.L+(Px 165)) ($work.T+(Px 70));$r=Bounds
- Require ([Math]::Abs($r.T-($work.T+(Px 70))) -le 2) 'first default-to-manual drag without jump'
+ Ui collapse;RequireNotch compact
  Ui expand
  $r=Bounds; $min=[Math]::Min((Px 680),$work.H)
  Resize ($min-(Px 80));$r=Bounds
@@ -148,8 +334,7 @@ if($Phase -eq 'Default'){
 }
 if($Phase -eq 'Restore'){
  $r=Bounds; Require ([Math]::Abs($r.H-(Px 720)) -le 2) 'manual height restored'
- Ui collapse;$r=Bounds
- Require ([Math]::Abs($r.L-($work.L+(Px 165))) -le 2 -and [Math]::Abs($r.T-($work.T+(Px 70))) -le 2) 'new manual pill restored'
+ Ui collapse;RequireNotch compact
  Ui expand;DragTitle ($work.L+(Px 310)) ($work.T+2)
  Resize (Px 700);Require ([Math]::Abs((Bounds).H-(Px 700)) -le 2) 'can resize while docked'
  Picture 'after' light $darkBg $true; Picture 'after' dark $brightBg $true

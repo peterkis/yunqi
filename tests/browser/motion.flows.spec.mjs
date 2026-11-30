@@ -85,7 +85,7 @@ test('back to top follows the panel and the active classics reader', async ({ pa
   await expect(back).toHaveCount(0);
 });
 
-test('motion matrix preserves current, drilldown, birth, scoring, edit, destruction and capsule focus', async ({ page, motionMode, diagnostics }, testInfo) => {
+test('motion matrix preserves current, drilldown, birth, scoring, edit, destruction and notch focus', async ({ page, motionMode, diagnostics }, testInfo) => {
   const current = await loadCurrent(page);
   await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', expectedMotionLevel(motionMode));
   if (motionMode === 'missing-transition') expect(await page.evaluate(() => 'startViewTransition' in document)).toBe(false);
@@ -129,12 +129,13 @@ test('motion matrix preserves current, drilldown, birth, scoring, edit, destruct
   await confirmConstitutionDestruction(page, true);
   await expect(page).toHaveURL(/\/yunqi\/constitution(?:\?motion=off)?$/);
   await expect(session.getByRole('radio', { name: '男性量表', exact: true })).toBeFocused();
-  await page.getByRole('button', { name: '收起为胶囊条' }).press('Enter');
-  const pill = page.getByRole('button', { name: /^展开运气通/ });
-  await expect(pill).toBeFocused();
-  await expectMotionDurations(page, testInfo, 'pill-durations');
-  await pill.press('Enter');
-  await expect(page.getByRole('button', { name: '收起为胶囊条' })).toBeFocused();
+  await page.getByRole('button', { name: '收起为贴顶刘海' }).press('Enter');
+  const compact = page.getByRole('button', { name: /^速览运气通/ });
+  await expect(compact).toBeFocused();
+  await compact.press('Enter');
+  await expectMotionDurations(page, testInfo, 'notch-durations');
+  await page.getByRole('button', { name: /^展开运气通/ }).press('Enter');
+  await expect(page.getByRole('button', { name: '收起为贴顶刘海' })).toBeFocused();
   await testInfo.attach('motion-functional-oracle', { body: JSON.stringify({
     mode: motionMode, current: current.facts.input.localTime,
     birth: birth.data, assessment,
@@ -164,7 +165,7 @@ test('motion controls express automatic reset, persist manual choice and apply l
   await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', motionMode === 'off' ? 'off' : 'full');
   await expectMotionCopy(page, { level: motionMode === 'off' ? 'off' : 'full', reason: motionMode === 'off' ? 'url' : 'manual', engine });
   await controls.getByRole('radio', { name: '自动', exact: true }).press('Space');
-  expect(await page.evaluate(() => localStorage.getItem('yunqi-motion'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('yunqi-motion'))).toBe('auto');
   await expectMotionCopy(page, { level: expectedMotionLevel(motionMode), reason: automaticReason, engine });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', motionMode === 'off' ? 'off' : 'reduced');
@@ -181,6 +182,42 @@ test('motion controls express automatic reset, persist manual choice and apply l
   await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', motionMode === 'off' ? 'off' : motionMode === 'missing-transition' ? 'reduced' : 'full');
   await expectMotionCopy(page, { level: motionMode === 'off' ? 'off' : motionMode === 'missing-transition' ? 'reduced' : 'full',
     reason: motionMode === 'off' ? 'url' : motionMode === 'missing-transition' ? 'no-view-transition' : 'default', engine });
+});
+
+test.describe('first-run motion preference', () => {
+  test.use({ motionPreference: null, cachedIdleFrames: 'reduced' });
+
+  test('starts in Standard and remembers an explicit Automatic selection after reload', async ({ page, motionMode }) => {
+    await loadCurrent(page);
+    const settings = page.locator('.motion-settings');
+    const root = page.locator('.theme-root');
+    await settings.locator('summary').click();
+    expect(await page.evaluate(() => localStorage.getItem('yunqi-motion'))).toBeNull();
+    await expect(settings.getByRole('radio', { name: '标准', exact: true })).toBeChecked();
+    const initialLevel = motionMode === 'off' ? 'off' : 'full';
+    await expect(root).toHaveAttribute('data-motion', initialLevel);
+    const chevron = settings.locator('.current-more__chevron');
+    await expect(chevron).toHaveCSS('transition-duration', initialLevel === 'full' ? '0.18s' : '0s');
+    const main = page.getByRole('main');
+    await main.hover();
+    await main.evaluate(node => {
+      node.scrollTop = 0;
+      window.firstRunWheel = new Promise(resolve => document.addEventListener('wheel', event => {
+        resolve(event.defaultPrevented && node.classList.contains('lenis-smooth'));
+      }, { once: true, passive: true }));
+    });
+    await page.mouse.wheel(0, 120);
+    expect(await page.evaluate(() => window.firstRunWheel)).toBe(initialLevel === 'full');
+    await expect.poll(() => main.evaluate(node => node.scrollTop)).toBe(initialLevel === 'full' ? 108 : 120);
+
+    const automatic = settings.getByRole('radio', { name: '自动', exact: true });
+    await automatic.click();
+    expect(await page.evaluate(() => localStorage.getItem('yunqi-motion'))).toBe('auto');
+    await page.reload();
+    await settings.locator('summary').click();
+    await expect(automatic).toBeChecked();
+    await expect(root).toHaveAttribute('data-motion', motionMode === 'off' ? 'off' : 'reduced');
+  });
 });
 
 test.describe('M1-e environment-related CPU sampling', () => {

@@ -4,6 +4,7 @@ import {
   type InFlightProbeHandle,
 } from '../lib/in-flight-motion-probe';
 import {
+  DEFAULT_MOTION_PREFERENCE,
   detectBrowserEngine,
   evaluateFrameIntervals,
   MOTION_IDLE_FRAME_STORAGE_KEY,
@@ -40,12 +41,12 @@ export interface MotionContextValue {
 
 const MotionContext = createContext<MotionContextValue | undefined>(undefined);
 
-function readPreference(): MotionPreference {
+function readPreference(): MotionPreference | undefined {
   try {
     const value = window.localStorage.getItem(MOTION_PREFERENCE_STORAGE_KEY);
-    if (value === 'full' || value === 'reduced' || value === 'off') return value;
+    if (value === 'auto' || value === 'full' || value === 'reduced' || value === 'off') return value;
   } catch { /* Storage can be blocked in embedded/private windows. */ }
-  return 'auto';
+  return undefined;
 }
 
 function readIdleFrameResult(): FrameProbeOutcome | undefined {
@@ -116,7 +117,8 @@ function probeFrameRate(onResult: (result: FrameProbeOutcome) => void): () => vo
 export function MotionProvider({ children }: { readonly children: ReactNode }) {
   // All initial inputs are read synchronously, so ThemeProvider emits the
   // correct data-motion on its very first commit.
-  const [preference, setStoredPreference] = useState(readPreference);
+  const [storedPreference, setStoredPreference] = useState(readPreference);
+  const preference = storedPreference ?? DEFAULT_MOTION_PREFERENCE;
   const [environment] = useState(() => {
     const supportsHas = Boolean(window.CSS?.supports?.('selector(:has(*))'));
     return {
@@ -165,7 +167,7 @@ export function MotionProvider({ children }: { readonly children: ReactNode }) {
     supportsHas: environment.supportsHas,
     supportsViewTransition: environment.supportsViewTransition,
     supportsStartingStyle: environment.supportsStartingStyle,
-    preference,
+    preference: storedPreference,
     systemReduced,
     idleFrameResult,
     inFlightFrameResult,
@@ -221,8 +223,7 @@ export function MotionProvider({ children }: { readonly children: ReactNode }) {
     observeInFlight,
     setPreference(next) {
       try {
-        if (next === 'auto') window.localStorage.removeItem(MOTION_PREFERENCE_STORAGE_KEY);
-        else window.localStorage.setItem(MOTION_PREFERENCE_STORAGE_KEY, next);
+        window.localStorage.setItem(MOTION_PREFERENCE_STORAGE_KEY, next);
       } catch { /* Keep the explicit choice in memory until this window closes. */ }
       setStoredPreference(next);
     },
@@ -234,6 +235,21 @@ export function MotionProvider({ children }: { readonly children: ReactNode }) {
 /** Standalone theme/visual fixtures without a provider stay motionless. */
 export function useMotionLevel(): MotionLevel {
   return useContext(MotionContext)?.level ?? 'off';
+}
+
+/** A lighter silhouette animation still works on a slow device or without page
+ * view transitions. Accessibility and explicit reduced/off choices stay instant. */
+export function useNotchMotion(): 'standard' | 'light' | 'none' {
+  const motion = useContext(MotionContext);
+  if (motion?.level === 'full') return 'standard';
+  switch (motion?.reason) {
+    case 'frame-idle':
+    case 'frame-in-flight':
+    case 'no-view-transition':
+      return 'light';
+    default:
+      return 'none';
+  }
 }
 
 export function useMotionPreference(): MotionPreference {

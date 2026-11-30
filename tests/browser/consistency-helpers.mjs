@@ -121,83 +121,33 @@ export async function expectClassicsAlignment(page) {
   for (const clearance of Object.values(focus)) expect(clearance).toBeGreaterThanOrEqual(0);
 }
 
-export async function expectPillGeometry(page, pill) {
-  await expect(pill).toBeVisible();
-  await waitForAnimations(page);
+export async function expectNotchGeometry(page, state) {
+  const notch = page.locator(`.yqt-notch[data-state="${state}"]`);
+  const [width, height, ear] = state === 'compact' ? [187.6, 36, 7] : [372, 168, 10];
   let metrics;
+  await expect(notch).toHaveAttribute('data-motion-phase', 'settled');
   await expect(async () => {
-    metrics = await pill.evaluate(element => {
+    metrics = await notch.evaluate(element => {
       const rect = element.getBoundingClientRect();
-      const mark = element.querySelector('.panel-pill__ganzhi');
-      const markRect = mark.getBoundingClientRect();
-      const colors = ['--accent', '--accent-on'].map(token => {
-        const swatch = document.createElement('span');
-        swatch.style.color = `var(${token})`;
-        element.append(swatch);
-        const color = getComputedStyle(swatch).color;
-        swatch.remove();
-        return color;
+      const fill = element.querySelector('.yqt-notch__shell path[data-shell="fill"]');
+      const outline = fill.getBBox();
+      const backgrounds = ['html', 'body', '#root', '.theme-root', '.panel-viewport'].map(selector => {
+        const style = getComputedStyle(document.querySelector(selector));
+        return [style.backgroundColor, style.backgroundImage];
       });
-      const swatch = document.createElement('span');
-      swatch.style.boxShadow = 'var(--shadow-pill)';
-      element.append(swatch);
-      const expectedShadow = getComputedStyle(swatch).boxShadow;
-      swatch.remove();
-      const shadow = getComputedStyle(element).boxShadow.split(/,\s*(?![^()]*\))/).at(-1).trim();
-      // CSS blur has no exact visible edge. Record a conservative 3-sigma
-      // envelope (sigma = blur / 2), separately from ancestor clipping.
-      // The 424x88 standalone host holds the whole tail of shadow-pill (0 2px 8px).
-      const [dx, dy, blur, spread] = shadow.match(/-?[\d.]+px/g).map(Number.parseFloat);
-      const reach = blur * 1.5 + spread;
-      const paint = { left: rect.left + dx - reach, top: rect.top + dy - reach,
-        right: rect.right + dx + reach, bottom: rect.bottom + dy + reach };
-      const clippingAncestors = [];
-      for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
-        const style = getComputedStyle(ancestor);
-        const bounds = ancestor.getBoundingClientRect();
-        const clipsX = /(hidden|clip|auto|scroll)/.test(style.overflowX) && (paint.left < bounds.left || paint.right > bounds.right);
-        const clipsY = /(hidden|clip|auto|scroll)/.test(style.overflowY) && (paint.top < bounds.top || paint.bottom > bounds.bottom);
-        if (clipsX || clipsY) clippingAncestors.push({ tag: ancestor.tagName, className: ancestor.className, clipsX, clipsY });
-      }
-      return {
-        x: rect.x, y: rect.y, width: rect.width, height: rect.height,
-        right: innerWidth - rect.right, bottom: innerHeight - rect.bottom,
-        viewport: { width: innerWidth, height: innerHeight },
-        documentWidth: document.documentElement.scrollWidth, documentHeight: document.documentElement.scrollHeight,
-        fits: element.scrollWidth <= element.clientWidth,
-        hostBackgrounds: Object.fromEntries(['html', 'body', '#root', '.theme-root', '.panel-viewport'].map(selector => {
-          const style = getComputedStyle(document.querySelector(selector));
-          return [selector, { color: style.backgroundColor, image: style.backgroundImage }];
-        })),
-        shadow: { actual: shadow, expected: expectedShadow, blur, spread, reach, clippingAncestors,
-          method: '3-sigma envelope: 1.5 * CSS blur + spread; negative clearance means a viewport-clipped blur tail',
-          viewportClearance: { left: paint.left, top: paint.top, right: innerWidth - paint.right, bottom: innerHeight - paint.bottom } },
-        mark: { width: markRect.width, height: markRect.height, color: getComputedStyle(mark).color,
-          background: getComputedStyle(mark).backgroundColor, font: getComputedStyle(mark).fontFamily, colors },
-      };
+      return { width: rect.width, height: rect.height, x: rect.x, y: rect.y,
+        right: innerWidth - rect.right, fill: getComputedStyle(fill).fill,
+        silhouette: [outline.width, outline.height], curves: (fill.getAttribute('d').match(/C/gi) || []).length,
+        backgrounds, overflow: document.documentElement.scrollWidth - innerWidth };
     });
-    expect(metrics.width).toBe(400);
-    expect(metrics.height).toBe(64);
-    expect(metrics.x).toBeGreaterThanOrEqual(12);
-    expect(metrics.y).toBe(10);
-    expect(metrics.right).toBe(12);
-    expect(metrics.bottom).toBeGreaterThanOrEqual(14);
-    if (metrics.viewport.width === 424 && metrics.viewport.height === 88) {
-      for (const clearance of Object.values(metrics.shadow.viewportClearance)) expect(clearance).toBeGreaterThanOrEqual(0);
-    }
-    expect(metrics.shadow.actual).toBe(metrics.shadow.expected);
-    expect(metrics.shadow.clippingAncestors).toEqual([]);
-    for (const background of Object.values(metrics.hostBackgrounds)) {
-      expect(background).toEqual({ color: 'rgba(0, 0, 0, 0)', image: 'none' });
-    }
-    expect(metrics.documentWidth).toBe(metrics.viewport.width);
-    expect(metrics.documentHeight).toBe(metrics.viewport.height);
-    expect(metrics.fits).toBe(true);
-    expect(metrics.mark.width).toBe(44);
-    expect(metrics.mark.height).toBe(44);
-    expect(metrics.mark.background).toBe(metrics.mark.colors[0]);
-    expect(metrics.mark.color).toBe(metrics.mark.colors[1]);
-    expect(metrics.mark.font).toContain('Noto Serif SC');
+    expect(metrics).toMatchObject({ height, y: 0, fill: 'rgb(0, 0, 0)', curves: 6, overflow: 0 });
+    // Browser layout quantizes the fractional compact width to 1/64 CSS pixel.
+    expect(Math.abs(metrics.width - width)).toBeLessThanOrEqual(1 / 64);
+    expect(metrics.silhouette[0]).toBeCloseTo(width + 2 * ear, 3);
+    expect(metrics.silhouette[1]).toBe(height);
+    expect(Math.abs(metrics.x - metrics.right)).toBeLessThanOrEqual(1);
+    expect(metrics.x).toBeGreaterThanOrEqual(10);
+    for (const background of metrics.backgrounds) expect(background).toEqual(['rgba(0, 0, 0, 0)', 'none']);
   }).toPass({ timeout: 10_000 });
   return metrics;
 }

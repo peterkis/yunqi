@@ -98,21 +98,21 @@
 
 /* No outline/outline-offset/shadow transitions: focus rings paint immediately.
    Segmented scope buttons look like text buttons but are pressable segments. */
-:is(.theme-root[data-motion="full"], .theme-root[data-motion="reduced"]) :is(button, .ds-segmented-nav__link, [role="tab"]) {
+:is(.theme-root[data-motion="full"], .theme-root[data-motion="reduced"]) :is(button:where(:not(.yqt-notch)), .ds-segmented-nav__link, [role="tab"]) {
   transition: color var(--motion-fast) var(--ease-standard),
     background-color var(--motion-fast) var(--ease-standard),
     border-color var(--motion-fast) var(--ease-standard);
 }
-.theme-root[data-motion="full"] :is(button:not(.ds-button--text), .motion-segments > button, .ds-segmented-nav__link, [role="tab"]) {
+.theme-root[data-motion="full"] :is(button:not(.ds-button--text):where(:not(.yqt-notch)), .motion-segments > button, .ds-segmented-nav__link, [role="tab"]) {
   transition: color var(--motion-fast) var(--ease-standard),
     background-color var(--motion-fast) var(--ease-standard),
     border-color var(--motion-fast) var(--ease-standard),
     transform var(--motion-fast) var(--ease-standard);
 }
-[data-motion="full"] :is(button:not(.ds-button--text), .motion-segments > button, .ds-segmented-nav__link, [role="tab"]):active:not(:disabled) {
+[data-motion="full"] :is(button:not(.ds-button--text):where(:not(.yqt-notch)), .motion-segments > button, .ds-segmented-nav__link, [role="tab"]):active:not(:disabled) {
   transform: scale(var(--motion-press-scale));
 }
-[data-motion] :is(button:not(.ds-button--text), [role="tab"]):active:not(:disabled):where(:not(.motion-segments > *)) {
+[data-motion] :is(button:not(.ds-button--text):where(:not(.yqt-notch)), [role="tab"]):active:not(:disabled):where(:not(.motion-segments > *)) {
   background-color: var(--control-interaction-surface, var(--surface-sunken));
 }
 [data-motion] .ds-button--primary:active:not(:disabled) { background-color: var(--accent-hover); }
@@ -145,18 +145,4 @@
   transition: color var(--motion-fast) var(--ease-standard),
     background-color var(--motion-fast) var(--ease-standard),
     border-color var(--motion-fast) var(--ease-standard);
-}
-/* Preserve M1-a's pill arrival fade while adding press feedback. */
-:is(.theme-root[data-motion="full"], .theme-root[data-motion="reduced"]) button.panel-pill {
-  transition: opacity var(--motion-base) var(--ease-linear),
-    color var(--motion-fast) var(--ease-standard),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard);
-}
-.theme-root[data-motion="full"] button.panel-pill {
-  transition: opacity var(--motion-base) var(--ease-linear),
-    color var(--motion-fast) var(--ease-standard),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
-    transform var(--motion-fast) var(--ease-standard);
 }

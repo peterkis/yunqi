@@ -114,9 +114,11 @@ export function mapSixQiStageTuple(
 
 export function mapYunQiYearSummary(
   dto: YunQiYearDto,
+  yearProgress?: number,
 ): YunQiYearSummaryViewModel {
   return {
     year: dto.year,
+    yearProgress,
     stemBranch: {
       ganzhi: dto.stemBranch.ganzhi,
       stem: dto.stemBranch.stem,

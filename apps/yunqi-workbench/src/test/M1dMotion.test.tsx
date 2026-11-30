@@ -179,7 +179,7 @@ describe('M1-d wheel and changed columns', () => {
 });
 
 describe('M1-d host sequencing', () => {
-  it.each(['full', 'reduced', 'off'] as const)('preserves focus, draft and scroll through one-step collapse/expand in %s', level => {
+  it.each(['full', 'reduced', 'off'] as const)('preserves focus, draft and scroll through notch preview and restore in %s', level => {
     motion.level = level;
     const calls: string[] = [];
     const collapseHost = vi.fn(() => {
@@ -194,23 +194,24 @@ describe('M1-d host sequencing', () => {
     const view = render(<MemoryRouter><ThemeProvider><PanelShell onBeforeCollapse={collapseHost} onAfterExpand={expandHost}><input aria-label="草稿" defaultValue="保留" /></PanelShell></ThemeProvider></MemoryRouter>);
     const main = screen.getByRole('main');
     main.scrollTop = 123;
-    fireEvent.click(screen.getByRole('button', { name: '收起为胶囊条' }));
+    fireEvent.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
     if (level !== 'off') {
       act(() => vi.advanceTimersByTime(119));
       expect(collapseHost).not.toHaveBeenCalled();
       act(() => vi.advanceTimersByTime(1));
     }
     expect(collapseHost).toHaveBeenCalledOnce();
-    const pill = screen.getByRole('button', { name: /^展开运气通/ });
-    expect(pill).toHaveFocus();
-    fireEvent.click(pill);
+    const glance = screen.getByRole('button', { name: /^速览运气通/ });
+    expect(glance).toHaveFocus();
+    fireEvent.click(glance);
+    fireEvent.click(screen.getByRole('button', { name: /^展开运气通/ }));
     if (level !== 'off') {
       act(() => vi.advanceTimersByTime(119));
       expect(expandHost).not.toHaveBeenCalled();
       act(() => vi.advanceTimersByTime(1));
     }
     expect(calls).toEqual(['shrink', 'enlarge']);
-    expect(screen.getByRole('button', { name: '收起为胶囊条' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: '收起为贴顶刘海' })).toHaveFocus();
     expect(screen.getByLabelText('草稿')).toHaveValue('保留');
     expect(main.scrollTop).toBe(123);
     act(() => vi.advanceTimersByTime(240));
@@ -221,14 +222,15 @@ describe('M1-d host sequencing', () => {
     const host = vi.fn();
     function Content() { return <MemoryRouter><ThemeProvider><PanelShell onBeforeCollapse={host}>内容</PanelShell></ThemeProvider></MemoryRouter>; }
     const view = render(<Content />);
-    fireEvent.click(screen.getByRole('button', { name: '收起为胶囊条' }));
+    fireEvent.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
     motion.level = 'off';
     view.rerender(<Content />);
     expect(host).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: /^速览运气通/ }));
     fireEvent.click(screen.getByRole('button', { name: /^展开运气通/ }));
     motion.level = 'full';
     view.rerender(<Content />);
-    fireEvent.click(screen.getByRole('button', { name: '收起为胶囊条' }));
+    fireEvent.click(screen.getByRole('button', { name: '收起为贴顶刘海' }));
     view.unmount();
     act(() => vi.advanceTimersByTime(400));
     expect(host).toHaveBeenCalledOnce();

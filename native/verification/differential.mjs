@@ -10,6 +10,7 @@ import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { runCases, FIXED_NOW } from './cases.mjs';
+import { withYearElapsedRatio } from './annual-progress-oracle.mjs';
 
 const [, , original, program, ...flags] = process.argv;
 if (!original || !program) throw new Error('Expected original-worktree and yunqi-probe or --capture <new-file>');
@@ -32,18 +33,24 @@ const contract = parse(await readFile(resolve(original, 'packages/yunqi-service/
 if (contract.openapi !== '3.1.0' || contract['x-yunqi-contract-id'] !== 'YQ-API-CONTRACT-1.4.0') {
   throw new Error('Unexpected OpenAPI contract');
 }
-const schemaRoot = 'https://yunqi.local/rust-parity-contract.json';
-const ajv = new Ajv2020({ strict: false, allErrors: true });
-ajv.addSchema({ $id: schemaRoot, components: { schemas: contract.components.schemas } });
-const validators = new Map();
-function schemaViolation(request, reply) {
-  const path = request.path.replace(/\/year\/[^/]+$/, '/year/{year}');
-  const ref = contract.paths[path]?.[request.method.toLowerCase()]?.responses?.[reply.status]?.content?.['application/json']?.schema?.$ref;
-  if (!ref) return 'Undeclared response status ' + reply.status + ' for ' + request.method + ' ' + path;
-  if (!validators.has(ref)) validators.set(ref, ajv.compile({ $ref: schemaRoot + ref }));
-  const validate = validators.get(ref);
-  return validate(reply.body) ? null : JSON.stringify(validate.errors).slice(0, 512);
+const currentContract = parse(await readFile(new URL('../../packages/yunqi-service/openapi/yunqi-service.openapi.yaml', import.meta.url), 'utf8'));
+if (currentContract['x-yunqi-contract-id'] !== 'YQ-API-CONTRACT-1.5.0') throw new Error('Unexpected current contract');
+function makeSchemaValidator(contract) {
+  const schemaRoot = 'https://yunqi.local/rust-parity-contract.json';
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  ajv.addSchema({ $id: schemaRoot, components: { schemas: contract.components.schemas } });
+  const validators = new Map();
+  return function schemaViolation(request, reply) {
+    const path = request.path.replace(/\/year\/[^/]+$/, '/year/{year}');
+    const ref = contract.paths[path]?.[request.method.toLowerCase()]?.responses?.[reply.status]?.content?.['application/json']?.schema?.$ref;
+    if (!ref) return 'Undeclared response status ' + reply.status + ' for ' + request.method + ' ' + path;
+    if (!validators.has(ref)) validators.set(ref, ajv.compile({ $ref: schemaRoot + ref }));
+    const validate = validators.get(ref);
+    return validate(reply.body) ? null : JSON.stringify(validate.errors).slice(0, 512);
+  };
 }
+const validateReference = makeSchemaValidator(contract);
+const validateNative = makeSchemaValidator(currentContract);
 const formatLocal = ms => formatYunQiCalendarTime(normalizeEpochMilliseconds(ms)).localTime;
 let currentMs = FIXED_NOW;
 let clock = 0;
@@ -90,7 +97,7 @@ async function check(label, request, golden) {
   currentMs = request.nowMs ?? FIXED_NOW;
   const response = await app.inject({ method: request.method, url: request.path, payload: request.body });
   const expected = observable({ status: response.statusCode, headers: response.headers, body: response.json() });
-  const refSchemaError = schemaViolation(request, expected);
+  const refSchemaError = validateReference(request, expected);
   referenceSchemaChecks++;
   if (refSchemaError) throw new Error('Original contract failure in ' + label + ': ' + refSchemaError);
   if (golden) {
@@ -109,10 +116,10 @@ async function check(label, request, golden) {
     const count = operations[op] ??= { compared: 0, mismatches: 0 };
     compared++;
     count.compared++;
-    const schemaError = schemaViolation(request, actual);
+    const schemaError = validateNative(request, actual);
     rustSchemaChecks++;
     if (schemaError) rustSchemaFailures++;
-    const diff = firstDifference(expected, actual) ?? (schemaError && { path: 'schema', actual: schemaError });
+    const diff = firstDifference(withYearElapsedRatio(expected), actual) ?? (schemaError && { path: 'schema', actual: schemaError });
     if (diff) {
       count.mismatches++;
       mismatches++;

@@ -14,8 +14,7 @@
 }
 .panel-shell > .ds-panel-header .ds-panel-header__status { color: var(--header-status-ink); }
 
-.panel-shell,
-.panel-pill {
+.panel-shell {
   /* Source: 1-layout.md and prototype boards 1/6, fine surface border: 1px. */
   --panel-hairline: 1px;
 }
@@ -33,14 +32,10 @@
 }
 
 .panel-viewport--collapsed {
-  /* Host contract (standalone transparent window): 424x88 = a 400x64 pill plus
-     12px left/right, 10px top and 14px bottom, which hold the whole 3-sigma
-     tail of shadow-pill (0 2px 8px). Source: docs/design/README.md. */
-  min-width: var(--pill-window-width);
-  min-height: var(--pill-window-height);
-  padding: var(--space-2_5) var(--space-3) var(--space-3_5);
-  /* The standalone host is a transparent window: only the pill and its
-     shadow paint, never a rectangle around them. */
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
   background: transparent;
 }
 
@@ -169,81 +164,311 @@
   z-index: var(--z-panel);
 }
 
-.panel-shell :focus-visible,
-.panel-pill:focus-visible {
+.panel-shell :focus-visible {
   outline: var(--space-0_5) solid var(--focus-ring);
   outline-offset: var(--space-0_5);
 }
 
-.panel-pill {
-  /* Source: prototype board ⑥ and polish card D4, P1-11. */
-  --panel-pill-mark-size: 44px;
+/* The SVG fill draws and receives input on the same continuous contour. The
+   native host supplies the shadow and reserves its antialiasing fringe. */
+.yqt-notch {
   position: relative;
-  z-index: var(--z-pill);
-  display: flex;
   flex: none;
-  align-items: center;
-  gap: var(--space-2);
-  width: var(--panel-width);
-  height: var(--pill-height);
-  padding: 0 var(--space-2_5);
-  border: var(--panel-hairline) solid var(--border-default);
-  border-radius: var(--radius-full);
-  box-shadow: var(--shadow-pill);
-  background: var(--surface-card);
-  color: var(--ink-primary);
-  cursor: pointer;
-  text-align: left;
+  display: block;
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  overflow: visible;
+  pointer-events: none;
+  touch-action: manipulation;
+  text-align: start;
+  color-scheme: dark;
+  color: var(--notch-ink);
+  font-family: var(--notch-font);
+  font-size: var(--notch-body-size);
+  font-weight: var(--notch-regular-weight);
+  line-height: var(--notch-body-line);
+  -webkit-tap-highlight-color: transparent;
 }
-
-.panel-pill__ganzhi {
+.yqt-notch__shell {
+  position: absolute;
+  display: block;
+  top: 0;
+  left: calc(-1 * var(--notch-ear));
+  width: calc(100% + 2 * var(--notch-ear));
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.yqt-notch__shell [data-shell="fill"] {
+  fill: var(--notch-bg);
+  pointer-events: fill;
+  cursor: pointer;
+}
+.yqt-notch__hairline {
+  fill: none;
+  stroke: var(--notch-rim);
+  stroke-width: var(--notch-hairline-width);
+  vector-effect: non-scaling-stroke;
+}
+.yqt-notch__clip {
+  position: absolute;
+  container-type: inline-size;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.yqt-notch__compact, .yqt-notch__preview {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  /* Keep centering independent of the animated translateY/scale transform. */
+  translate: -50% 0;
+  max-width: calc(100vw - 2 * var(--notch-ear));
+}
+.yqt-notch__compact {
   display: flex;
-  flex: none;
   align-items: center;
   justify-content: center;
-  width: var(--panel-pill-mark-size);
-  height: var(--panel-pill-mark-size);
-  border-radius: var(--radius-full);
-  background: var(--accent);
-  color: var(--accent-on);
-  font-family: var(--font-serif);
-  font-size: var(--ts-quote);
-  line-height: var(--type-quote-line);
-  font-weight: var(--type-display-xl-weight);
+  gap: var(--notch-gap-xs);
+  width: var(--notch-compact-width);
+  height: var(--notch-compact-height);
+  padding-inline: var(--notch-gap-md);
+  white-space: nowrap;
 }
-
-/* Keep the inner keyboard ring in addition to the standard outer ring. */
-.panel-pill:focus-visible {
-  box-shadow: inset 0 0 0 var(--space-0_5) var(--focus-ring), var(--shadow-pill);
-}
-
-.panel-pill__text { flex: 1; min-width: 0; }
-.panel-pill__annual {
-  display: block;
-  font-size: var(--ts-small);
-  line-height: var(--type-meta-line);
-  font-weight: var(--type-body-strong-weight);
-}
-
-.panel-pill__stage {
+.yqt-notch__preview {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1);
-  color: var(--ink-secondary);
-  font-size: var(--ts-small);
-  line-height: var(--type-meta-line);
+  flex-direction: column;
+  justify-content: space-between;
+  width: var(--notch-preview-width);
+  height: var(--notch-preview-height);
+  padding: var(--notch-inset-block) var(--notch-inset-inline);
+  opacity: 0;
 }
-
-.panel-pill__expand-icon {
+.yqt-notch [data-element="wood"] {
+  --notch-accent: var(--notch-wood);
+}
+.yqt-notch [data-element="fire"] {
+  --notch-accent: var(--notch-fire);
+}
+.yqt-notch [data-element="earth"] {
+  --notch-accent: var(--notch-earth);
+}
+.yqt-notch [data-element="metal"] {
+  --notch-accent: var(--notch-metal);
+}
+.yqt-notch [data-element="water"] {
+  --notch-accent: var(--notch-water);
+}
+.yqt-notch__progress-ring {
+  display: block;
   flex: none;
-  width: var(--space-4);
-  height: var(--space-4);
+  width: var(--notch-ring-size);
+  height: var(--notch-ring-size);
+  border-radius: 50%;
+  fill: none;
+  stroke-width: var(--notch-ring-stroke);
+}
+.yqt-notch__track { stroke: var(--notch-track); }
+.yqt-notch__arc {
+  stroke: var(--notch-progress-ink);
+  stroke-linecap: round;
+}
+.yqt-notch__ganzhi {
+  color: var(--notch-ink);
+  font-weight: var(--notch-medium-weight);
+}
+.yqt-notch__dot {
+  display: inline-block;
+  flex: none;
+  width: var(--notch-dot-size);
+  height: var(--notch-dot-size);
+  border-radius: 50%;
+  background: var(--notch-accent, var(--notch-muted));
+}
+.yqt-notch__compact .yqt-notch__dot[data-element="metal"],
+.yqt-notch__stage .yqt-notch__dot[data-element="metal"] {
+  background: transparent;
+  border: var(--notch-dot-stroke) solid var(--notch-accent);
+}
+.yqt-notch__compact-title, .yqt-notch__year, .yqt-notch__badge, .yqt-notch__hint, .yqt-notch__error {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--notch-gap-xs);
+}
+.yqt-notch__separator {
+  position: relative;
+  flex: none;
+  width: var(--notch-separator-size);
+  height: var(--notch-separator-size);
+  border-radius: 50%;
+  background: currentColor;
+}
+.yqt-notch__arrow {
+  display: block;
+  flex: none;
+  width: var(--notch-arrow-size);
+  height: var(--notch-arrow-size);
   fill: none;
   stroke: currentColor;
-  stroke-width: var(--space-0_5);
+  stroke-width: var(--notch-arrow-stroke);
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+.yqt-notch__compact-title {
+  flex: none;
+  min-width: 0;
+  color: var(--notch-secondary);
+}
+.yqt-notch__compact-title > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.yqt-notch__year { font-variant-numeric: tabular-nums; }
+.yqt-notch__compact-title > span:not(.yqt-notch__separator),
+.yqt-notch__year > span:not(.yqt-notch__separator),
+.yqt-notch__stage > span:not(.yqt-notch__separator),
+.yqt-notch__qi > span {
+  position: relative;
+  top: var(--notch-body-optical-shift);
+}
+.yqt-notch__badge, .yqt-notch__hint {
+  flex: none;
+  border-radius: var(--notch-radius-pill);
+  font-size: var(--notch-meta-size);
+  font-weight: var(--notch-medium-weight);
+  line-height: var(--notch-body-line);
+  white-space: nowrap;
+}
+.yqt-notch__badge {
+  padding: var(--notch-pill-block) var(--notch-pill-inline);
+  border: none;
+  color: var(--notch-badge-ink, var(--notch-neutral-ink));
+  background: var(--notch-badge-bg, var(--notch-neutral-bg));
+}
+.yqt-notch__compact .yqt-notch__badge {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding-inline: var(--notch-gap-sm);
+}
+.yqt-notch__compact .yqt-notch__badge > span:not(.yqt-notch__separator) {
+  position: relative;
+  top: var(--notch-badge-optical-shift);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.yqt-notch__badge[data-tone="favorable"] {
+  --notch-badge-ink: var(--notch-harmonious-ink);
+  --notch-badge-bg: var(--notch-harmonious-bg);
+}
+.yqt-notch__badge[data-tone="adverse"] {
+  --notch-badge-ink: var(--notch-conflict-ink);
+  --notch-badge-bg: var(--notch-conflict-bg);
+}
+.yqt-notch__badge[data-tone="alert"] {
+  --notch-badge-ink: var(--notch-alert-ink);
+  --notch-badge-bg: var(--notch-alert-bg);
+}
+.yqt-notch__header, .yqt-notch__annual, .yqt-notch__qi-pair, .yqt-notch__qi,
+.yqt-notch__footer, .yqt-notch__stage {
+  display: flex;
+  align-items: center;
+}
+.yqt-notch__header {
+  /* A fading preview ring still needs clearance while the spring moves inward. */
+  align-self: center;
+  width: min(100%, max(0px, calc(100cqw - 2 * var(--notch-inset-inline))));
+  gap: var(--notch-gap-md);
+  font-size: var(--notch-body-size);
+  color: var(--notch-muted);
+}
+.yqt-notch__hint {
+  margin-inline-start: auto;
+  padding: var(--notch-pill-block) var(--notch-gap-md);
+  border: none;
+  color: var(--notch-control-ink);
+  background: var(--notch-control-bg);
+}
+.yqt-notch:is(:hover, :active) .yqt-notch__hint {
+  background: var(--notch-control-hover);
+}
+.yqt-notch__annual {
+  flex: 1;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: space-between;
+  gap: var(--notch-gap-xs) var(--notch-gap-md);
+}
+.yqt-notch__annual strong {
+  color: var(--notch-ink);
+  font-size: var(--notch-title-size);
+  line-height: var(--notch-title-line);
+  font-weight: var(--notch-strong-weight);
+  white-space: nowrap;
+}
+.yqt-notch__qi-pair { gap: var(--notch-gap-md); }
+.yqt-notch__qi {
+  gap: var(--notch-gap-xs);
+  white-space: nowrap;
+  color: var(--notch-secondary);
+}
+.yqt-notch__role { color: var(--notch-muted); }
+.yqt-notch__footer {
+  justify-content: space-between;
+  gap: var(--notch-gap-xs);
+  padding: var(--notch-strip-padding);
+  border-radius: var(--notch-radius-strip);
+  border: none;
+  background: var(--notch-strip-bg);
+}
+.yqt-notch__stage {
+  flex-wrap: wrap;
+  gap: var(--notch-gap-xs);
+  color: var(--notch-secondary);
+  white-space: nowrap;
+}
+.yqt-notch:focus-visible:not([data-pointer-input])[data-state="compact"] .yqt-notch__compact > :first-child,
+.yqt-notch:focus-visible:not([data-pointer-input])[data-state="preview"] .yqt-notch__hint,
+.yqt-notch:focus-visible:not([data-pointer-input]) .yqt-notch__error {
+  outline: var(--notch-focus-width) solid var(--notch-focus);
+  outline-offset: var(--notch-border-width);
+}
+.yqt-notch[data-error] .yqt-notch__clip { visibility: hidden; }
+.yqt-notch__error {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  white-space: nowrap;
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  .yqt-notch {
+    forced-color-adjust: none;
+    --notch-bg: Canvas;
+    --notch-ink: CanvasText;
+    --notch-secondary: CanvasText;
+    --notch-muted: CanvasText;
+    --notch-rim: CanvasText;
+    --notch-track: GrayText;
+    --notch-progress-ink: Highlight;
+    --notch-focus: Highlight;
+    --notch-control-bg: ButtonFace;
+    --notch-control-hover: ButtonFace;
+    --notch-control-ink: ButtonText;
+    --notch-strip-bg: Canvas;
+  }
+  .yqt-notch [data-element] {
+    --notch-accent: CanvasText;
+  }
+  .yqt-notch .yqt-notch__badge {
+    color: HighlightText;
+    background: Highlight;
+  }
+  .yqt-notch__hairline { stroke-width: var(--notch-border-width); }
 }
 
 /* Keep actions reachable on small Windows work areas at high display scaling. */
@@ -253,11 +478,6 @@
   background: var(--accent-subtle);
 }
 .windows-sidebar .ds-button--icon[aria-pressed="true"] svg path:last-child { fill: currentColor; }
-.windows-sidebar .panel-viewport--collapsed {
-  cursor: move;
-  min-height: calc(var(--pill-height) + var(--space-3_5));
-  padding-top: 0;
-}
 .panel-height-grip {
   display: grid; place-items: center; flex: none; width: 100%; height: var(--space-2);
   padding: 0; border: 0; color: var(--ink-tertiary); background: transparent;
@@ -285,12 +505,18 @@
   }
 }
 
-/* Collapsed host: clear every backdrop, including the DEV body's sunken surface.
-   The html-qualified body selector also wins if dev-host.css loads later. */
-html:has(.panel-viewport--collapsed),
-html:has(.panel-viewport--collapsed) body,
-.theme-root:has(.panel-viewport--collapsed) {
+/* Clear the backdrop during the exit as well: Windows can repaint a resized
+   HWND before the acknowledgement reaches React. */
+html:has(.panel-viewport:is([data-panel-phase="collapsing"], .panel-viewport--collapsed)),
+html:has(.panel-viewport:is([data-panel-phase="collapsing"], .panel-viewport--collapsed)) body,
+.theme-root:has(.panel-viewport:is([data-panel-phase="collapsing"], .panel-viewport--collapsed)),
+.panel-viewport[data-panel-phase="collapsing"] {
   background: transparent;
+}
+/* The fixed notch canvas is 184 DIP high. Allow a logical pixel for Windows
+   rounding its physical height at fractional display scales before the ACK. */
+@media (max-height: 185px) {
+  .windows-sidebar [data-panel-phase="collapsing"] .panel-shell { visibility: hidden; }
 }
 
 .panel-update-notice {

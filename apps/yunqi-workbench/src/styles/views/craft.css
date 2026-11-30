@@ -42,7 +42,7 @@
 }
 
 :is([data-motion="full"], [data-motion="reduced"]) :is(
-  .panel-shell, .panel-pill, .birth-input, .birth-input-summary,
+  .panel-shell, .birth-input, .birth-input-summary,
   .current-stage-row > [role="region"]
 ) {
   /* Arriving content is visible by default. Hidden/unmounted content leaves
@@ -52,7 +52,7 @@
 
 @starting-style {
   :is([data-motion="full"], [data-motion="reduced"]) :is(
-    .panel-shell, .panel-pill, .birth-input, .birth-input-summary,
+    .panel-shell, .birth-input, .birth-input-summary,
     .current-stage-row > [role="region"]
   ) { opacity: 0; }
 }

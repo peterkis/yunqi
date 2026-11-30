@@ -1,8 +1,12 @@
 //! Floating and top-edge windows. The subclass and its timers run on the HWND owner thread.
+mod chrome;
+mod notch;
+mod shadow;
+mod shadow_raster;
+pub use notch::{Frame as NotchFrame, Shape as NotchShape};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::{Cell, RefCell},
-    collections::BTreeMap,
     mem::size_of,
     path::PathBuf,
     time::{Duration, Instant},
@@ -10,8 +14,9 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::Gdi::{
-        EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, HDC, HMONITOR, MONITORINFOEXW,
-        MONITOR_DEFAULTTONEAREST,
+        EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, RedrawWindow, HDC, HMONITOR,
+        MONITORINFOEXW, MONITOR_DEFAULTTONEAREST, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME,
+        RDW_INVALIDATE, RDW_UPDATENOW,
     },
     UI::{
         Controls::WM_MOUSELEAVE,
@@ -30,8 +35,6 @@ const EDGE_TIMER: usize = 0x5951;
 const HIDE_DELAY: Duration = Duration::from_millis(350);
 const PANEL_DEFAULT: i32 = 1020;
 const PANEL_MIN: i32 = 680;
-const PILL_HEIGHT: i32 = 78; // 64 visible + 14 for the bottom shadow
-const OLD_PILL_INSET: i32 = 10;
 const STRIP: i32 = 6;
 const SNAP: i32 = 12;
 
@@ -41,7 +44,6 @@ struct Preferences {
     // Read the 0.1.2 fallback for users who never explicitly changed their pin.
     overlay: bool,
     pinned: Option<bool>,
-    positions: BTreeMap<String, (i32, i32)>, // historical pill coordinates in physical pixels
     panel: Option<Placement>,
     docked: bool,
     disable_top_hide: bool,
@@ -126,11 +128,12 @@ impl Preferences {
 
 thread_local! {
     static CONFIG: RefCell<(PathBuf, Preferences)> = RefCell::default();
-    static PILL: Cell<bool> = const { Cell::new(false) };
+    static NOTCH: RefCell<Option<NotchFrame>> = const { RefCell::new(None) };
     static FOLDED: Cell<bool> = const { Cell::new(false) };
     static DRAGGING: Cell<bool> = const { Cell::new(false) };
     static MOVE_START: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
     static LAYOUT: Cell<bool> = const { Cell::new(false) };
+    static REFLOW_PENDING: Cell<bool> = const { Cell::new(false) };
     static TRACKING_NATIVE: Cell<bool> = const { Cell::new(false) };
     static OUTSIDE_SINCE: Cell<Option<Instant>> = const { Cell::new(None) };
     static RESIZE: Cell<Option<HeightDrag>> = const { Cell::new(None) };
@@ -153,7 +156,7 @@ fn save() -> std::io::Result<()> {
     })
 }
 pub fn collapsed() -> bool {
-    PILL.get()
+    NOTCH.with_borrow(|frame| frame.is_some())
 }
 pub fn pinned() -> bool {
     CONFIG.with_borrow(|(_, p)| p.pinned.unwrap_or(p.overlay))
@@ -244,52 +247,32 @@ fn panel_screen(hwnd: HWND, saved: Option<&Placement>) -> Option<Screen> {
     search.found.or(Some(current))
 }
 
-fn bounds(screen: &Screen, prefs: &Preferences, pill: bool, folded: bool) -> RECT {
+fn panel_bounds(screen: &Screen, prefs: &Preferences, folded: bool) -> RECT {
     let w = screen.work;
-    let width = screen
-        .pixels(if pill { 424 } else { 400 })
-        .min(w.right - w.left);
+    let width = screen.pixels(400).min(w.right - w.left);
     let work_height = w.bottom - w.top;
     let natural_height = screen
-        .pixels(if pill {
-            PILL_HEIGHT
-        } else {
+        .pixels(
             prefs
                 .expanded_height
                 .unwrap_or(PANEL_DEFAULT)
-                .max(PANEL_MIN)
-        })
+                .max(PANEL_MIN),
+        )
         .min(work_height);
     let (mut x, mut y) = (
         w.right - width - screen.pixels(16),
         w.top + screen.pixels(20).min(work_height - natural_height),
     );
-    if pill {
-        let centered =
-            screen.monitor.left + (screen.monitor.right - screen.monitor.left - width) / 2;
-        (x, y) = prefs
-            .positions
-            .get(&screen.name)
-            .map(|&(left, old_top)| (left, old_top.saturating_add(screen.pixels(OLD_PILL_INSET))))
-            .filter(|&(left, top)| {
-                left >= w.left
-                    && left <= w.right - width
-                    && top >= w.top
-                    && top <= w.bottom - natural_height
-            })
-            .unwrap_or((centered, w.top));
-    } else if let Some(place) = prefs.panel.as_ref().filter(|p| p.display == screen.name) {
+    if let Some(place) = prefs.panel.as_ref().filter(|p| p.display == screen.name) {
         x = w.left.saturating_add(screen.pixels(place.x));
         y = w.top.saturating_add(screen.pixels(place.y));
     }
     x = x.clamp(w.left, w.right - width);
-    let min_height = if pill {
-        natural_height
-    } else {
-        screen.pixels(PANEL_MIN).min(natural_height)
-    };
-    y = y.clamp(w.top, w.bottom - min_height);
-    let docked = !pill && prefs.docked && !prefs.disable_top_hide;
+    y = y.clamp(
+        w.top,
+        w.bottom - screen.pixels(PANEL_MIN).min(natural_height),
+    );
+    let docked = prefs.docked && !prefs.disable_top_hide;
     if docked {
         y = w.top;
     }
@@ -308,6 +291,7 @@ fn bounds(screen: &Screen, prefs: &Preferences, pill: bool, folded: bool) -> REC
 
 fn memory_inactive(hwnd: HWND) -> bool {
     FOLDED.get() || unsafe { IsIconic(hwnd) != 0 }
+        || NOTCH.with_borrow(|frame| frame.as_ref().is_some_and(NotchFrame::is_idle_compact))
 }
 
 pub(super) fn sync_memory(hwnd: HWND) {
@@ -319,14 +303,18 @@ fn layout(hwnd: HWND) -> Result<(), &'static str> {
         return Ok(());
     }
     let result = (|| {
-        let prefs = CONFIG.with_borrow(|(_, p)| p.clone());
-        let screen = if collapsed() {
+        let notch = NOTCH.with_borrow(Clone::clone);
+        let screen = if notch.is_some() {
             current_screen(hwnd)
         } else {
-            panel_screen(hwnd, prefs.panel.as_ref())
+            CONFIG.with_borrow(|(_, p)| panel_screen(hwnd, p.panel.as_ref()))
         }
         .ok_or("无法读取显示器工作区")?;
-        let r = bounds(&screen, &prefs, collapsed(), FOLDED.get());
+        let r = match notch {
+            Some(_) => notch::canvas_bounds(&screen),
+            None => CONFIG.with_borrow(|(_, p)| panel_bounds(&screen, p, FOLDED.get())),
+        };
+        let chrome_flags = chrome::prepare(hwnd, notch.is_some())?;
         if unsafe {
             SetWindowPos(
                 hwnd,
@@ -335,12 +323,14 @@ fn layout(hwnd: HWND) -> Result<(), &'static str> {
                 r.top,
                 r.right - r.left,
                 r.bottom - r.top,
-                SWP_NOACTIVATE,
+                SWP_NOACTIVATE | chrome_flags,
             )
         } == 0
         {
             return Err("Windows 未能移动窗口");
         }
+        notch::install(hwnd, notch.as_ref(), true)?;
+        sync_shadow(hwnd, notch.as_ref());
         sync_memory(hwnd);
         cancel_hide(hwnd);
         if at_edge() && !FOLDED.get() && cursor_inside(hwnd) == Some(false) {
@@ -358,15 +348,73 @@ fn reveal(hwnd: HWND) -> Result<(), &'static str> {
     layout(hwnd)
 }
 
-pub fn set_collapsed(hwnd: HWND, value: bool) -> Result<(), &'static str> {
-    let previous = PILL.replace(value);
+fn sync_shadow(hwnd: HWND, frame: Option<&NotchFrame>) {
+    if let Some(frame) = frame {
+        let (width, height, radius, alpha) = frame.shadow();
+        if shadow::draw(hwnd, width, height, radius, alpha).is_err() {
+            // A compositor or GDI failure must never obstruct the interactive surface.
+            shadow::close(hwnd);
+        }
+    } else {
+        shadow::close(hwnd);
+    }
+}
+
+pub fn set_collapsed(
+    hwnd: HWND,
+    value: bool,
+    shape: Option<NotchShape>,
+    epoch: Option<u64>,
+    set_taskbar_skip: impl Fn(bool) -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    if value == collapsed() {
+        return Ok(());
+    }
+    if DRAGGING.get() || RESIZE.get().is_some() || LAYOUT.get() {
+        return Err("窗口正在移动或调整大小");
+    }
+    let next = if value {
+        Some(NotchFrame::initial(epoch.ok_or("缺少刘海动画序号")?,shape.ok_or("缺少刘海轮廓")?)?)
+    } else {
+        None
+    };
+    set_taskbar_skip(value)?;
+    if !value {shadow::close(hwnd);}
+    let old = NOTCH.replace(next);
     if let Err(error) = reveal(hwnd) {
-        PILL.set(previous);
+        NOTCH.replace(old);
+        let _ = set_taskbar_skip(!value);
         let _ = reveal(hwnd);
         return Err(error);
     }
+    if value {
+        // Clear caption pixels left by the panel only after the initial mask is in place.
+        // The transparent fringe then retains just WebView2's antialias coverage.
+        unsafe {
+            RedrawWindow(
+                hwnd, std::ptr::null(), std::ptr::null_mut(),
+                RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW,
+            );
+        }
+    }
     Ok(())
 }
+
+pub fn set_notch_frame(hwnd: HWND, frame: NotchFrame) -> Result<bool, &'static str> {
+    // All frame commands and mode changes run on the HWND owner thread.
+    if !NOTCH.with_borrow(|old| old.as_ref().is_some_and(|old| old.accepts(&frame))) {
+        return Ok(false);
+    }
+    notch::install(hwnd, Some(&frame), false)?;
+    sync_shadow(hwnd, Some(&frame));
+    let idle = frame.is_idle_compact();
+    let previous = NOTCH.replace(Some(frame));
+    if idle != previous.as_ref().is_some_and(NotchFrame::is_idle_compact) {
+        sync_memory(hwnd);
+    }
+    Ok(true)
+}
+
 pub fn change_mode(
     hwnd: HWND,
     mode: ModeAction,
@@ -396,6 +444,10 @@ pub fn recall(hwnd: HWND) {
 }
 
 fn finish_drag(hwnd: HWND, start: (i32, i32)) {
+    if collapsed() {
+        let _ = layout(hwnd);
+        return;
+    }
     let Some(screen) = current_screen(hwnd) else {
         return;
     };
@@ -404,21 +456,13 @@ fn finish_drag(hwnd: HWND, start: (i32, i32)) {
         return;
     }
     CONFIG.with_borrow_mut(|(_, p)| {
-        if collapsed() {
-            // Preserve the on-disk coordinate convention of the 0.1.5 host.
-            p.positions.insert(
-                screen.name.clone(),
-                (r.left, r.top - screen.pixels(OLD_PILL_INSET)),
-            );
-        } else {
-            p.moved_panel();
-            p.docked = !p.disable_top_hide && r.top <= screen.work.top + screen.pixels(SNAP);
-            p.panel = Some(Placement {
-                display: screen.name.clone(),
-                x: screen.logical((r.left - screen.work.left).max(0)),
-                y: screen.logical((r.top - screen.work.top).max(0)),
-            });
-        }
+        p.moved_panel();
+        p.docked = !p.disable_top_hide && r.top <= screen.work.top + screen.pixels(SNAP);
+        p.panel = Some(Placement {
+            display: screen.name.clone(),
+            x: screen.logical((r.left - screen.work.left).max(0)),
+            y: screen.logical((r.top - screen.work.top).max(0)),
+        });
     });
     let _ = reveal(hwnd);
     let _ = save();
@@ -613,6 +657,34 @@ pub fn install(hwnd: HWND, dir: PathBuf) -> Result<bool, &'static str> {
     Ok(enabled())
 }
 
+fn queue_reflow(hwnd: HWND) {
+    if !REFLOW_PENDING.replace(true) && unsafe { PostMessageW(hwnd, REFLOW, 0, 0) } == 0 {
+        REFLOW_PENDING.set(false);
+    }
+}
+
+fn differs_from_anchor(pos: &WINDOWPOS, anchor: RECT) -> bool {
+    (pos.flags & SWP_NOMOVE == 0 && (pos.x, pos.y) != (anchor.left, anchor.top))
+        || (pos.flags & SWP_NOSIZE == 0
+            && (pos.cx, pos.cy) != (anchor.right - anchor.left, anchor.bottom - anchor.top))
+}
+
+// Shell shortcuts or an external window manager can move the HWND to another
+// monitor with the same scale factor. That sends no DPI/display-change message.
+fn check_external_move(hwnd: HWND, pos: &WINDOWPOS) {
+    if !collapsed() {
+        return;
+    }
+    if pos.flags & (SWP_NOMOVE | SWP_NOSIZE) == (SWP_NOMOVE | SWP_NOSIZE)
+        || unsafe { IsIconic(hwnd) } != 0
+    {
+        return;
+    }
+    if current_screen(hwnd).is_some_and(|s| differs_from_anchor(pos, notch::canvas_bounds(&s))) {
+        queue_reflow(hwnd);
+    }
+}
+
 unsafe extern "system" fn messages(
     hwnd: HWND,
     msg: u32,
@@ -622,6 +694,11 @@ unsafe extern "system" fn messages(
     _: usize,
 ) -> LRESULT {
     match msg {
+        WM_NCACTIVATE if collapsed() => {
+            // Let Tao handle real activation and focus. The -1 sentinel prevents
+            // DefWindowProc from painting a caption into transparent notch pixels.
+            return DefSubclassProc(hwnd, msg, w, -1);
+        }
         WM_MOUSEMOVE if RESIZE.get().is_some() => {
             if let Some(drag) = RESIZE.get() {
                 resize_to_pointer(hwnd, drag);
@@ -663,24 +740,45 @@ unsafe extern "system" fn messages(
                 finish_drag(hwnd, start);
             }
         }
-        WM_SIZE => sync_memory(hwnd),
+        WM_SIZE => {
+            sync_memory(hwnd);
+            if w == SIZE_MINIMIZED as usize {
+                shadow::close(hwnd);
+            } else if collapsed() && !LAYOUT.get() {
+                queue_reflow(hwnd);
+            }
+        }
+        WM_SHOWWINDOW if w == 0 => shadow::close(hwnd),
+        WM_SHOWWINDOW if collapsed() && !LAYOUT.get() => queue_reflow(hwnd),
         WM_TIMER if w == super::webview_memory::TIMER => {
             super::webview_memory::deadline(hwnd, memory_inactive(hwnd));
+            return 0;
+        }
+        WM_TIMER if w == shadow::TIMER => {
+            shadow::release_if_idle(hwnd);
             return 0;
         }
         WM_TIMER if w == EDGE_TIMER => {
             hide_deadline(hwnd);
             return 0;
         }
-        WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE if !LAYOUT.get() && !DRAGGING.get() => {
-            end_resize(hwnd, false);
-            PostMessageW(hwnd, REFLOW, 0, 0);
+        WM_WINDOWPOSCHANGED if !LAYOUT.get() && !DRAGGING.get() => {
+            check_external_move(hwnd, &*(l as *const WINDOWPOS));
+        }
+        WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE if !DRAGGING.get() => {
+            if !LAYOUT.get() {
+                end_resize(hwnd, false);
+            }
+            // Tao processes the DPI suggestion after this subclass returns.
+            queue_reflow(hwnd);
         }
         REFLOW => {
+            REFLOW_PENDING.set(false);
             let _ = layout(hwnd);
             return 0;
         }
         WM_DESTROY => {
+            shadow::close(hwnd);
             super::webview_memory::detach(hwnd);
             RESIZE.set(None);
             KillTimer(hwnd, EDGE_TIMER);
@@ -772,8 +870,36 @@ mod tests {
         let p: Preferences =
             serde_json::from_str(r#"{"overlay":true,"positions":{"screen":[9,12]}}"#).unwrap();
         assert!(!p.docked && !p.disable_top_hide && p.pinned.unwrap_or(p.overlay));
-        assert_eq!(p.positions["screen"], (9, 12));
+        assert!(p.panel.is_none());
     }
+    #[test]
+    fn external_notch_moves_reanchor_only_changed_geometry() {
+        let anchor = RECT {
+            left: -900,
+            top: -1080,
+            right: -704,
+            bottom: -1052,
+        };
+        let mut position = WINDOWPOS {
+            x: anchor.left,
+            y: anchor.top,
+            cx: 196,
+            cy: 28,
+            ..Default::default()
+        };
+        assert!(!differs_from_anchor(&position, anchor));
+        position.y += 20;
+        assert!(differs_from_anchor(&position, anchor));
+        position.flags = SWP_NOMOVE;
+        assert!(!differs_from_anchor(&position, anchor));
+        position.cx += 40;
+        assert!(differs_from_anchor(&position, anchor));
+        position.flags = SWP_NOMOVE | SWP_NOSIZE;
+        assert!(!differs_from_anchor(&position, anchor));
+        position.flags = SWP_NOSIZE;
+        assert!(differs_from_anchor(&position, anchor));
+    }
+
     #[test]
     fn strip_and_panel_fit_the_same_work_area_at_150_percent() {
         let s = Screen {
@@ -800,17 +926,17 @@ mod tests {
             }),
             ..Default::default()
         };
-        let free = bounds(&s, &p, false, false);
+        let free = panel_bounds(&s, &p, false);
         assert_eq!((free.right, free.bottom), (0, 1080));
         p.docked = true;
-        let open = bounds(&s, &p, false, false);
-        let strip = bounds(&s, &p, false, true);
+        let open = panel_bounds(&s, &p, false);
+        let strip = panel_bounds(&s, &p, true);
         assert_eq!((strip.left, strip.top, strip.bottom), (open.left, 40, 49));
         assert_eq!(open.bottom, 1080);
     }
 
     #[test]
-    fn preferred_height_and_pill_alignment_follow_each_monitor() {
+    fn preferred_panel_height_fits_each_monitor() {
         for dpi in [96, 120, 144] {
             let mut s = Screen {
                 name: "secondary".into(),
@@ -829,21 +955,14 @@ mod tests {
                 dpi,
             };
             let mut p = Preferences::default();
-            let r = bounds(&s, &p, false, false);
+            let r = panel_bounds(&s, &p, false);
             assert_eq!(r.bottom - r.top, s.pixels(1020));
-            let pill = bounds(&s, &p, true, false);
-            assert!(((pill.left + pill.right) - (s.monitor.left + s.monitor.right)).abs() <= 1);
-            assert_eq!(pill.top, s.work.top);
-            p.positions.insert(s.name.clone(), (-2050, 200));
-            assert_eq!(bounds(&s, &p, true, false).top, 200 + s.pixels(10));
-            p.positions.insert(s.name.clone(), (4000, 4000));
-            assert!(same_position(bounds(&s, &p, true, false), pill));
             p.expanded_height = Some(800);
             for height in [1100, 900, 620] {
                 s.work.bottom = s.work.top + s.pixels(height);
-                let r = bounds(&s, &p, false, false);
+                let r = panel_bounds(&s, &p, false);
                 assert_eq!(r.bottom - r.top, s.pixels(height.min(800)));
-                let fresh = bounds(&s, &Preferences::default(), false, false);
+                let fresh = panel_bounds(&s, &Preferences::default(), false);
                 assert_eq!(fresh.bottom - fresh.top, s.pixels(height.min(1020)));
                 if height <= 1020 {
                     assert_eq!(fresh.top, s.work.top);
@@ -851,12 +970,9 @@ mod tests {
             }
             s.work.bottom = 1800;
             assert_eq!(
-                bounds(&s, &p, false, false).bottom - bounds(&s, &p, false, false).top,
+                panel_bounds(&s, &p, false).bottom - panel_bounds(&s, &p, false).top,
                 s.pixels(800)
             );
         }
-    }
-    fn same_position(a: RECT, b: RECT) -> bool {
-        a.left == b.left && a.top == b.top
     }
 }

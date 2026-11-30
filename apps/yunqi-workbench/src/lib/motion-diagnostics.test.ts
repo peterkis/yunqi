@@ -13,7 +13,7 @@ const automatic: MotionResolutionInput = {
 };
 
 describe('motion reason priority agreed for M1-e', () => {
-  it.each(['auto', 'full', 'reduced', 'off'] as const)('hard off overrides %s and every softer reason', preference => {
+  it.each([undefined, 'auto', 'full', 'reduced', 'off'] as const)('hard off overrides %s and every softer reason', preference => {
     const conflicting = { ...automatic, preference, systemReduced: true,
       supportsViewTransition: false, supportsStartingStyle: false,
       idleFrameResult: 'reduced', inFlightFrameResult: 'reduced' } as const;
@@ -43,6 +43,16 @@ describe('motion reason priority agreed for M1-e', () => {
     [{}, 'full', 'default'],
   ] as const)('resolves automatic conflicts %j to %s / %s', (overrides, level, reason) => {
     expect(resolveMotionState({ ...automatic, ...overrides })).toEqual({ level, reason });
+  });
+
+  it('uses the same level for initial and manual Standard when system and device would reduce Automatic', () => {
+    const fresh = { ...automatic, preference: undefined, supportsViewTransition: false, idleFrameResult: 'reduced' } as const;
+    expect(resolveMotionState(fresh)).toEqual({ level: 'full', reason: 'initial-standard' });
+    expect(resolveMotionState({ ...fresh, systemReduced: true })).toEqual({ level: 'full', reason: 'initial-standard' });
+    expect(resolveMotionState({ ...fresh, systemReduced: true, preference: 'full' })).toEqual({ level: 'full', reason: 'manual' });
+    expect(resolveMotionState({ ...fresh, systemReduced: true, preference: 'auto' })).toEqual({ level: 'reduced', reason: 'system' });
+    expect(formatMotionStatus('full', 'initial-standard')).toBe('默认使用标准动效');
+    expect(formatMotionDiagnostics('full', 'initial-standard', 'Chromium 109')).toBe('动效 标准 · initial-standard · Chromium 109');
   });
 
   it('accepts an unspecified starting-style capability from older callers', () => {

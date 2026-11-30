@@ -4,7 +4,7 @@ React Workbench for TCM YunQi Lab.
 
 > **Current panel UI.** [docs/design](../../docs/design/README.md) defines
 > the 400px outpatient panel, three segments (当下运气 / 先天对照 / 体质量表),
-> drill-down pages, light/dark themes and the 400 × 64 collapsed pill.
+> drill-down pages, light/dark themes and a top-edge notch with compact and hover-preview states.
 > `PanelShell` frames every view. Demo CSS, aliases and unused demo components
 > have been removed; historical screenshots remain historical evidence.
 > Typography uses only the five tiers in `styles/type-scale.css`.
@@ -47,13 +47,12 @@ navigation (or drill-down heading), one scrolling content region, an optional
 action slot and a 36px teaching disclaimer footer. The minimum panel height
 is 640px. The 1366 × 900 workstation viewport places it on the right; its annual
 and current cards fit without scrolling at height 900 or above. This is browser
-layout only; it does not control a host window.
+layout. The Windows host also positions and resizes its native window.
 
-Collapse produces a 400 × 64 button. Enter, Space or a click expands it;
-collapse focuses the pill and expansion returns focus to the collapse trigger.
+The collapse control opens a black notch at the physical top center of the current monitor. Its compact body measures 187.6 × 36 logical pixels and opens on hover to a 372 × 168 preview. The concave ears add 7px per side when compact and 10px per side in preview. The painted SVG and the Windows input region share the same outline. Both themes share this silhouette. The entire visible preview is one button. Click the progress ring, year text, black space or flared ear to restore the panel. Enter and Space activate the same button, and focus returns to the collapse control.
 The mounted route retains its draft and scroll. Collapse state remains in page
 memory, outside the URL and browser storage, and resets on reload.
-The pill receives only an already loaded ViewModel: current context for the
+Both notch states receive only an already loaded ViewModel: current context for the
 current/questionnaire views, the response's current snapshot for birth
 comparison, and the selected annual summary for annual/specified-time results.
 Idle, edited, loading or failed results show a neutral placeholder instead of
@@ -238,10 +237,7 @@ prescription, medication, risk, or recommendation copy is rendered.
 
 ## Browser acceptance
 
-The current matrix is panel 400 × 860 light/dark, panel 400 × 640, collapsed
-pill 400 × 64 light/dark, and workstation 1366 × 900. There are 49
-flow/foundation/oracle tests and 98 visual/accessibility tests (147 total), discoverable with
-`pnpm exec playwright test --list`. All visual states check the five-tier type
+The browser matrix covers light and dark panels, the 400 × 640 minimum height, compact and hover-preview notch states, and the 1366 × 900 workstation. List current cases with `pnpm exec playwright test --list`. Visual states check the five-tier type
 scale; panel states also check control targets, focus rings and at most one
 primary button. See [coverage and evidence](../../tests/browser/README.md).
 `tests/browser-fixtures.test.mjs` runs with root `pnpm test`; its synthetic

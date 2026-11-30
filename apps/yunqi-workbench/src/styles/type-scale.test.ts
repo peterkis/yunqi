@@ -23,6 +23,9 @@ function assertTierSizes(css: string) {
     const value = match[2].replace(/\s*!important\s*$/i, '').trim();
     if (property === 'font-size' && value === 'var(--ts-countdown)') {
       expect(source.slice(0, match.index + 1)).toMatch(/(?:^|[{}])\s*\.current-period-cell--remaining\s*\{[^{}]*$/);
+    } else if (property === 'font-size' && /^var\(--notch-(meta|body|title)-size\)$/.test(value)) {
+      const selector = source.slice(0, match.index + 1).split(/[{}]/).at(-2)?.trim() ?? '';
+      for (const part of selector.split(',')) expect(part.trim()).toMatch(/\.yqt-notch(?:__[\w-]+)?(?![\w-])/);
     } else if (property === 'font-size') expect(sizeVariables, match[0]).toContain(value);
     // A shorthand can otherwise bypass the font-size check entirely.
     if (property === 'font') expect(value, match[0]).toBe('inherit');
@@ -38,7 +41,9 @@ describe('application typography scale', () => {
     const tokens = Object.fromEntries([...readFileSync('src/styles/tokens.css', 'utf8')
       .matchAll(/(--type-[\w-]+)\s*:\s*([^;]+);/g)].map((match) => [match[1], match[2].trim()]));
     expect(tokens['--type-meta-size']).toBe('11px');
-    const expected: Record<string, string> = { '--ts-countdown': 'var(--type-meta-size)' };
+    const expected: Record<string, string> = {
+      '--ts-countdown': 'var(--type-meta-size)',
+    };
     for (const [tier, [token, pixels]] of Object.entries(tiers)) {
       for (const [suffix, property] of [['', 'size'], ['-line', 'line'], ['-weight', 'weight']]) {
         const source = `--type-${token}-${property}`;
@@ -75,6 +80,8 @@ describe('application typography scale', () => {
     ['direct legacy tokens', '.invalid { font-size: var(--type-value-size); }'],
     ['non-tier aliases', '.invalid { font-size: var(--button-size); }'],
     ['countdown size used for ordinary text', '.invalid { font-size: var(--ts-countdown); }'],
+    ['notch metadata size on panel text', '.invalid { font-size: var(--notch-meta-size); }'],
+    ['unrecognized notch role', '.yqt-notch__preview { font-size: var(--notch-unknown-size); }'],
     ['fallbacks', '.invalid { font-size: var(--ts-body, 13px); }'],
     ['inherited sizes', '.invalid { font-size: inherit; }'],
     ['shorthands', '.invalid { font: 600 13px sans-serif; }'],

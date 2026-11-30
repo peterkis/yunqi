@@ -193,6 +193,7 @@ export const YunQiCalculationDtoSchema = Type.Object(
     ...YunQiYearDtoSchema.properties,
     input: Type.Ref('YunQiTimeDto'),
     currentStep: Type.Ref('SixQiStepDto'),
+    yearElapsedRatio: Type.Optional(Type.Number({ minimum: 0, exclusiveMaximum: 1 })),
     currentStepProgress: Type.Ref('StageProgressDto'),
   },
   { $id: 'YunQiCalculationDto', additionalProperties: false },

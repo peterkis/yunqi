@@ -9,6 +9,7 @@ import './styles/tokens.css';
 import './styles/type-scale.css';
 import './styles/global.css';
 import './styles/design-components.css';
+import './styles/notch-tokens.css';
 import './styles/panel-shell.css';
 import './styles/views/current-yunqi.css';
 import './styles/views/birth.css';

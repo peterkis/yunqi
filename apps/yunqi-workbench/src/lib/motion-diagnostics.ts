@@ -6,6 +6,7 @@ export type MotionReason =
   | 'forced-colors'
   | 'no-has'
   | 'manual'
+  | 'initial-standard'
   | 'system'
   | 'no-view-transition'
   | 'frame-idle'
@@ -18,7 +19,7 @@ export interface MotionResolutionInput {
   readonly supportsHas: boolean;
   readonly supportsViewTransition: boolean;
   readonly supportsStartingStyle?: boolean;
-  readonly preference: MotionPreference;
+  readonly preference: MotionPreference | undefined;
   readonly systemReduced: boolean;
   readonly idleFrameResult?: FrameProbeOutcome;
   readonly inFlightFrameResult?: FrameProbeOutcome;
@@ -53,6 +54,7 @@ export interface BrowserEngineSource {
   readonly userAgent?: string;
 }
 
+export const DEFAULT_MOTION_PREFERENCE = 'full';
 export const MOTION_PREFERENCE_STORAGE_KEY = 'yunqi-motion';
 export const MOTION_IDLE_FRAME_STORAGE_KEY = 'yunqi-motion-frame-rate';
 export const MOTION_IN_FLIGHT_FRAME_STORAGE_KEY = 'yunqi-motion-frame-in-flight';
@@ -69,6 +71,7 @@ export const MOTION_LEVEL_LABELS: Readonly<Record<MotionLevel, string>> = {
 
 export const MOTION_REASON_LABELS: Readonly<Record<MotionReason, string>> = {
   manual: '手动选择',
+  'initial-standard': '初始标准档',
   system: '系统减少动态效果',
   'forced-colors': '高对比度',
   url: 'URL 参数',
@@ -97,7 +100,10 @@ export function resolveMotionState(input: MotionResolutionInput): MotionResoluti
   if (input.urlOff) return { level: 'off', reason: 'url' };
   if (input.forcedColors) return { level: 'off', reason: 'forced-colors' };
   if (!input.supportsHas) return { level: 'off', reason: 'no-has' };
-  if (input.preference !== 'auto') return { level: input.preference, reason: 'manual' };
+  const preference = input.preference ?? DEFAULT_MOTION_PREFERENCE;
+  if (preference !== 'auto') {
+    return { level: preference, reason: input.preference === undefined ? 'initial-standard' : 'manual' };
+  }
   if (input.systemReduced) return { level: 'reduced', reason: 'system' };
   if (!input.supportsViewTransition || input.supportsStartingStyle === false) {
     return { level: 'reduced', reason: 'no-view-transition' };
@@ -201,6 +207,7 @@ export function detectBrowserEngine(source?: BrowserEngineSource): string {
 }
 
 export function formatMotionStatus(level: MotionLevel, reason: MotionReason): string {
+  if (reason === 'initial-standard') return '默认使用标准动效';
   const source = reason === 'manual' ? '已手动选择' : '自动跟随系统与设备能力';
   return `${source}，当前：${MOTION_LEVEL_LABELS[level]}（原因：${MOTION_REASON_LABELS[reason]}）`;
 }

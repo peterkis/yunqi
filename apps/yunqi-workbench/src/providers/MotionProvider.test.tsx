@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MotionSettings } from '../components/layout/MotionSettings';
-import { MotionProvider, useMotion, useMotionLevel } from './MotionProvider';
+import { MotionProvider, useMotion, useMotionLevel, useNotchMotion } from './MotionProvider';
 import { ThemeProvider } from './ThemeProvider';
 import { RetainedSession } from '../app/RetainedSession';
 
@@ -39,7 +39,7 @@ function mount() {
   const firstCommit: (string | null | undefined)[] = [];
   function Probe() {
     useLayoutEffect(() => { firstCommit.push(document.querySelector('.theme-root')?.getAttribute('data-motion')); }, []);
-    return null;
+    return <output data-testid="notch-motion">{useNotchMotion()}</output>;
   }
   return { ...render(<MotionProvider><ThemeProvider><Probe /><MotionSettings /></ThemeProvider></MotionProvider>), firstCommit };
 }
@@ -63,6 +63,7 @@ function sample(intervals: readonly number[]) {
 beforeEach(() => {
   vi.useFakeTimers();
   localStorage.clear();
+  localStorage.setItem('yunqi-motion', 'auto');
   sessionStorage.clear();
   window.history.replaceState({}, '', '/');
   queries.clear(); frames.clear(); idleTasks.clear();
@@ -115,6 +116,67 @@ describe('MotionProvider', () => {
     expect(window.requestAnimationFrame).toHaveBeenCalledTimes(requests);
   });
 
+  it.each(['idle', 'in-flight', 'no-view-transition'])('retains a small notch morph after an automatic %s downgrade', reason => {
+    if (reason === 'idle') sessionStorage.setItem('yunqi-motion-frame-rate', 'reduced');
+    if (reason === 'in-flight') sessionStorage.setItem('yunqi-motion-frame-in-flight', 'frame-in-flight');
+    if (reason === 'no-view-transition') Reflect.deleteProperty(document, 'startViewTransition');
+    mount();
+    const notch = screen.getByTestId('notch-motion');
+    expectLevel('reduced');
+    expect(notch).toHaveTextContent('light');
+    media('(prefers-reduced-motion: reduce)', true);
+    expect(notch).toHaveTextContent('none');
+    media('(prefers-reduced-motion: reduce)', false);
+    expect(notch).toHaveTextContent('light');
+    choose('精简'); expect(notch).toHaveTextContent('none');
+    choose('关闭'); expect(notch).toHaveTextContent('none');
+    choose('标准'); expect(notch).toHaveTextContent('standard');
+    media('(forced-colors: active)', true);
+    expect(notch).toHaveTextContent('none');
+  });
+
+  it('selects standard on first launch even when automatic would downgrade, and restores an explicit automatic choice', () => {
+    localStorage.removeItem('yunqi-motion');
+    sessionStorage.setItem('yunqi-motion-frame-rate', 'reduced');
+    const first = mount();
+    expect(first.firstCommit).toEqual(['full']);
+    screen.getByText('动效设置').closest('details')!.open = true;
+    expect(screen.getByRole('radio', { name: '标准' })).toBeChecked();
+    expect(screen.getByText('默认使用标准动效')).toBeVisible();
+    expect(screen.getByTestId('notch-motion')).toHaveTextContent('standard');
+    choose('自动'); expectLevel('reduced');
+    first.unmount();
+    mount();
+    screen.getByText('动效设置').closest('details')!.open = true;
+    expect(screen.getByRole('radio', { name: '自动' })).toBeChecked();
+    expectLevel('reduced');
+    expect(screen.getByTestId('notch-motion')).toHaveTextContent('light');
+  });
+
+  it('applies Standard on the first commit even with system reduced motion, just like clicking Standard', () => {
+    localStorage.removeItem('yunqi-motion');
+    const matchMedia = window.matchMedia;
+    vi.stubGlobal('matchMedia', (query: string) => {
+      const result = matchMedia(query);
+      if (query.includes('reduced-motion')) queries.get(query)!.matches = true;
+      return result;
+    });
+    const first = mount();
+    expect(first.firstCommit).toEqual(['full']);
+    screen.getByText('动效设置').closest('details')!.open = true;
+    expect(screen.getByRole('radio', { name: '标准' })).toBeChecked();
+    expect(screen.getByTestId('notch-motion')).toHaveTextContent('standard');
+    expect(localStorage.getItem('yunqi-motion')).toBeNull();
+    choose('标准');
+    expectLevel('full');
+    expect(screen.getByTestId('notch-motion')).toHaveTextContent('standard');
+    expect(localStorage.getItem('yunqi-motion')).toBe('full');
+    choose('自动'); expectLevel('reduced');
+    expect(screen.getByTestId('notch-motion')).toHaveTextContent('none');
+    media('(prefers-reduced-motion: reduce)', false); expectLevel('full');
+    media('(forced-colors: active)', true); expectLevel('off');
+  });
+
   it('emits the automatic capability result on the first commit', () => {
     expect(mount().firstCommit).toEqual(['full']);
     expectLevel('full');
@@ -152,7 +214,7 @@ describe('MotionProvider', () => {
     choose('关闭'); expectLevel('off');
     choose('标准'); expectLevel('full');
     expect(screen.getAllByRole('radio').filter(button => button.tabIndex === 0)).toHaveLength(1);
-    choose('自动'); expect(localStorage.getItem('yunqi-motion')).toBeNull();
+    choose('自动'); expect(localStorage.getItem('yunqi-motion')).toBe('auto');
     media('(prefers-reduced-motion: reduce)', true); expectLevel('reduced');
   });
 
@@ -181,7 +243,7 @@ describe('MotionProvider', () => {
     expect(frames.size).toBe(0);
   });
 
-  it.each(['invalid', 'blocked'])('falls back to automatic when localStorage is %s', (storage) => {
+  it.each(['invalid', 'blocked'])('falls back to standard when localStorage is %s', (storage) => {
     if (storage === 'invalid') localStorage.setItem('yunqi-motion', 'unsupported');
     else vi.stubGlobal('localStorage', {
       getItem() { throw new Error('blocked'); },
@@ -189,7 +251,8 @@ describe('MotionProvider', () => {
       removeItem() { throw new Error('blocked'); },
     });
     supportsStartingStyle = false;
-    mount(); expectLevel('reduced');
+    mount(); expectLevel('full');
+    expect(screen.getByTestId('notch-motion')).toHaveTextContent('standard');
     choose('标准'); expectLevel('full');
     choose('自动'); expectLevel('reduced');
   });

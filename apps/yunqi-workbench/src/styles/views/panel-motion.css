@@ -15,7 +15,7 @@
   transition: opacity var(--motion-fast) var(--ease-exit);
 }
 [data-motion="reduced"] [data-panel-phase="expanding"] .panel-shell { transition: opacity var(--motion-fast) var(--ease-linear); }
-:is([data-motion="full"], [data-motion="reduced"]) [data-panel-phase="pill-exit"] button.panel-pill {
+:is([data-motion="full"], [data-motion="reduced"]) [data-panel-phase="notch-exit"] .yqt-notch {
   opacity: 0;
   transition: opacity var(--motion-fast) var(--ease-exit);
 }

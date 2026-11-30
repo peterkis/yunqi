@@ -110,9 +110,6 @@
   --panel-min-height: 640px;
   --header-height: 52px;
   --footer-height: 36px;
-  --pill-height: 64px;
-  --pill-window-width: 424px;
-  --pill-window-height: 88px;
   --control-height: 40px;
   --input-height: 36px;
   --option-height: 48px;
@@ -124,7 +121,6 @@
   --stage-node-ring-thin: 1.5px;
   --stage-node-ring-strong: 2.5px;
   --z-panel: 1000;
-  --z-pill: 1010;
   --z-popover: 1020;
   --font-mono: "Lucida Console", "Courier New", ui-monospace, Consolas, "Liberation Mono", "Noto Sans SC", monospace;
   --font-sans: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif;
@@ -304,9 +300,6 @@
   --panel-min-height: 640px;
   --header-height: 52px;
   --footer-height: 36px;
-  --pill-height: 64px;
-  --pill-window-width: 424px;
-  --pill-window-height: 88px;
   --control-height: 40px;
   --input-height: 36px;
   --option-height: 48px;
@@ -318,7 +311,6 @@
   --stage-node-ring-thin: 1.5px;
   --stage-node-ring-strong: 2.5px;
   --z-panel: 1000;
-  --z-pill: 1010;
   --z-popover: 1020;
   --font-mono: "Lucida Console", "Courier New", ui-monospace, Consolas, "Liberation Mono", "Noto Sans SC", monospace;
   --font-sans: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif;

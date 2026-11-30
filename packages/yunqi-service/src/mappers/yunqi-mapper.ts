@@ -91,6 +91,7 @@ export function mapCalculationResult(
     ...mapYearResult(value),
     input: mapCalendarTime(value.input),
     currentStep: mapStep(value.currentStep),
+    yearElapsedRatio: value.yearElapsedRatio,
     currentStepProgress: mapStageProgress(value.currentStepProgress),
   };
 }

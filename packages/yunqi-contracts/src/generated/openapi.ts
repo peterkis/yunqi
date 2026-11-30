@@ -516,6 +516,7 @@ export interface components {
             readonly stemBranch: components["schemas"]["StemBranchDto"];
             readonly suiYun: components["schemas"]["SuiYunDto"];
             readonly year: number;
+            readonly yearElapsedRatio?: number;
         };
         readonly YunQiIntervalDto: {
             readonly end: components["schemas"]["YunQiTimeDto"];

@@ -1,5 +1,5 @@
 import type { CalendarProvider } from '../calendar/provider.js';
-import { calculateStageProgress } from '../calendar/stage-progress.js';
+import { calculateYearElapsedRatio, calculateStageProgress } from '../calendar/stage-progress.js';
 import {
   assertYunQiCalendarTimeStructure,
   assertYunQiInstant,
@@ -52,14 +52,16 @@ export function calculateYunQiByCalendarTime(
     throw new RangeError('输入时间未匹配到当前运气年的六步区间');
   }
 
+  const inputInstant = createYunQiCalendarTime(input.localDateTime).instant;
   return {
     ...annual,
+    yearElapsedRatio: calculateYearElapsedRatio(annual.start, annual.end, inputInstant),
     input,
     currentStep,
     currentStepProgress: calculateStageProgress(
       currentStep.start,
       currentStep.end,
-      createYunQiCalendarTime(input.localDateTime).instant,
+      inputInstant,
     ),
   };
 }

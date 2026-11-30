@@ -2,6 +2,7 @@ import { createClientStub } from '../test/learning-fixtures';
 import { render, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { YunQiClient } from '@yunqi/client';
+import { YUNQI_API_CONTRACT_ID } from '@yunqi/contracts';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '../providers/AppProviders';
@@ -47,8 +48,7 @@ describe('App', () => {
     expect(trace).not.toBeVisible();
     await user.click(summary);
     expect(trace).toBeVisible();
-    expect(trace).toHaveTextContent('YQ-API-CONTRACT-1.4.0');
-    expect(within(trace).getByText(/YQ-API-CONTRACT-1\.4\.0/)).toBeVisible();
+    expect(within(trace).getByText(YUNQI_API_CONTRACT_ID, { exact: false })).toBeVisible();
     expect(within(trace).getByText(/YQ-MVP-RULES-1\.1\.0/)).toBeVisible();
   });
 });

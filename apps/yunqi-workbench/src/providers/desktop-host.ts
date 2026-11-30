@@ -1,4 +1,5 @@
 import { focusManager } from '@tanstack/react-query';
+import { nextNotchEpoch, notchContour, notchSizes, notchWidth, type NotchFrame } from '../lib/notch-geometry';
 import { liveClockQueryOptions } from '../lib/live-clock-query';
 import { createYunQiClient, YunQiApiError, type TransportRequest, type YunQiTransport } from '@yunqi/client';
 import type { ApiErrorResponse } from '@yunqi/contracts';
@@ -17,7 +18,7 @@ declare global {
 }
 
 // A 6px auto-hidden Windows strip still reports document.visibilityState === 'visible'.
-// Releasing the override delegates ordinary expanded and pill views to TanStack's document policy.
+// Releasing the override delegates the panel and notch views to TanStack's document policy.
 export function trackDesktopFoldedWindow(strip: MediaQueryList) {
   const update = () => focusManager.setFocused(strip.matches ? false : undefined);
   update();
@@ -64,9 +65,12 @@ export function connectDesktop(host: DesktopHost, events: DesktopEvents) {
       choose: (digest, action) => host.invoke('update_action', { digest, action }),
       subscribe: notify => events.listen('desktop-update-changed', notify),
     } satisfies DesktopUpdates,
-    onBeforeCollapse: () => host.invoke<void>('set_collapsed', { collapsed: true }),
+    onBeforeCollapse: () => host.invoke<void>('set_collapsed', {
+      collapsed: true, epoch: nextNotchEpoch(),
+      shape: notchContour(notchWidth(notchSizes.compact.width, window.innerWidth), notchSizes.compact.height).shape,
+    }),
     onAfterExpand: () => host.invoke<void>('set_collapsed', { collapsed: false }),
-    onDragMargin: dragWindow,
+    onNotchFrame: (frame: NotchFrame) => host.invoke<boolean>('set_notch_frame', { frame }),
     onTitleDrag: dragWindow,
     onResizeHeight: (step?: -1 | 1) => host.invoke<void>('resize_panel_height', step ? { step } : undefined),
   };

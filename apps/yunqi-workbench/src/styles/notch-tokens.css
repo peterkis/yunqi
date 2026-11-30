@@ -1,0 +1,84 @@
+/* Scoped projection of docs/design/notch/tokens.json. */
+.yqt-notch {
+  --notch-bg: #000000;
+  --notch-ink: #ffffff;
+  --notch-secondary: #d1d1d6;
+  --notch-muted: #a1a1aa;
+  --notch-track: rgba(255, 255, 255, 0.14);
+  --notch-rim: rgba(255, 255, 255, 0.12);
+  --notch-focus: #64d2ff;
+  --notch-control-bg: #1c1c1e;
+  --notch-control-ink: #d1d1d6;
+  --notch-strip-bg: rgba(255, 255, 255, 0.065);
+  --notch-progress-ink: #34d399;
+  --notch-control-hover: #28282b;
+
+  --notch-wood: #34d399;
+  --notch-wood-bg: rgba(52, 211, 153, 0.16);
+  --notch-fire: #ff6b4a;
+  --notch-fire-bg: rgba(255, 107, 74, 0.16);
+  --notch-earth: #fbbf24;
+  --notch-earth-bg: rgba(251, 191, 36, 0.16);
+  --notch-metal: #d8e0dc;
+  --notch-metal-bg: rgba(216, 224, 220, 0.14);
+  --notch-water: #64d2ff;
+  --notch-water-bg: rgba(100, 210, 255, 0.16);
+
+  --notch-harmonious-ink: #7dd3fc;
+  --notch-harmonious-bg: rgba(56, 189, 248, 0.22);
+  --notch-conflict-ink: #ffb340;
+  --notch-conflict-bg: rgba(255, 159, 10, 0.16);
+  --notch-alert-ink: #ff8569;
+  --notch-alert-bg: rgba(255, 107, 74, 0.18);
+  --notch-neutral-ink: rgba(255, 255, 255, 0.78);
+  --notch-neutral-bg: rgba(255, 255, 255, 0.10);
+
+  --notch-font: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif;
+  --notch-meta-size: 11px;
+  --notch-body-size: 12px;
+  --notch-body-line: 1.25;
+  --notch-title-size: 22px;
+  --notch-title-line: 1.15;
+  --notch-regular-weight: 400;
+  --notch-medium-weight: 500;
+  --notch-strong-weight: 600;
+
+  --notch-ring-size: 16px;
+  --notch-ring-stroke: 2.5px;
+  --notch-dot-size: 6px;
+  --notch-dot-stroke: 1.5px;
+  --notch-gap-xs: 4px;
+  --notch-gap-sm: 6px;
+  --notch-gap-md: 8px;
+  --notch-inset-block: 18px;
+  --notch-inset-inline: 20px;
+  --notch-pill-inline: 10px;
+  --notch-pill-block: 2px;
+  --notch-radius-pill: 999px;
+  --notch-radius-strip: 14px;
+  --notch-focus-width: 2px;
+  --notch-border-width: 1px;
+  --notch-hairline-width: 0.5px;
+  --notch-strip-padding: 7px 10px 7px 12px;
+  --notch-separator-size: 2px;
+  --notch-arrow-size: 10px;
+  --notch-arrow-stroke: 1.5px;
+  --notch-body-optical-shift: -1px;
+  --notch-badge-optical-shift: 0.5px;
+
+  --notch-ear: 10px;
+  --notch-compact-width: 187.6px;
+  --notch-compact-height: 36px;
+  --notch-preview-width: 372px;
+  --notch-preview-height: 168px;
+  --notch-compact-radius: 18px;
+  --notch-preview-radius: 40px;
+
+  --notch-content-enter: 320ms;
+  --notch-content-exit: 120ms;
+  --notch-content-delay: 80ms;
+  --notch-content-stagger: 40ms;
+  --notch-light-fade: 120ms;
+  --notch-light-open: 320ms;
+  --notch-light-close: 220ms;
+}

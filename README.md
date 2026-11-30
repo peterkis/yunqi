@@ -48,7 +48,7 @@ Rust 历法依赖固定为 `tyme4rs 1.5.1`，原实现使用同一作者的 `tym
 - **当下运气**显示年度中运、司天、在泉，以及当前的运与气。主客关系随结果展示，其余阶段、原文、释义与出处可按需展开。年度页和指定时点页可单独查询。
 - **先天对照**支持年龄、公历出生年、公历或农历生日、闰月及出生时刻。时刻不详时保留交界候选。可在已提交的对照中发起一份体质测评，同时查看先天与当下背景。
 - **体质量表**按 GB/T 46939-2025 提供一题一屏的 26 题作答流程，支持键盘录入，显示九质评分、倾向与兼夹。结束测评、清空已提交的关联资料或提交新对照会销毁原关联答卷。
-- **门诊侧栏**采用 400px 面板、浅深主题和可收起的胶囊。Windows 宿主支持拖动、贴顶、置顶和托盘。设计规范涵盖五档字号、常用黑体与宋体及完整离线字库回退。[设计规范与原型](docs/design/README.md)
+- **门诊侧栏**采用 400px 面板与浅深主题。点标题栏收起后，当前屏幕顶部中央显示纯黑刘海；鼠标碰到顶边可速览，单击速览区任意位置返回原页面。Windows 宿主支持拖动、贴顶、置顶和托盘。设计规范涵盖五档字号、常用黑体与宋体及完整离线字库回退。[设计规范与原型](docs/design/README.md)
 
 出生资料和答卷限当前会话，不建立患者身份关联。问诊入口仍是规划页。产品用于理论学习、只读展示及规则解释，不提供自动诊断、辨证、处方或治疗决策。[医疗与阶段范围](docs/agents/clinical-scope.md) · [首轮医生反馈](docs/plans/2026-11-16-clinician-feedback.md) · [第二轮反馈](docs/plans/2026-11-16-clinician-feedback-continuation.md)
 
@@ -60,8 +60,8 @@ Rust 历法依赖固定为 `tyme4rs 1.5.1`，原实现使用同一作者的 `tym
 | --- | --- |
 | 核心运气与教学规则 | [YQ-MVP-RULES-1.1.0](rules/PHASE1_IMPLEMENTATION_RULES_V1_1.md) · [YQ-LEARNING-RULES-1.3.0](rules/LEARNING_RULES_V1_3.md) |
 | 体质与经典阅读 | [YQ-CONSTITUTION-1.0.0](rules/CONSTITUTION-GBT46939-2025.md) · [YQ-CLASSICAL-READING-1.1.0](rules/CLASSICAL_READING_V1_1.md) |
-| 业务 API | [YQ-API-CONTRACT-1.4.0](docs/contracts/YQ-API-CONTRACT-1.4.0.md)，OpenAPI 文档 1.6.0 / 规范 3.1.0 |
-| TypeScript 工程包 | Domain 1.4.0、Service 2.4.0、Contracts / Client 1.4.0 |
+| 业务 API | [YQ-API-CONTRACT-1.5.0](docs/contracts/YQ-API-CONTRACT-1.5.0.md)，OpenAPI 文档 1.7.0 / 规范 3.1.0 |
+| TypeScript 工程包 | Domain 1.5.0、Service 2.5.0、Contracts / Client 1.5.0 |
 
 十项公开业务 API 保留原路径、请求与响应结构。学习与量表的七个端点使用 `Cache-Control: no-store`。桌面和浏览器工作台均由 `@yunqi/client` 使用公开 DTO 搭配相应传输方式，展示组件不自行拼装 API、重算历法或定义 DTO。[契约与请求格式](packages/yunqi-service/README.md) · [客户端边界](docs/agents/api-contracts.md) · [工作台约束](docs/agents/workbench.md)
 

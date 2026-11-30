@@ -9,9 +9,9 @@ import { useTheme } from '../../providers/ThemeProvider';
 import { useMotionLevel, useMotionPreference } from '../../providers/MotionProvider';
 import { animateMotion, motionMilliseconds } from '../../lib/motion';
 import { Button } from '../design/Button';
-import { InlineText } from '../design/InlineText';
+import type { SetNotchFrame } from '../../lib/notch-geometry';
+import { NotchIsland } from './NotchIsland';
 import { PanelHeader } from '../design/PanelHeader';
-import { RelationChip } from '../design/RelationChip';
 import { SegmentedNav } from '../design/SegmentedNav';
 import { PanelSummaryContext } from './PanelSummary';
 import { PanelViewContext, type PanelViewOptions } from './PanelView';
@@ -23,7 +23,7 @@ export interface PanelHostMotionHooks {
   readonly updates?: DesktopUpdates;
   readonly onBeforeCollapse?: () => void | Promise<void>;
   readonly onAfterExpand?: () => void | Promise<void>;
-  readonly onDragMargin?: () => void;
+  readonly onNotchFrame?: SetNotchFrame;
   readonly onTitleDrag?: () => void;
   readonly onResizeHeight?: (step?: -1 | 1) => Promise<void>;
 }
@@ -37,7 +37,7 @@ export function PanelShell(props: PanelShellProps) {
   return <PanelNavigation><PanelFrame {...props} /></PanelNavigation>;
 }
 
-function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onDragMargin, onTitleDrag, onResizeHeight, pin, updates }: PanelShellProps) {
+function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotchFrame, onTitleDrag, onResizeHeight, pin, updates }: PanelShellProps) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const route = getPanelRoute(pathname);
@@ -56,8 +56,8 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onDrag
     return () => animation?.cancel();
   }, [theme, level]);
   const manualStandard = useMotionPreference() === 'full';
-  const [phase, setPhase] = useState<'expanded' | 'collapsing' | 'collapsed' | 'pill-exit' | 'expanding'>('expanded');
-  const collapsed = phase === 'collapsed' || phase === 'pill-exit';
+  const [phase, setPhase] = useState<'expanded' | 'collapsing' | 'collapsed' | 'notch-exit' | 'expanding'>('expanded');
+  const collapsed = phase === 'collapsed' || phase === 'notch-exit';
   const shellRef = useRef<HTMLDivElement>(null);
   const [summary, setSummary] = useState<PanelSummaryViewModel>();
   const [view, setView] = useState<PanelViewOptions>();
@@ -83,7 +83,7 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onDrag
   // Timers advance state even without CSS/WAAPI/events. A live switch to off
   // completes an outstanding exit synchronously in the layout commit.
   useLayoutEffect(() => {
-    if (phase !== 'collapsing' && phase !== 'pill-exit' && phase !== 'expanding') return;
+    if (phase !== 'collapsing' && phase !== 'notch-exit' && phase !== 'expanding') return;
     let active = true;
     function advance() {
       if (phase === 'expanding') { setPhase('expanded'); return; }
@@ -106,7 +106,7 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onDrag
   }
   function expand() {
     setHostError(false);
-    setPhase('pill-exit');
+    setPhase('notch-exit');
   }
 
   useEffect(() => {
@@ -122,33 +122,10 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onDrag
   return (
     <PanelSummaryContext.Provider value={setSummary}>
     <PanelViewContext.Provider value={setView}>
-      <div className={`panel-viewport${collapsed ? ' panel-viewport--collapsed' : ''}`} data-panel-phase={phase}
-        onPointerDown={collapsed && onDragMargin ? (event) => {
-          if (event.button === 0 && event.target === event.currentTarget) onDragMargin();
-        } : undefined}>
-        {hostError && <span role="alert">窗口调整失败，请重试</span>}
-        {collapsed && (
-          <button className="panel-pill" type="button" ref={expandRef}
-            aria-expanded={false} aria-controls="yunqi-panel" onClick={expand}>
-            <span className="visually-hidden">展开运气通：</span>
-            {summary ? (
-              <>
-                <span className="panel-pill__ganzhi">{summary.ganzhi}</span>
-                <span className="panel-pill__text">
-                  <span className="panel-pill__annual"><InlineText>{summary.annual}</InlineText></span>
-                  {summary.stage && <span className="panel-pill__stage">
-                    <InlineText>{summary.stage}</InlineText>
-                    {summary.relation && <>
-                      <RelationChip compact label={summary.relation.label} tone={summary.relation.tone} />
-                      <span className="visually-hidden">{summary.relation.explanation}</span>
-                    </>}
-                  </span>}
-                </span>
-              </>
-            ) : <span className="panel-pill__text"><InlineText>运气通 · 教学参考</InlineText><span className="panel-pill__stage">本视图暂无运气摘要</span></span>}
-            <svg className="panel-pill__expand-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4" /></svg>
-          </button>
-        )}
+      <div className={`panel-viewport${collapsed ? ' panel-viewport--collapsed' : ''}`} data-panel-phase={phase}>
+        {hostError && !collapsed && <span role="alert">窗口调整失败，请重试</span>}
+        {collapsed && <NotchIsland summary={summary} buttonRef={expandRef} onRestore={expand}
+          onFrame={onNotchFrame} restoring={phase === 'notch-exit'} restoreFailed={hostError} />}
         {/* Keep the route mounted so collapsing cannot destroy local form state. */}
         <div className="panel-shell jade-surface" id="yunqi-panel" data-route={route.id} ref={shellRef} hidden={collapsed}>
           <a className="panel-shell__skip-link" href="#workbench-content" onClick={() => mainRef.current?.focus()}>跳至主要内容</a>
@@ -157,7 +134,7 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onDrag
               {theme === 'light' ? <Moon ref={themeIcon} aria-hidden="true" /> : <Sun ref={themeIcon} aria-hidden="true" />}
             </Button>
             {pin && <WindowPinButton pin={pin} />}
-            <Button ref={collapseRef} variant="icon" aria-label="收起为胶囊条" aria-expanded={!collapsed} aria-controls="yunqi-panel" onClick={collapse}>
+            <Button ref={collapseRef} variant="icon" aria-label="收起为贴顶刘海" aria-expanded={!collapsed} aria-controls="yunqi-panel" onClick={collapse}>
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10" /></svg>
             </Button>
           </>} />
