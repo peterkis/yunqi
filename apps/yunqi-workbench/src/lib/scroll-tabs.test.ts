@@ -19,6 +19,7 @@ it('tracks actual signed displacement across wheel bursts and remeasures the top
   Object.defineProperty(track, 'offsetHeight', { get: () => height });
   Object.defineProperty(bar, 'offsetHeight', { get: () => height + 12 });
   const detach = attachScrollTabs(main, bar);
+  resized();
   const scroll = (y: number) => { main.scrollTop = y; main.dispatchEvent(new Event('scroll')); };
   const wheel = (init: WheelEventInit) => main.dispatchEvent(new WheelEvent('wheel', init));
   scroll(130);

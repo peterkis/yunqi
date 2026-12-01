@@ -18,7 +18,9 @@ export function useSegmentIndicator<Element extends HTMLElement = HTMLDivElement
     const indicator = track?.querySelector<HTMLElement>(':scope > .motion-segment-indicator');
     if (!track || !indicator || !enabled) return;
     let probe: SpringSample | undefined;
+    let sliding = false;
     const spring = createSegmentSpring(track, indicator, frameTime => {
+      sliding = false;
       probe?.settled(frameTime);
       probe = undefined;
     });
@@ -37,10 +39,17 @@ export function useSegmentIndicator<Element extends HTMLElement = HTMLDivElement
         insetRight: parseFloat(style.paddingRight) || 0 };
       const geometry = [left, width, top, height, rail.width, rail.insetLeft, rail.insetRight].join(',');
       if (!force && next === selected && previousGeometry === geometry) return;
-      const animate = allowMotion && full && selected !== null && next !== selected && width > 0 && track.dataset.indicatorReady === 'true';
+      const ready = next !== null && width > 0 && height > 0 && rail.width > 0;
+      // A layout change can move the active tab between frames (e.g. when a
+      // scrollbar disappears). Retarget the moving edges with their momentum.
+      // A resize alone, including one during a press, never starts a slide.
+      const shouldSlide = next === selected ? sliding : allowMotion && selected !== null;
+      const animate = ready && full && !force && !document.hidden && !next.matches(':disabled') &&
+        track.dataset.indicatorReady === 'true' && shouldSlide;
+      sliding = animate;
       selected = next;
       previousGeometry = geometry;
-      track.dataset.indicatorReady = String(width > 0);
+      track.dataset.indicatorReady = String(ready);
       track.style.setProperty('--segment-left', left + 'px');
       track.style.setProperty('--segment-width', width + 'px');
       track.style.setProperty('--segment-top', top + 'px');
@@ -53,14 +62,27 @@ export function useSegmentIndicator<Element extends HTMLElement = HTMLDivElement
       spring.target(left, width, animate, rail);
     };
 
-    const resize = () => measure(false);
-    resize();
-    update.current = () => measure(true);
+    let measured = false;
+    const resize = () => {
+      measured = true;
+      measure(false);
+    };
+    // A fresh track gets its first geometry in the browser's layout pass.
+    // Until then the selected control paints its own background. Returning to
+    // a tab therefore never forces the incoming page's layout just to size a pill.
+    update.current = () => {
+      if (measured && track.querySelector(selectionSelector) !== selected) measure(true);
+    };
     const controller = new AbortController();
     const { signal } = controller;
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : undefined;
-    if (observer) observer.observe(track);
-    else window.addEventListener('resize', resize, { signal });
+    if (observer) {
+      observer.observe(track);
+      for (const control of track.querySelectorAll(':scope > a, :scope > button')) observer.observe(control);
+    } else {
+      resize();
+      window.addEventListener('resize', resize, { signal });
+    }
 
     if (full) {
       const segment = (target: EventTarget | null) => target instanceof HTMLElement && target.closest<HTMLElement>('a, button');

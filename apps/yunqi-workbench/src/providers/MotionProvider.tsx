@@ -24,8 +24,7 @@ import {
 export type { MotionLevel, MotionPreference, MotionReason };
 
 export type ObserveInFlightMotion = (
-  durationMs: number,
-  options?: { readonly deferred?: boolean },
+  durationMs?: number,
 ) => InFlightProbeHandle | undefined;
 
 const REDUCED_QUERY = '(prefers-reduced-motion: reduce)';
@@ -196,23 +195,15 @@ export function MotionProvider({ children }: { readonly children: ReactNode }) {
     activeInFlightRef.current?.abort();
   }, []);
 
-  const observeInFlight = useCallback((durationMs?: number, options?: { readonly deferred?: boolean }) => {
+  const getInFlightSample = useCallback(() => {
     const current = probeStateRef.current;
     if (current.level !== 'full' || current.preference !== 'auto'
       || current.inFlightFrameResult !== undefined) {
       return undefined;
     }
-    // A navigation snapshot can already be sampling when its tab spring moves.
-    // Keep one observer and include both lifetimes in that same decision.
-    const active = activeInFlightRef.current;
-    if (active) {
-      const joined = durationMs === undefined || active.trackTimedMotion(durationMs, options?.deferred);
-      return joined ? active : undefined;
-    }
+    if (activeInFlightRef.current) return activeInFlightRef.current;
     let handle: ReturnType<typeof startInFlightFrameProbe>;
     handle = startInFlightFrameProbe({
-      durationMs,
-      deferred: options?.deferred,
       onComplete(outcome) {
         if (probeStateRef.current.preference !== 'auto' || probeStateRef.current.level !== 'full') return;
         try {
@@ -221,6 +212,7 @@ export function MotionProvider({ children }: { readonly children: ReactNode }) {
             serializeInFlightFrameStorage(outcome),
           );
         } catch { /* Optional cache. */ }
+        probeStateRef.current.inFlightFrameResult = outcome;
         setInFlightFrameResult(outcome);
       },
       onStop() {
@@ -234,7 +226,10 @@ export function MotionProvider({ children }: { readonly children: ReactNode }) {
     return handle;
   }, []);
 
-  const observeSpring = useCallback(() => observeInFlight()?.trackSpring(), [observeInFlight]);
+  const observeInFlight = useCallback<ObserveInFlightMotion>(
+    duration => getInFlightSample()?.trackMotion(duration), [getInFlightSample],
+  );
+  const observeSpring = useCallback(() => getInFlightSample()?.trackSpring(), [getInFlightSample]);
 
   const value = useMemo<MotionContextValue>(() => ({
     level,

@@ -10,7 +10,7 @@ import { CurrentYunQiPage } from '../features/yunqi/components/CurrentYunQiPage'
 import { mapLearning } from '../features/yunqi/presentation/map-learning';
 import { createLearningDto } from '../test/learning-fixtures';
 import { MotionProvider, useMotion, useMotionInFlightObserver, type MotionContextValue } from './MotionProvider';
-import { ThemeProvider } from './ThemeProvider';
+import { ThemeProvider, useTheme } from './ThemeProvider';
 
 const originalTransition = Object.getOwnPropertyDescriptor(document, 'startViewTransition');
 const originalAnimate = Object.getOwnPropertyDescriptor(Element.prototype, 'animate');
@@ -67,7 +67,7 @@ beforeEach(() => {
   Object.defineProperty(document, 'startViewTransition', { configurable: true, value: vi.fn((commit: () => void) => {
     commit();
     return { ready: Promise.resolve(), updateCallbackDone: Promise.resolve(),
-      get finished() { throw new Error('must not read finished'); } };
+      finished: new Promise<void>(resolve => setTimeout(resolve, 180)) };
   }) });
   Object.defineProperty(Element.prototype, 'animate', { configurable: true, value: vi.fn(() => {
     const animation = { cancel: vi.fn() }; animations.push(animation); return animation;
@@ -92,7 +92,9 @@ describe('MotionProvider in-flight lifetime', () => {
     let probe: ReturnType<MotionContextValue['observeInFlight']>;
     act(() => { probe = motion.observeInFlight(180); });
     expect(probe!).toBeDefined();
-    expect(motion.observeInFlight(320)).toBeUndefined(); // First real animation owns the sample.
+    const interrupted = motion.observeInFlight(320);
+    expect(interrupted).toBeDefined();
+    interrupted?.cancel();
     expect(observers).toHaveLength(1);
     expect(observers[0].observe).toHaveBeenCalledExactlyOnceWith({ type: 'long-animation-frame', buffered: false });
     const before = view.container.innerHTML;
@@ -196,15 +198,71 @@ function Entries() {
     {wheel && <YunQiWheel viewModel={mapLearning(createLearningDto()).annualWheel} />}
   </PanelNavigation></MemoryRouter>;
 }
+function mountEntries() {
+  mount(<Entries />);
+  act(() => resize()); // Deliver the initial layout that a browser supplies before the first click.
+}
+
+function ThemeControl() {
+  const { toggleTheme } = useTheme();
+  return <button onClick={toggleTheme}>切换主题</button>;
+}
+
+function nativeTransitions() {
+  const finishes: (() => void)[] = [];
+  const start = vi.fn((commit: () => void) => {
+    const finished = new Promise<void>(resolve => finishes.push(resolve));
+    commit();
+    return { ready: Promise.resolve(), finished, updateCallbackDone: Promise.resolve(), skipTransition: () => {} };
+  });
+  Object.defineProperty(document, 'startViewTransition', { configurable: true, value: start });
+  return finishes;
+}
+
+describe('consecutive native transitions', () => {
+  it('keeps the standard level through the second playback, including frames after its nominal duration', async () => {
+    const finishes = nativeTransitions();
+    mountEntries();
+    await act(async () => fireEvent.click(screen.getByRole('link', { name: '切换先天' })));
+    frame(0); frame(80); advance(80);
+    await act(async () => fireEvent.click(screen.getByRole('link', { name: '切回当下' })));
+    expect(finishes).toHaveLength(2);
+    await act(async () => finishes[0]());
+    advance(240);
+    expectState('full', 'default');
+    expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBeNull();
+    frame(320);
+    await act(async () => finishes[1]());
+    expectState('reduced', 'frame-in-flight');
+    expect(observers).toHaveLength(1);
+    expect(observers[0].disconnect).toHaveBeenCalledOnce();
+  });
+
+  it('samples a theme reveal as the first real animation and records its slow tail on completion', async () => {
+    const finishes = nativeTransitions();
+    mount(<ThemeControl />);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '切换主题' })));
+    expect(finishes).toHaveLength(1);
+    expect(observers).toHaveLength(1);
+    frame(0); frame(16); advance(620); frame(160);
+    expectState('full', 'default');
+    await act(async () => finishes[0]());
+    expectState('reduced', 'frame-in-flight');
+    expect(observers[0].disconnect).toHaveBeenCalledOnce();
+  });
+});
+
 describe('three real animation entry points', () => {
   beforeEach(() => {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(208);
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(30);
     vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {
       return this.textContent === '第二段' ? 100 : 0;
     });
   });
   it.each(['navigation', 'wheel', 'segment'] as const)('samples from the first %s animation through the overlapping spring and caches one outcome', async first => {
-    mount(<Entries />);
+    mountEntries();
     if (first === 'navigation') {
       fireEvent.click(screen.getByRole('link', { name: '切换先天' }));
       await act(async () => {}); // Real transition ready arms the duration.
@@ -224,6 +282,7 @@ describe('three real animation entry points', () => {
     for (; timestamp < 2000 && track.dataset.indicatorAnimated === 'true'; timestamp += 16) {
       frame(timestamp); advance(16);
     }
+    await act(async () => {}); // Flush the native finish promises resolved by the test clock.
     expect(track).toHaveAttribute('data-indicator-animated', 'false');
     expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBe('full');
     fireEvent.click(screen.getByRole('radio', { name: '第一段' }));
@@ -246,7 +305,7 @@ describe('three real animation entry points', () => {
   });
 
   it('keeps one sample through a reversal and evaluates slow tail frames only after settling', () => {
-    mount(<Entries />);
+    mountEntries();
     const track = screen.getByRole('radiogroup', { name: '真实分段' });
     fireEvent.click(screen.getByRole('radio', { name: '第二段' }));
     for (let time = 0; time <= 192; time += 16) { frame(time); advance(16); }
@@ -264,7 +323,7 @@ describe('three real animation entry points', () => {
 
   it('gives an actual spring priority over pending idle sampling even after programmatic activation', () => {
     sessionStorage.removeItem('yunqi-motion-frame-rate');
-    mount(<Entries />);
+    mountEntries();
     fireEvent.click(screen.getByRole('radio', { name: '第二段' }));
     for (let time = 0; time <= 192; time += 16) { frame(time); advance(16); }
     expectState('full', 'default');
@@ -275,11 +334,30 @@ describe('three real animation entry points', () => {
     expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBe('full');
   });
 
-  it('discards an interrupted segment sample on resize', () => {
-    mount(<Entries />);
+  it('keeps sampling through a visible layout change and includes the spring’s remaining frames', () => {
+    mountEntries();
+    const track = screen.getByRole('radiogroup', { name: '真实分段' });
+    fireEvent.click(screen.getByRole('radio', { name: '第二段' }));
+    frame(0); frame(16); advance(16);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(93);
+    act(() => resize());
+    expect(track).toHaveAttribute('data-indicator-animated', 'true');
+    expect(observers).toHaveLength(1);
+    expect(observers[0].disconnect).not.toHaveBeenCalled();
+    for (let time = 80; time < 2000 && track.dataset.indicatorAnimated === 'true'; time += 64) {
+      expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBeNull();
+      frame(time); advance(64);
+    }
+    expect(track).toHaveAttribute('data-indicator-animated', 'false');
+    expectState('reduced', 'frame-in-flight');
+    expect(observers[0].disconnect).toHaveBeenCalledOnce();
+  });
+
+  it('discards an interrupted segment sample when its control has no visible width', () => {
+    mountEntries();
     fireEvent.click(screen.getByRole('radio', { name: '第二段' }));
     frame(0); frame(80);
-    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(90);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(0);
     act(() => resize());
     expect(observers[0].disconnect).toHaveBeenCalledOnce();
     expect(observers[0].takeRecords).not.toHaveBeenCalled();

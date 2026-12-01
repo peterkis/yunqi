@@ -8,7 +8,7 @@ import { SegmentedControl } from '../../../components/design/SegmentedControl';
 import { SourceCitation } from '../../../components/design/SourceCitation';
 import { PanelView } from '../../../components/layout/PanelView';
 import { useSessionVisible } from '../../../components/layout/SessionVisibility';
-import { slideFade, slideFadeDuration } from '../../../app/navigation-transition';
+import { slideFade } from '../../../app/navigation-transition';
 import { useMotionInFlightObserver, useMotionLevel } from '../../../providers/MotionProvider';
 import type { ConstitutionAssessmentViewModel, ConstitutionContextViewModel, ConstitutionQuestionnaireViewModel, QuestionnaireSex } from '../presentation/map-constitution';
 import { mapQuestionnaireProgress } from '../presentation/map-constitution';
@@ -185,7 +185,7 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
       setAnswers({});
       setQuestionIndex(0);
       setDirection('forward');
-    }, level, 'forward', { onStart: () => observeInFlight?.(slideFadeDuration, { deferred: true }) });
+    }, level, 'forward', { onStart: observeInFlight });
   }
 
   function clearSex() {

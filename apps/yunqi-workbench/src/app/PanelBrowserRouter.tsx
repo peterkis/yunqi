@@ -1,13 +1,14 @@
 import { useLayoutEffect, useRef, useState, type PropsWithChildren } from 'react';
 import { UNSAFE_createBrowserHistory, unstable_HistoryRouter as HistoryRouter } from 'react-router-dom';
-import { useMotionLevel } from '../providers/MotionProvider';
-import { isSlideFadeRoute, slideFade } from './navigation-transition';
+import { useMotionInFlightObserver, useMotionLevel } from '../providers/MotionProvider';
+import { slideRouteDirection, slideFade } from './navigation-transition';
 import { getPanelRoute } from './routes';
 
 /** A POP must capture the outgoing DOM before React Router renders the incoming location.
  * Subscribe to the same browser history as BrowserRouter, keeping its keys, state and URL intact. */
 export function PanelBrowserRouter({ children }: PropsWithChildren) {
   const level = useMotionLevel();
+  const observeInFlight = useMotionInFlightObserver();
   const motion = useRef(level);
   useLayoutEffect(() => { motion.current = level; }, [level]);
   const [history] = useState(() => {
@@ -24,9 +25,11 @@ export function PanelBrowserRouter({ children }: PropsWithChildren) {
         const to = getPanelRoute(change.location.pathname).id;
         previous = change.location;
         const request = ++revision;
-        if (change.action === 'POP' && !nativeVisual && isSlideFadeRoute(from, to)) {
+        const direction = slideRouteDirection(from, to);
+        if (change.action === 'POP' && !nativeVisual && direction) {
           slideFade(() => { if (request === revision) listener(change); }, motion.current,
-            (change.delta ?? 0) < 0 ? 'backward' : 'forward');
+            direction,
+            { onStart: observeInFlight });
         } else {
           listener(change);
         }

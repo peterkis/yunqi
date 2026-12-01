@@ -5,16 +5,22 @@ import { useSessionVisible } from '../../../components/layout/SessionVisibility'
 export function useStageMarker(currentStepIndex: number) {
   const heading = useRef<HTMLHeadingElement>(null);
   const visible = useSessionVisible();
+  // Ink belongs to the current stage across tab visits; observers only run while visible.
+  useEffect(() => {
+    const target = heading.current;
+    return () => { if (target) delete target.dataset.marked; };
+  }, [currentStepIndex]);
+
   useEffect(() => {
     const target = heading.current;
     const root = target?.closest('main');
     if (!target || !visible) return;
     if (!root || typeof IntersectionObserver === 'undefined') {
       target.dataset.marked = 'true';
-      return () => { delete target.dataset.marked; };
+      return;
     }
     const bounds = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting && entry.rootBounds && entry.boundingClientRect.top >= entry.rootBounds.bottom) {
+      if (!entry.isIntersecting && entry.boundingClientRect.height > 0 && entry.rootBounds && entry.boundingClientRect.top >= entry.rootBounds.bottom) {
         delete target.dataset.marked;
       }
     }, { root });
@@ -45,7 +51,6 @@ export function useStageMarker(currentStepIndex: number) {
       entrance?.disconnect();
       resize?.disconnect();
       tabs.disconnect();
-      delete target.dataset.marked;
     };
   }, [currentStepIndex, visible]);
   return heading;

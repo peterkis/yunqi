@@ -89,3 +89,58 @@ test('a pointer held across reveal completion activates only when pressed and re
     await expect(page.locator('html')).not.toHaveAttribute('data-theme-reveal');
   }
 });
+
+test('real pointer input follows the visible link and edits the year during successive transitions', async ({ page, motionMode }) => {
+  test.skip(motionMode !== 'full', 'Samples controls midway through two native animations.');
+  await page.setViewportSize({ width: 400, height: 640 });
+  await loadCurrent(page);
+  const entry = page.getByRole('link', { name: '指定时点', exact: true });
+  await entry.scrollIntoViewIfNeeded();
+  await waitForAnimations(page);
+  await page.evaluate(() => {
+    const start = document.startViewTransition.bind(document);
+    document.startViewTransition = update => {
+      const transition = start(update);
+      window.midTransition = transition.ready.then(() => {
+        for (const animation of document.getAnimations()) {
+          if (animation.animationName === 'theme-circle-reveal' || animation.animationName?.startsWith('workbench-slide-')) {
+            animation.pause();
+            animation.currentTime = 240;
+          }
+        }
+      });
+      return transition;
+    };
+    window.presses = [];
+    document.addEventListener('pointerdown', event => {
+      const target = event.target.closest('input, a');
+      window.presses.push({ trusted: event.isTrusted, target: target?.pathname ?? target?.getAttribute('aria-label'),
+        scope: document.documentElement.dataset.viewTransition });
+    }, true);
+  });
+  // Locator.click would wait for stability and miss the defect. Hit exactly the
+  // painted control, with a real mouse and the browser's normal default actions.
+  async function clickVisible(control) {
+    const { x, y, width, height } = await control.boundingBox();
+    await page.mouse.click(x + width / 2, y + height / 2);
+  }
+  try {
+    await page.locator('[data-theme-toggle]').click();
+    await page.evaluate(() => window.midTransition);
+    await clickVisible(entry);
+    const year = page.getByRole('textbox', { name: '年', exact: true });
+    await expect(year).toBeVisible();
+    await page.evaluate(() => window.midTransition);
+    await clickVisible(year);
+    await expect(year).toBeFocused();
+    await page.keyboard.type('2025');
+    await expect(year).toHaveValue('2025');
+    await expect(page.getByRole('textbox', { name: '月', exact: true })).toBeFocused();
+    expect(await page.evaluate(() => window.presses.slice(-2))).toEqual([
+      { trusted: true, target: '/yunqi/calculate', scope: 'theme' },
+      { trusted: true, target: '年', scope: 'slide-fade' },
+    ]);
+  } finally {
+    await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'paused').forEach(a => a.play()));
+  }
+});

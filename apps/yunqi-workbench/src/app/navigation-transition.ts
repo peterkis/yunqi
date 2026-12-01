@@ -1,5 +1,6 @@
+import { startOutgoingViewTransition } from '../lib/outgoing-view-transition';
 import { flushSync } from 'react-dom';
-import type { InFlightProbeHandle } from '../lib/in-flight-motion-probe';
+import { observeTransitionPlayback, type InFlightProbeHandle } from '../lib/in-flight-motion-probe';
 import type { MotionLevel } from '../providers/MotionProvider';
 
 export interface ViewTransitionHooks {
@@ -28,14 +29,8 @@ export function updateWithViewTransition(
 
   try {
     probe = hooks?.onStart?.();
-    const transition = document.startViewTransition(commit);
-    // Handle rejection without gating navigation or reading animation completion.
-    // Sample through snapshot preparation, but start the animation countdown
-    // only once the transition is ready to play.
-    void transition.ready.then(
-      () => { probe?.markActive(); },
-      () => { probe?.cancel(); },
-    );
+    const transition = startOutgoingViewTransition(commit);
+    observeTransitionPlayback(transition, probe);
     void transition.updateCallbackDone.catch(() => { if (!committed) commit(); });
     return transition;
   } catch {
@@ -44,15 +39,16 @@ export function updateWithViewTransition(
   }
 }
 
-export const slideFadeDuration = 400;
 let slideRequest = 0;
 
-export function isSlideFadeRoute(from: string, to: string) {
-  const pairs = [['/yunqi/current', 'calculate'], ['/yunqi/birth', 'birth-classics']];
-  return pairs.some(([parent, child]) => (from === parent && to === child) || (from === child && to === parent));
+export function slideRouteDirection(from: string, to: string) {
+  for (const [parent, child] of [['/yunqi/current', 'calculate'], ['/yunqi/birth', 'birth-classics']]) {
+    if (from === parent && to === child) return 'forward';
+    if (from === child && to === parent) return 'backward';
+  }
 }
 
-/** The route and the local edition chooser share a stationary shell and the same snapshot pair. */
+/** The route and the local edition chooser share a stationary shell and a live incoming page. */
 export function slideFade(update: () => void, level: MotionLevel, direction: 'forward' | 'backward', hooks?: ViewTransitionHooks) {
   const html = document.documentElement;
   const request = ++slideRequest;
@@ -65,7 +61,6 @@ export function slideFade(update: () => void, level: MotionLevel, direction: 'fo
   html.dataset.viewTransition = 'slide-fade';
   const finish = () => {
     if (request !== slideRequest) return;
-    html.style.removeProperty('--slide-old-offset');
     html.style.removeProperty('--slide-covered-top');
     const scope = html.dataset.viewTransition;
     if (scope === 'slide-fade') delete html.dataset.viewTransition;
@@ -78,12 +73,11 @@ export function slideFade(update: () => void, level: MotionLevel, direction: 'fo
   if (!transition) { finish(); return; }
   void transition.ready.then(() => {
     if (request !== slideRequest || html.dataset.viewTransition !== 'slide-fade' || !main || outgoingTop === undefined) return;
-    // The snapshot group occupies the incoming scrollport. An old image captured
-    // below the title must keep that origin when the new scrollport runs behind glass.
+    // The outgoing picture keeps its original position. Clip any part that
+    // would cover the incoming fixed title or tabs when their height changes.
     const incomingTop = main.getBoundingClientRect().top;
     const covered = Number.parseFloat(getComputedStyle(main).scrollPaddingBlockStart) || 0;
-    html.style.setProperty('--slide-old-offset', (outgoingTop - incomingTop) + 'px');
-    html.style.setProperty('--slide-covered-top', covered + 'px');
+    html.style.setProperty('--slide-covered-top', Math.max(0, incomingTop + covered - outgoingTop) + 'px');
   }, () => {});
   void transition.finished.then(finish, finish);
 }

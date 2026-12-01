@@ -187,7 +187,9 @@ describe('panel router navigation', () => {
     entry.focus(); screen.getByRole('main').scrollTop = 188;
     fireEvent.click(entry);
     initiallyVisible = false;
-    fireEvent.click(screen.getByRole('button', { name: '返回' }));
+    const back = screen.getByRole('button', { name: '返回' });
+    back.focus();
+    fireEvent.click(back);
     expect(screen.getByRole('main')).toHaveFocus();
     await act(async () => { showEntry(); });
     await waitFor(() => expect(screen.getByRole('link', { name: '原文入口' })).toHaveFocus());

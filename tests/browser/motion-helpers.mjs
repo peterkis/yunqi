@@ -104,13 +104,14 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
         return { duration: 300, end: 300 };
       }
       if (level === 'full' && target === document.documentElement && properties.length) {
-        if (animationName === 'theme-circle-reveal' && ['::view-transition-old(root)', '::view-transition-new(root)'].includes(pseudo)
+        if (animationName === 'theme-circle-reveal' && pseudo === '::view-transition-old(root)'
           && properties.every(key => key === 'clipPath')) return { duration: 600, end: 600 };
-        if (['workbench-slide-in', 'workbench-slide-out'].includes(animationName)
-          && ['::view-transition-old(workbench-main)', '::view-transition-new(workbench-main)'].includes(pseudo)
+        if (animationName === 'workbench-slide-out' && pseudo === '::view-transition-old(workbench-main)'
           && properties.every(key => ['opacity', 'translate', 'transform'].includes(key))) return { duration: 400, end: 400 };
       }
       if (level === 'full' && !pseudo && properties.length) {
+        if (target?.matches?.('.panel-shell__content') && animationName === 'workbench-slide-in' &&
+            properties.every(key => ['opacity', 'translate'].includes(key))) return { duration: 400, end: 400 };
         if (target?.matches?.('.birth-edit-sheet') &&
             properties.every(key => ['--birth-sheet-amount', 'display', 'overlay'].includes(key))) {
           return target.open ? { duration: 400, end: 450 } : { duration: 600, end: 600 };
@@ -150,7 +151,9 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
         const style = getComputedStyle(element, pseudo);
         const durations = [style.transitionDuration, style.animationDuration].flatMap(value => value.split(',').map(part => Number.parseFloat(part) * (part.trim().endsWith('ms') ? 1 : 1000)));
         const properties = style.transitionProperty.split(',').map(value => value.trim());
-        const component = style.animationName === 'none' && componentBudget(element, pseudo, properties);
+        const component = style.animationName === 'workbench-slide-in'
+          ? componentBudget(element, pseudo, ['opacity', 'translate'], style.animationName)
+          : style.animationName === 'none' && componentBudget(element, pseudo, properties);
         if (!component) samples.push(...durations);
         if (durations.some(value => value > (component ? component.duration : budget))) cssOverBudget.push({ tag: element.tagName, element: element.getAttribute('class'), id: element.id, pseudo,
           transitionProperty: style.transitionProperty, transitionDuration: style.transitionDuration, animation: style.animationName, animationDuration: style.animationDuration });
@@ -200,6 +203,15 @@ export async function observeViewTransitions(page) {
         // synchronous snapshot probe limited to visibility state and names.
         namedDescendants: [...session.querySelectorAll('*')].filter(element => getComputedStyle(element).viewTransitionName !== 'none').length,
       }));
+      const captureNames = () => ({
+        root: getComputedStyle(document.documentElement).viewTransitionName,
+        main: getComputedStyle(document.querySelector('main')).viewTransitionName,
+        title: document.querySelector('.panel-shell__drilldown .ds-panel-header__text')
+          ? getComputedStyle(document.querySelector('.panel-shell__drilldown .ds-panel-header__text')).viewTransitionName : undefined,
+        header: getComputedStyle(document.querySelector('.panel-shell > .ds-panel-header')).viewTransitionName,
+        footer: getComputedStyle(document.querySelector('.panel-shell__footer')).viewTransitionName,
+      });
+      sample.outgoingNames = captureNames();
       sample.before = main?.innerText;
       sample.beforeSessions = retainedVisibility();
       window.motionTransitions.push(sample);
@@ -208,14 +220,7 @@ export async function observeViewTransitions(page) {
         const root = document.querySelector('.theme-root');
         sample.after = document.querySelector('main')?.innerText;
         sample.afterSessions = retainedVisibility();
-        sample.names = {
-          root: getComputedStyle(document.documentElement).viewTransitionName,
-          main: getComputedStyle(document.querySelector('main')).viewTransitionName,
-          title: document.querySelector('.panel-shell__drilldown .ds-panel-header__text')
-            ? getComputedStyle(document.querySelector('.panel-shell__drilldown .ds-panel-header__text')).viewTransitionName : undefined,
-          header: getComputedStyle(document.querySelector('.panel-shell > .ds-panel-header')).viewTransitionName,
-          footer: getComputedStyle(document.querySelector('.panel-shell__footer')).viewTransitionName,
-        };
+        sample.names = captureNames();
         sample.theme = root.dataset.theme;
         sample.switching = root.hasAttribute('data-theme-switching');
         sample.transitionsSuppressed = [...root.querySelectorAll('*')].every(element =>

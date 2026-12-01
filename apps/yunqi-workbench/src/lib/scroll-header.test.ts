@@ -36,3 +36,16 @@ it('measures both navigation rows, follows restored scroll and detaches on colla
   main.dispatchEvent(new Event('scroll'));
   expect(shell).not.toHaveAttribute('data-header-glass');
 });
+
+it('refreshes the glass header inset when the drilldown replaces the tabs without ResizeObserver', async () => {
+  vi.stubGlobal('ResizeObserver', undefined);
+  document.body.innerHTML = '<section><nav><a></a></nav><main></main></section>';
+  const main = document.querySelector('main')!;
+  const navigation = document.querySelector('nav')!;
+  Object.defineProperty(navigation, 'offsetHeight', { get: () => navigation.querySelector('button') ? 62 : 48 });
+  const detach = attachScrollHeader(main, navigation);
+  navigation.replaceChildren(document.createElement('button'));
+  await Promise.resolve();
+  expect(main.parentElement!.style.getPropertyValue('--panel-navigation-height')).toBe('62px');
+  detach();
+});

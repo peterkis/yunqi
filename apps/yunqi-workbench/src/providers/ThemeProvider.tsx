@@ -1,3 +1,4 @@
+import { startOutgoingViewTransition } from '../lib/outgoing-view-transition';
 import {
   createContext,
   useContext,
@@ -8,7 +9,8 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
-import { useMotionLevel } from './MotionProvider';
+import { useMotionInFlightObserver, useMotionLevel } from './MotionProvider';
+import { observeTransitionPlayback } from '../lib/in-flight-motion-probe';
 import { flushSync } from 'react-dom';
 
 type Theme = 'light' | 'dark';
@@ -25,29 +27,22 @@ interface ThemeProviderProps {
   readonly children: ReactNode;
 }
 
-function containsPoint(box: DOMRect, point: { clientX: number; clientY: number }) {
-  return point.clientX >= box.left && point.clientX < box.right && point.clientY >= box.top && point.clientY < box.bottom;
-}
-
-// The captured root cannot hit-test its controls. Native pointer capture delivers
-// the genuine release and click to the original button, even after the reveal ends.
-function keepThemeButtonClickable(button: HTMLButtonElement, signal: AbortSignal) {
-  const html = document.documentElement;
-  html.addEventListener('pointerdown', event => {
-    if (event.target !== html || html.dataset.viewTransition !== 'theme' || !button.isConnected ||
-        !event.isTrusted || !event.isPrimary || event.button !== 0 || !containsPoint(button.getBoundingClientRect(), event)) return;
-    button.setPointerCapture(event.pointerId);
-    button.focus({ preventScroll: true });
-    event.preventDefault();
-  }, { signal });
+// The old light picture needs a growing circular hole to reveal the live dark
+// page below it. Two matching SVG arcs keep the clip interpolable at radius zero.
+function outsideCircle(x: number, y: number, radius: number) {
+  const viewport = `M0 0 H${innerWidth} V${innerHeight} H0 Z`;
+  const arc = `a${radius} ${radius} 0 1 0`;
+  const hole = `M${x - radius} ${y} ${arc} ${2 * radius} 0 ${arc} ${-2 * radius} 0 Z`;
+  return `path(evenodd, "${viewport} ${hole}")`;
 }
 
 export function ThemeProvider({ children }: ThemeProviderProps) {
   const motion = useMotionLevel();
+  const observeInFlight = useMotionInFlightObserver();
   const [theme, setTheme] = useState<Theme>('light');
   const rootRef = useRef<HTMLDivElement>(null);
   const requested = useRef<{ theme: Theme }>({ theme: 'light' });
-  const reveal = useRef<{ transition: ViewTransition; input: AbortController } | undefined>(undefined);
+  const reveal = useRef<ViewTransition | undefined>(undefined);
   const frame = useRef<number | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -56,18 +51,17 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     clearTimeout(timer.current);
   }
   function clearReveal() {
-    reveal.current?.input.abort();
     reveal.current = undefined;
     const html = document.documentElement;
     if (html.dataset.viewTransition === 'theme') delete html.dataset.viewTransition;
     delete html.dataset.themeReveal;
-    html.style.removeProperty('--theme-circle-origin');
-    html.style.removeProperty('--theme-circle-radius');
+    html.style.removeProperty('--theme-circle-from');
+    html.style.removeProperty('--theme-circle-to');
   }
   useEffect(() => () => {
     cancelCleanup();
     if (reveal.current) {
-      reveal.current.transition.skipTransition();
+      reveal.current.skipTransition();
       clearReveal();
     }
   }, []);
@@ -79,14 +73,12 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
         const root = rootRef.current;
         if (!root) return;
         const button = event.currentTarget;
-        const pointerBox = event.isTrusted && event.detail > 0 ? button.getBoundingClientRect() : undefined;
-        if (pointerBox && !containsPoint(pointerBox, event)) return; // Captured press dragged off the button.
         // Two inputs may arrive before the first native snapshot commits.
         const next: Theme = requested.current.theme === 'light' ? 'dark' : 'light';
         const request = { theme: next };
         requested.current = request;
         if (reveal.current) {
-          reveal.current.transition.skipTransition();
+          reveal.current.skipTransition();
           clearReveal();
         }
         const commit = () => {
@@ -113,31 +105,32 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
           return;
         }
 
-        const box = pointerBox ?? button.getBoundingClientRect();
+        const box = button.getBoundingClientRect();
         const x = box.left + box.width / 2;
         const y = box.top + box.height / 2;
         const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
         const html = document.documentElement;
-        html.style.setProperty('--theme-circle-origin', `${x}px ${y}px`);
-        html.style.setProperty('--theme-circle-radius', `${radius}px`);
+        const circle = (size: number) => `circle(${size}px at ${x}px ${y}px)`;
+        html.style.setProperty('--theme-circle-from', next === 'dark' ? outsideCircle(x, y, 0) : circle(radius));
+        html.style.setProperty('--theme-circle-to', next === 'dark' ? outsideCircle(x, y, radius) : circle(0));
         html.dataset.viewTransition = 'theme';
         html.dataset.themeReveal = next;
+        const probe = observeInFlight?.();
         try {
-          const transition = document.startViewTransition(commit);
-          const input = new AbortController();
-          reveal.current = { transition, input };
-          keepThemeButtonClickable(button, input.signal);
+          const transition = startOutgoingViewTransition(commit);
+          observeTransitionPlayback(transition, probe);
+          reveal.current = transition;
           // Navigation may supersede a screenshot. Its own scope must survive this cleanup.
-          void transition.ready.catch(() => {});
-          const release = () => { if (reveal.current?.transition === transition) clearReveal(); };
+          const release = () => { if (reveal.current === transition) clearReveal(); };
           void transition.finished.then(release, release);
         } catch {
+          probe?.cancel();
           clearReveal();
           commit();
         }
       },
     }),
-    [theme, motion],
+    [theme, motion, observeInFlight],
   );
 
   return (

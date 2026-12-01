@@ -13,22 +13,23 @@ function install(start: (callback: () => void) => unknown) {
 }
 
 describe('navigation transition guard', () => {
-  it('starts the in-flight probe before the snapshot and arms it only at ready without reading finished', async () => {
+  it('commits before playback and hands the actual finish signal to the probe only at ready', async () => {
     const calls: string[] = [];
     let ready!: () => void;
+    const finished = new Promise<void>(() => {});
     const probe = { markActive: vi.fn(() => calls.push('active')), cancel: vi.fn() };
     const onStart = vi.fn(() => { calls.push('probe'); return probe; });
     install(callback => {
       calls.push('snapshot'); callback();
       return { ready: new Promise<void>(resolve => { ready = resolve; }), updateCallbackDone: Promise.resolve(),
-        get finished() { throw new Error('must not read finished'); } };
+        get finished() { calls.push('playback'); return finished; } };
     });
     updateWithViewTransition(() => calls.push('commit'), 'full', { onStart });
     // The commit alone does not start the countdown: preparation may outlast it.
     expect(calls).toEqual(['probe', 'snapshot', 'commit']);
     ready(); await Promise.resolve();
-    expect(calls).toEqual(['probe', 'snapshot', 'commit', 'active']);
-    expect(probe.markActive).toHaveBeenCalledOnce();
+    expect(calls).toEqual(['probe', 'snapshot', 'commit', 'playback', 'active']);
+    expect(probe.markActive).toHaveBeenCalledExactlyOnceWith(finished);
     expect(onStart).toHaveBeenCalledOnce(); expect(probe.cancel).not.toHaveBeenCalled();
   });
 

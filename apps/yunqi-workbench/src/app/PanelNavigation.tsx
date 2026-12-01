@@ -1,9 +1,8 @@
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { UNSAFE_NavigationContext, parsePath, useLocation, useNavigationType, type To } from 'react-router-dom';
-import { motionMilliseconds } from '../lib/motion';
 import { syncScrollHeader } from '../lib/scroll-header';
 import { useMotionInFlightObserver, useMotionLevel } from '../providers/MotionProvider';
-import { isSlideFadeRoute, slideFade, slideFadeDuration, updateWithViewTransition } from './navigation-transition';
+import { slideRouteDirection, slideFade, updateWithViewTransition } from './navigation-transition';
 import { getPanelRoute, navigationItems } from './routes';
 
 interface FocusEntry {
@@ -69,7 +68,6 @@ function shellTop(main: HTMLElement) {
 }
 
 function readingAnchor(main: HTMLElement, content: HTMLElement): Visit['anchor'] {
-  if (!main.scrollTop) return;
   const viewport = main.getBoundingClientRect();
   const shell = shellTop(main);
   const coveredTop = Number.parseFloat(getComputedStyle(main).scrollPaddingBlockStart) || 0;
@@ -120,10 +118,11 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
     const from = getPanelRoute(location.pathname, location.state);
     const main = mainContent();
     const session = main?.querySelector<HTMLElement>('.retained-session:not([hidden])');
+    const scrollTop = main?.scrollTop ?? 0;
     const visit: Visit = {
       pathname: location.pathname, parentKey: visits.current.get(location.key)?.parentKey,
-      scrollTop: main?.scrollTop ?? 0,
-      anchor: main && from.kind === 'segment' ? readingAnchor(main, session ?? main) : undefined,
+      scrollTop,
+      anchor: main && scrollTop > 0 && from.kind === 'segment' ? readingAnchor(main, session ?? main) : undefined,
       focus: main ? rememberFocus(main, lastFocus.current?.deref()) : undefined,
       session: session ? new WeakRef(session) : undefined,
     };
@@ -155,14 +154,15 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
       const toIndex = navigationItems.findIndex(item => item.to === target.id);
       const direction = returning || (fromIndex >= 0 && toIndex >= 0 && toIndex < fromIndex) ? 'backward' : 'forward';
       const commit = () => { if (attempt === request.current) navigation.navigator[method](to, state, options); };
-      if (isSlideFadeRoute(from.id, target.id)) {
-        slideFade(commit, level, direction, { onStart: () => observeInFlight?.(slideFadeDuration, { deferred: true }) });
+      const slideDirection = slideRouteDirection(from.id, target.id);
+      if (slideDirection) {
+        slideFade(commit, level, slideDirection, { onStart: observeInFlight });
         return;
       }
       document.documentElement.dataset.navigationDirection = direction;
       document.documentElement.dataset.viewTransition = level === 'full' && typeof document.startViewTransition === 'function' ? 'navigation' : 'navigation-fallback';
       updateWithViewTransition(commit, level, {
-        onStart: () => observeInFlight?.(motionMilliseconds(document.documentElement, '--motion-base') || 180, { deferred: true }),
+        onStart: observeInFlight,
       });
     }
     return { ...navigation.navigator,
@@ -197,28 +197,30 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
     const main = mainContent();
     if (!main) return;
     lastFocus.current = undefined;
-    main.focus({ preventScroll: true });
     const resumingTab = target.kind === 'segment' && from.kind === 'segment';
     const question = resumingTab && target.id === '/yunqi/constitution'
       ? [...main.querySelectorAll<HTMLElement>('[data-resume-question]')].find(visible) : undefined;
     const savedSession = restore?.session?.deref();
     if (!restore || (restore.session && (!savedSession || !visible(savedSession)))) {
+      syncScrollHeader(main, 0);
       main.scrollTop = 0;
-      syncScrollHeader(main);
-      question?.focus({ preventScroll: true });
+      (question ?? main).focus({ preventScroll: true });
       return;
     }
 
-    function restoreView() {
-      const anchor = restore!.anchor?.element.deref();
+    function restoreView(reconcileAnchor = false) {
+      // Restore the recorded offset immediately. Read the landmark once, after
+      // the destination has published its header/footer and the glass layout.
+      const anchor = reconcileAnchor && restore!.anchor?.element.deref();
       const top = anchor && visible(anchor) ? main!.scrollTop + anchor.getBoundingClientRect().top -
         shellTop(main!) - restore!.anchor!.offset : restore!.scrollTop;
+      syncScrollHeader(main!, top);
       main!.scrollTop = top;
       const savedFocus = restore!.focus && findFocus(main!, restore!.focus);
       // An explicit return target can remount after its data arrives, even in a
       // retained session (for example the optional birth-time input).
       if (restore!.focus?.returnKey && !savedFocus) {
-        syncScrollHeader(main!);
+        if (!main!.contains(document.activeElement)) main!.focus({ preventScroll: true });
         return false;
       }
       // A clinician can also be reading a disclosure or using a toolbar in
@@ -228,21 +230,27 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
         (restore!.session || !restore!.focus ? main! : undefined);
       // A remounted page can assign its default field between the layout commit
       // and our geometry reconciliation. Keep it when no control was recorded.
-      if (entry !== main || !main!.contains(document.activeElement)) entry?.focus({ preventScroll: true });
+      if (entry && entry !== main) {
+        if (entry !== document.activeElement) entry.focus({ preventScroll: true });
+      } else if (!main!.contains(document.activeElement)) {
+        main!.focus({ preventScroll: true });
+      }
       if (entry && entry === question) entry.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
-      syncScrollHeader(main!);
-      return entry !== undefined && (restore!.session !== undefined || Math.abs(main!.scrollTop - top) <= 2);
+      if (restore!.session && !reconcileAnchor) return entry !== undefined;
+      const actual = main!.scrollTop;
+      syncScrollHeader(main!, actual);
+      return entry !== undefined && (restore!.session !== undefined || Math.abs(actual - top) <= 2);
     }
     if (restoreView()) {
       // PanelView publishes the destination's navigation/footer slots in its own
       // layout effect. Reconcile their final geometry before the incoming snapshot.
       let active = true;
-      queueMicrotask(() => { if (active) restoreView(); });
+      queueMicrotask(() => { if (active) restoreView(true); });
       return () => { active = false; };
     }
     // Data may arrive after the route commits. Retry on content changes,
     // never on animation completion, and discard the observer on navigation.
-    const observer = new MutationObserver(() => { if (restoreView()) observer.disconnect(); });
+    const observer = new MutationObserver(() => { if (restoreView(true)) observer.disconnect(); });
     observer.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
     const cancel = () => observer.disconnect();
     const events = ['pointerdown', 'wheel', 'touchstart', 'keydown'] as const;

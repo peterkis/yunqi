@@ -61,6 +61,8 @@ describe('StageTimeline', () => {
       />,
     );
 
+    const previousHeading = screen.getByRole('heading', { name: '三之气' });
+    expect(previousHeading).toHaveAttribute('data-marked', 'true');
     await user.click(
       screen.getByRole('button', { name: '展开初之气详情' }),
     );
@@ -77,6 +79,8 @@ describe('StageTimeline', () => {
       />,
     );
 
+    expect(previousHeading).not.toHaveAttribute('data-marked');
+    expect(screen.getByRole('heading', { name: '四之气' })).toHaveAttribute('data-marked', 'true');
     await waitFor(() =>
       expect(
         screen.getByRole('button', {

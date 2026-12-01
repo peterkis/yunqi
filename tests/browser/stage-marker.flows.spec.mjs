@@ -46,6 +46,27 @@ test('only the current qi and movement names draw at 80% and reset below the scr
   }
 });
 
+test('returning to the current tab keeps ink below the reading line until the name leaves the panel', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await loadCurrent(page);
+  await page.locator('.current-all-stages > summary').click();
+  await waitForAnimations(page);
+  const name = page.locator('.current-chronicle[data-kind="qi"] h3.current-stage-marker');
+  await placeName(name, 0.7);
+  await expect(name).toHaveAttribute('data-marked', 'true');
+  await placeName(name, 0.9);
+  await waitForAnimations(page);
+  await page.getByRole('link', { name: '先天对照' }).click();
+  await expect(page.getByRole('form', { name: '出生运气输入' })).toBeVisible();
+  await page.getByRole('link', { name: '当下运气' }).click();
+  await expect(name).toBeInViewport();
+  await expect(name).toHaveAttribute('data-marked', 'true');
+  await placeName(name, 1.1);
+  await expect(name).not.toHaveAttribute('data-marked', 'true');
+  await placeName(name, 0.77);
+  await expect(name).toHaveAttribute('data-marked', 'true');
+});
+
 test('both current stage badges use the current node color and readable text in each theme', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   await loadCurrent(page);

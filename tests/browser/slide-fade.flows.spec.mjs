@@ -1,7 +1,7 @@
 import { test, expect, loadCurrent, waitForAnimations } from './fixtures.mjs';
 import { fillBirthDate, expectBirthComparison } from './birth-helpers.mjs';
 
-// Observe actual CSS animations on native snapshot pseudo-elements at ready.
+// Observe the outgoing picture and the live incoming content at ready.
 // Reading timings after the click alone could miss a skipped capture.
 async function sampleSlides(page) {
   await page.evaluate(() => {
@@ -20,7 +20,7 @@ async function sampleSlides(page) {
           animation.animationName?.startsWith('workbench-slide-')).map(animation => {
           const timing = animation.effect.getComputedTiming();
           const frame = animation.effect.getKeyframes().find(key => key.opacity === '0');
-          return { name: animation.animationName, target: animation.effect.pseudoElement,
+          return { name: animation.animationName, target: animation.effect.pseudoElement ?? animation.effect.target.id,
             duration: timing.duration, translate: frame.translate, easing: frame.easing };
         });
         window.slideSamples.push({ before, direction, frames,
@@ -47,7 +47,7 @@ async function expectSlide(page, direction, count, motionMode) {
     ['workbench-slide-in', 'new', direction === 'forward' ? 30 : -30],
   ]) {
     const animation = result.frames.find(frame => frame.name === name);
-    expect(animation).toMatchObject({ target: `::view-transition-${target}(workbench-main)`, duration: 400,
+    expect(animation).toMatchObject({ target: target === 'old' ? '::view-transition-old(workbench-main)' : 'workbench-content', duration: 400,
       translate: `${distance}px`, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
   }
 }
@@ -75,6 +75,13 @@ test('specified-time entry, explicit return and browser history slide with the o
   await page.getByRole('button', { name: '返回', exact: true }).click();
   await expect(link).toBeFocused();
   await expectSlide(page, 'backward', 4, motionMode);
+  // The explicit return pushed the parent. Going back now opens the child.
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: '指定时点分析', exact: true })).toBeVisible();
+  await expectSlide(page, 'forward', 5, motionMode);
+  await page.goForward();
+  await expect(link).toBeFocused();
+  await expectSlide(page, 'backward', 6, motionMode);
 });
 
 for (const [edition, embedded] of [['男性量表', false], ['女性量表', true]]) {
@@ -145,7 +152,7 @@ test('two edition activations before the native callback select the latest editi
 });
 
 for (const destination of ['指定时点', '全部原文']) {
-  test(`reverse slide from ${destination} keeps the title and tabs above both snapshots on scrolled glass`, async ({ page, motionMode }) => {
+  test(`reverse slide from ${destination} keeps the title and tabs above both pages on scrolled glass`, async ({ page, motionMode }) => {
     test.skip(motionMode !== 'full', 'Checks native snapshot compositing');
     await page.setViewportSize({ width: 400, height: 640 });
     if (destination === '指定时点') await loadCurrent(page);
@@ -222,7 +229,7 @@ test('birth classics slides in both directions with the same reading position, f
 
     await page.evaluate(() => {
       const results = document.querySelector('.birth-results');
-      // Check opacity before the incoming snapshot, also in fallback modes.
+      // Check opacity at entry, including in fallback modes.
       const observer = new MutationObserver(() => {
         if (results.closest('[hidden]')) return;
         window.returnedBirthOpacity = getComputedStyle(results).opacity;

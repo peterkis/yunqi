@@ -61,12 +61,24 @@ export function BackToTop({ contentRef }: { readonly contentRef: RefObject<HTMLE
         update(scroller);
       }
     }
-    // Readers can retain their position across panel collapse and route restoration.
-    const reader = [...main.querySelectorAll<HTMLElement>('[data-panel-scroll]')]
-      .find(node => node.clientHeight > 0 && node.scrollTop >= REVEAL_SCROLL_PX);
-    update(reader ?? main);
+    // Inspect retained readers after the destination and its restored scroll
+    // position have been laid out, before painting the footer control.
+    const readRestoredPosition = () => {
+      const reader = [...main.querySelectorAll<HTMLElement>('[data-panel-scroll]')]
+        .find(node => !node.closest('[hidden]') && node.clientHeight > 0 && node.scrollTop >= REVEAL_SCROLL_PX);
+      update(reader ?? main);
+    };
+    const initialLayout = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+      initialLayout?.disconnect();
+      readRestoredPosition();
+    }) : undefined;
+    if (initialLayout) initialLayout.observe(main);
+    else readRestoredPosition();
     main.addEventListener('scroll', onScroll, { capture: true, passive: true });
-    return () => main.removeEventListener('scroll', onScroll, true);
+    return () => {
+      initialLayout?.disconnect();
+      main.removeEventListener('scroll', onScroll, true);
+    };
   }, [contentRef]);
 
   if (!target) return null;

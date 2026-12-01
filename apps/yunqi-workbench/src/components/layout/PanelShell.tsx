@@ -52,7 +52,6 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
   const shellRef = useRef<HTMLDivElement>(null);
   const [summary, setSummary] = useState<PanelSummaryViewModel>();
   const [view, setView] = useState<PanelViewOptions>();
-  const hasViewDrilldown = Boolean(view?.drilldown);
   const title = view?.drilldown?.title ?? route.title;
   const viewActions = view?.actions ?? actions;
   const mainRef = useRef<HTMLElement>(null);
@@ -67,7 +66,7 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
     const main = mainRef.current;
     if (phase !== 'expanded' || !main || !navigationRef.current) return;
     return attachScrollHeader(main, navigationRef.current);
-  }, [phase, pathname, hasViewDrilldown]);
+  }, [phase]);
 
   useLayoutEffect(() => {
     if (phase === 'expanded' && mainRef.current && tabsRef.current) {

@@ -5,8 +5,8 @@ import {
 } from './motion-diagnostics';
 
 export interface InFlightProbeHandle {
-  /** Arm the final duration countdown once a deferred animation begins playing. */
-  readonly markActive: () => void;
+  /** A native transition owns its actual playback lifetime once ready. */
+  readonly markActive: (finished: Promise<void>) => void;
   /** Cancel an interrupted or aborted animation without recording a result. */
   readonly cancel: () => void;
 }
@@ -16,16 +16,13 @@ export interface SpringSample {
   readonly cancel: () => void;
 }
 
-interface InFlightSample extends InFlightProbeHandle {
+interface InFlightSample {
   readonly abort: () => void;
-  readonly trackTimedMotion: (durationMs: number, deferred?: boolean) => boolean;
+  readonly trackMotion: (durationMs?: number) => InFlightProbeHandle;
   readonly trackSpring: () => SpringSample;
 }
 
 export interface InFlightProbeOptions {
-  /** Spring-only samples finish from the solver's last frame. */
-  readonly durationMs?: number;
-  readonly deferred?: boolean;
   readonly onComplete: (outcome: FrameProbeOutcome) => void;
   readonly onStop?: () => void;
 }
@@ -46,15 +43,12 @@ export function startInFlightFrameProbe(options: InFlightProbeOptions): InFlight
 
   let stopped = false;
   let frame: number | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const participants = new Set<() => void>();
   let previous: number | undefined;
   const intervals: number[] = [];
   const loafEntries: LongAnimationFrameSample[] = [];
   let observer: PerformanceObserver | undefined;
-  let duration: number | undefined;
-  let timedMotionActive = false;
   let completedMotion = false;
-  let movingSprings = 0;
 
   if (hasLoaf) {
     try {
@@ -87,15 +81,15 @@ export function startInFlightFrameProbe(options: InFlightProbeOptions): InFlight
     frame = window.requestAnimationFrame(sample);
   }
 
-  function teardown(collectPendingLoaf: boolean): boolean {
-    if (stopped) return false;
+  function teardown(collectPendingLoaf: boolean) {
+    if (stopped) return;
     stopped = true;
     if (frame !== undefined && typeof window.cancelAnimationFrame === 'function') {
       window.cancelAnimationFrame(frame);
     }
     frame = undefined;
-    clearTimeout(timer);
-    timer = undefined;
+    for (const cleanup of participants) cleanup();
+    participants.clear();
     if (observer) {
       if (collectPendingLoaf && typeof observer.takeRecords === 'function') {
         try {
@@ -108,68 +102,50 @@ export function startInFlightFrameProbe(options: InFlightProbeOptions): InFlight
       observer = undefined;
     }
     options.onStop?.();
-    return true;
   }
 
-  function finishIfSettled() {
-    if (timedMotionActive || movingSprings > 0) return;
-    if (!teardown(completedMotion) || !completedMotion) return;
-    const outcome = evaluateInFlightSample({
-      frameIntervals: intervals,
-      longAnimationFrames: loafEntries,
-    });
-    options.onComplete(outcome);
-  }
-
-  function armTimer(delayMs: number, onExpire: () => void) {
-    clearTimeout(timer);
-    timer = setTimeout(onExpire, delayMs);
-  }
-
-  function endTimedMotion(completed: boolean) {
-    if (!timedMotionActive) return;
-    clearTimeout(timer);
-    timedMotionActive = false;
-    completedMotion ||= completed;
-    finishIfSettled();
-  }
-
-  function trackTimedMotion(durationMs: number, deferred = false) {
-    // The first timed animation owns the clock, including when a spring
-    // started the session first. Additional timed animations keep their own UI lifecycle.
-    if (stopped || duration !== undefined) return false;
-    duration = durationMs;
-    timedMotionActive = true;
-    if (deferred) armTimer(Math.max(duration * 5, 1500), () => endTimedMotion(false));
-    else armTimer(duration, () => endTimedMotion(true));
-    return true;
+  // Every overlapping motion gets its own completion and cancellation. An
+  // interrupted motion cannot close a newer motion's sample.
+  function join(cleanup: () => void) {
+    participants.add(cleanup);
+    return (completed: boolean, frameTime?: number) => {
+      if (stopped || !participants.delete(cleanup)) return;
+      cleanup();
+      // The spring's final rAF may run before the observer's rAF.
+      if (frameTime !== undefined) recordFrame(frameTime);
+      completedMotion ||= completed;
+      if (participants.size > 0) return;
+      teardown(completedMotion);
+      if (!completedMotion) return;
+      options.onComplete(evaluateInFlightSample({ frameIntervals: intervals, longAnimationFrames: loafEntries }));
+    };
   }
 
   if (hasRaf) frame = window.requestAnimationFrame(sample);
-  if (options.durationMs !== undefined) trackTimedMotion(options.durationMs, options.deferred);
   return {
-    trackTimedMotion,
-    markActive() {
-      if (stopped || !timedMotionActive || duration === undefined) return;
-      armTimer(duration, () => endTimedMotion(true));
-    },
-    cancel: () => endTimedMotion(false),
     abort: () => { teardown(false); },
+    trackMotion(duration) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const end = join(() => clearTimeout(timer));
+      // CSS/WAAPI entries have a known duration. Native snapshots can spend
+      // arbitrarily long preparing and signal their own playback completion.
+      if (duration !== undefined) timer = setTimeout(() => end(true), duration);
+      return {
+        markActive(finished) {
+          clearTimeout(timer);
+          void finished.then(() => end(true), () => end(false));
+        },
+        cancel: () => end(false),
+      };
+    },
     trackSpring() {
-      movingSprings++;
-      let active = true;
-      function end(frameTime?: number) {
-        if (stopped || !active) return;
-        active = false;
-        movingSprings--;
-        if (frameTime !== undefined) {
-          // The spring's final rAF may run before the observer's rAF.
-          recordFrame(frameTime);
-          completedMotion = true;
-        }
-        finishIfSettled();
-      }
-      return { settled: end, cancel: () => end() };
+      const end = join(() => {});
+      return { settled: time => end(true, time), cancel: () => end(false) };
     },
   };
+}
+
+/** Observe the native promises without delaying any application update. */
+export function observeTransitionPlayback(transition: ViewTransition, probe: InFlightProbeHandle | undefined) {
+  void transition.ready.then(() => probe?.markActive(transition.finished), () => probe?.cancel());
 }

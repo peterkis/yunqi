@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { slideFade, slideFadeDuration } from '../../../../app/navigation-transition';
+import { slideFade } from '../../../../app/navigation-transition';
 import { useMotionInFlightObserver, useMotionLevel } from '../../../../providers/MotionProvider';
 import { getPanelRoute } from '../../../../app/routes';
 import { PanelView } from '../../../../components/layout/PanelView';
@@ -92,7 +92,7 @@ export function TimeAnalysisView() {
             if (!stillHere()) return;
             submitting.current = false;
             setViewModel(result);
-          }, motion.current, 'forward', { onStart: () => observeInFlight?.(slideFadeDuration, { deferred: true }) });
+          }, motion.current, 'forward', { onStart: observeInFlight });
         },
         onError: () => {
           submitting.current = false;

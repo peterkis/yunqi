@@ -224,6 +224,73 @@ test.describe('first-run motion preference', () => {
   });
 });
 
+test.describe('automatic motion during native playback', () => {
+  test.use({ inFlightProbe: true });
+
+  test('records a first theme or history transition only after actual playback', async ({ page, motionMode }) => {
+    test.skip(motionMode !== 'full', 'Only standard automatic mode samples native transitions.');
+    await page.addInitScript(() => {
+      if (location.pathname === '/yunqi/calculate') {
+        history.replaceState({ idx: 0 }, '', '/yunqi/current');
+        history.pushState({ idx: 1 }, '', '/yunqi/calculate');
+      }
+    });
+    for (const first of ['theme', 'history']) {
+      await page.goto(first === 'theme' ? '/yunqi/birth' : '/yunqi/calculate');
+      await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', 'full');
+      await page.evaluate(() => {
+        window.motionWrites = [];
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (key === 'yunqi-motion-frame-in-flight') {
+            window.motionWrites.push({ value, playing: document.documentElement.matches(':active-view-transition') });
+          }
+          return set.call(this, key, value);
+        };
+      });
+      if (first === 'theme') await page.locator('[data-theme-toggle]').click();
+      else await page.goBack();
+      await expect.poll(() => page.evaluate(() => window.motionWrites)).toEqual([
+        { value: expect.stringMatching(/^(full|frame-in-flight)$/), playing: false },
+      ]);
+    }
+  });
+
+  test('defers the tab and edition sample until the later slide has finished', async ({ page, motionMode }) => {
+    test.skip(motionMode !== 'full', 'Only standard automatic mode samples native transitions.');
+    await page.goto('/yunqi/birth');
+    await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', 'full');
+    await page.evaluate(() => {
+      const start = document.startViewTransition.bind(document);
+      window.motionOrder = [];
+      document.startViewTransition = update => {
+        const isEdition = document.documentElement.dataset.viewTransition === 'slide-fade';
+        const transition = start(update);
+        if (isEdition) {
+          // Guarantee that the second native slide outlives the tab spring on every runner.
+          void transition.ready.then(() => {
+            const outgoing = document.getAnimations().find(a => a.animationName === 'workbench-slide-out');
+            outgoing.updatePlaybackRate(0.2);
+            window.motionOrder.push('edition ready');
+          });
+          void transition.finished.then(() => window.motionOrder.push('edition finished'));
+        }
+        return transition;
+      };
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'yunqi-motion-frame-in-flight') window.motionOrder.push('sample saved');
+        return set.call(this, key, value);
+      };
+    });
+    await page.getByRole('link', { name: '体质量表', exact: true }).press('Enter');
+    await page.getByRole('radio', { name: '男性量表', exact: true }).press('Enter');
+    await expect.poll(() => page.evaluate(() => window.motionOrder)).toEqual([
+      'edition ready', 'edition finished', 'sample saved',
+    ]);
+  });
+});
+
 test.describe('M1-e environment-related CPU sampling', () => {
   test.use({ inFlightProbe: true });
   test('20x CPU tab transitions report the in-flight downgrade (environment-related)', async ({ page, context, motionMode, browser }, testInfo) => {
@@ -412,7 +479,8 @@ test('segmented indicators align after selection and narrow resize across tabs, 
   if (motionMode === 'full') {
     expect(transitions.map(sample => sample.direction)).toEqual(['forward', 'forward', 'backward', 'backward']);
     for (const sample of transitions) {
-      expect(sample.names).toMatchObject({ root: 'none', main: 'workbench-main', header: 'none', footer: 'none' });
+      expect(sample.names.main).toBe('none');
+      expect(sample.outgoingNames).toMatchObject({ root: 'none', main: 'workbench-main', header: 'none', footer: 'none' });
       expect(sample.after).not.toBe(sample.before);
       for (const session of [...sample.beforeSessions, ...sample.afterSessions].filter(session => session.hidden)) {
         expect(session).toMatchObject({ inert: true, namedDescendants: 0 });
@@ -499,7 +567,8 @@ test('drilldown returns restore scroll within 2px and the original entry for mou
   if (motionMode === 'full') {
     expect(transitions.map(sample => sample.direction)).toEqual(Array.from({ length: 6 }, () => ['forward', 'backward']).flat());
     for (const sample of transitions.filter(sample => sample.direction === 'forward')) {
-      expect(sample.names).toEqual({ root: 'none', main: 'workbench-main', title: sample.scope === 'slide-fade' ? 'none' : 'panel-title', header: 'none', footer: 'none' });
+      expect(sample.outgoingNames).toMatchObject({ root: 'none', main: 'workbench-main', header: 'none', footer: 'none' });
+      expect(sample.names).toMatchObject({ root: 'none', main: 'none', title: 'none', header: 'none', footer: 'none' });
     }
   } else expect(transitions).toEqual([]);
   await testInfo.attach('drilldown-restoration', { body: JSON.stringify({ mode: motionMode, observations, transitions }), contentType: 'application/json' });
@@ -507,7 +576,7 @@ test('drilldown returns restore scroll within 2px and the original entry for mou
   expect(scan.violations).toEqual([]);
 });
 
-test('theme colors commit together, suppress element transitions and reveal the dark snapshot around the toggle', async ({ page, motionMode }, testInfo) => {
+test('theme colors commit together, suppress element transitions and reveal the dark palette around the toggle', async ({ page, motionMode }, testInfo) => {
   await loadCurrent(page);
   await waitForAnimations(page);
   await observeViewTransitions(page);
@@ -520,8 +589,7 @@ test('theme colors commit together, suppress element transitions and reveal the 
       window.themeSample = transition.ready.then(() => {
         const html = document.documentElement;
         const direction = html.dataset.themeReveal;
-        const active = direction === 'dark' ? '::view-transition-new(root)' : '::view-transition-old(root)';
-        const under = direction === 'dark' ? '::view-transition-old(root)' : '::view-transition-new(root)';
+        const active = '::view-transition-old(root)';
         const effect = document.getAnimations().find(animation => animation.animationName === 'theme-circle-reveal');
         const frames = effect.effect.getKeyframes();
         // Freeze a real intermediate frame so the evidence shows both palettes.
@@ -530,7 +598,6 @@ test('theme colors commit together, suppress element transitions and reveal the 
         window.themeRevealAnimation = effect;
         return { direction, active: effect.effect.pseudoElement, clips: frames.map(frame => frame.clipPath),
           duration: effect.effect.getTiming().duration, easing: getComputedStyle(html, active).animationTimingFunction,
-          front: getComputedStyle(html, active).zIndex, back: getComputedStyle(html, under).zIndex,
           blend: getComputedStyle(html, active).mixBlendMode };
       });
       return transition;
@@ -556,14 +623,20 @@ test('theme colors commit together, suppress element transitions and reveal the 
       const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
       const { width, height } = page.viewportSize();
       const radius = Math.hypot(Math.max(x, width - x), Math.max(y, height - y));
-      const clips = sample.clips.map(clip => [...clip.matchAll(/(-?[\d.]+)px/g)].map(match => Number(match[1])));
+      const clips = sample.clips.map(clip => {
+        if (theme === 'light') return [...clip.matchAll(/(-?[\d.]+)px/g)].map(match => Number(match[1]));
+        // The old light picture has a circular cutout. Chromium serializes its
+        // two semicircles as absolute SVG arc commands.
+        const [, left, cy, r] = clip.match(/Z M ([-.\d]+) ([-.\d]+) A ([.\d]+) /);
+        return [Number(r), Number(left) + Number(r), Number(cy)];
+      });
       const expected = theme === 'dark' ? [0, radius] : [radius, 0];
       for (const [index, [size, cx, cy]] of clips.entries()) {
         expect(size).toBeCloseTo(expected[index], 2);
         expect(cx).toBeCloseTo(x, 2); expect(cy).toBeCloseTo(y, 2);
       }
-      expect(sample).toMatchObject({ direction: theme, active: theme === 'dark' ? '::view-transition-new(root)' : '::view-transition-old(root)',
-        duration: 600, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', front: '2', back: '1', blend: 'normal' });
+      expect(sample).toMatchObject({ direction: theme, active: '::view-transition-old(root)',
+        duration: 600, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', blend: 'normal' });
       const path = testInfo.outputPath(`theme-circle-${theme}-240ms.png`);
       await page.screenshot({ path });
       await testInfo.attach(`theme-circle-${theme}-240ms`, { path, contentType: 'image/png' });
@@ -579,7 +652,8 @@ test('theme colors commit together, suppress element transitions and reveal the 
     expect(transitions.map(sample => sample.theme)).toEqual(['dark', 'light']);
     for (const sample of transitions) {
       expect(sample.scope).toBe('theme');
-      expect(sample.names).toMatchObject({ root: 'root', main: 'none', header: 'none', footer: 'none' });
+      expect(sample.names.root).toBe('none');
+      expect(sample.outgoingNames).toMatchObject({ root: 'root', main: 'none', header: 'none', footer: 'none' });
       expect(sample.switching).toBe(true);
       expect(sample.transitionsSuppressed).toBe(true);
     }

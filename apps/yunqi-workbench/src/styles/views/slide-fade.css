@@ -1,5 +1,5 @@
 /* The title, tabs and disclaimer stay live while the reading surface changes. */
-:root[data-view-transition="slide-fade"] .panel-shell__content { view-transition-name: workbench-main; }
+:root[data-view-transition="slide-fade"][data-capture-outgoing] .panel-shell__content { view-transition-name: workbench-main; }
 :root[data-view-transition="slide-fade"] {
   --slide-distance: 30px;
   --slide-timing: 400ms cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -10,18 +10,17 @@
   overflow: clip;
 }
 :root[data-view-transition="slide-fade"]::view-transition-old(workbench-main) {
-  top: var(--slide-old-offset, 0px);
   animation: workbench-slide-out var(--slide-timing);
 }
-:root[data-view-transition="slide-fade"]::view-transition-new(workbench-main) {
+:root[data-view-transition="slide-fade"]:active-view-transition:not([data-capture-outgoing]) .panel-shell__content {
   animation: workbench-slide-in var(--slide-timing);
 }
 @keyframes workbench-slide-out { to { opacity: 0; translate: calc(-1 * var(--slide-distance)) 0; } }
 @keyframes workbench-slide-in { from { opacity: 0; translate: var(--slide-distance) 0; } }
 
-/* The first prompt is already part of the page entrance and must be legible in the incoming snapshot. */
+/* The first prompt is already part of the page entrance and must be legible on its first frame. */
 [data-motion] .constitution-question-screen[data-edition-entry] .constitution-question-title { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   :root[data-view-transition="slide-fade"]::view-transition-old(workbench-main),
-  :root[data-view-transition="slide-fade"]::view-transition-new(workbench-main) { animation: none; }
+  :root[data-view-transition="slide-fade"]:active-view-transition:not([data-capture-outgoing]) .panel-shell__content { animation: none; }
 }

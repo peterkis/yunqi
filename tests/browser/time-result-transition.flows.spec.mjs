@@ -26,7 +26,7 @@ test('a completed time analysis slides the pending form into a focused result at
         sample.focusInResult = result?.contains(document.activeElement);
         sample.scroll = document.querySelector('main').scrollTop;
         sample.animations = document.getAnimations().filter(a => a.animationName?.startsWith('workbench-slide-'))
-          .map(a => ({ target: a.effect.pseudoElement, duration: a.effect.getTiming().duration,
+          .map(a => ({ target: a.effect.pseudoElement ?? a.effect.target.id, duration: a.effect.getTiming().duration,
             travel: a.effect.getKeyframes().find(frame => frame.opacity === '0')?.translate }));
       }, () => { sample.skipped = true; });
       return transition;
@@ -64,7 +64,7 @@ test('a completed time analysis slides the pending form into a focused result at
       expect(captures[0]).toMatchObject({ scope: 'slide-fade', outgoing: true, oldHasResult: false, glassAtCapture: false,
         focusInResult: true, scroll: 0, animations: expect.arrayContaining([
           { target: '::view-transition-old(workbench-main)', travel: '-30px', duration: 400 },
-          { target: '::view-transition-new(workbench-main)', travel: '30px', duration: 400 },
+          { target: 'workbench-content', travel: '30px', duration: 400 },
         ]) });
     } else expect(captures).toEqual([]);
   } finally { release(); }

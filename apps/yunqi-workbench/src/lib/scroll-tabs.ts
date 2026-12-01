@@ -5,28 +5,28 @@ export function attachScrollTabs(main: HTMLElement, tabs: HTMLElement) {
   const track = tabs.querySelector('nav')!;
   const listeners = new AbortController();
   const listen = { passive: true, signal: listeners.signal };
-  let previous = main.scrollTop;
-  let start = previous;
+  let previous = 0;
+  let start = 0;
   let readingScroll = false;
-  let protectedTop = 2 * track.offsetHeight;
+  let protectedTop = Infinity;
 
-  function reveal() {
+  function reveal(y: number) {
     shell.removeAttribute('data-tabs-hidden');
-    start = main.scrollTop;
+    start = y;
   }
   function measure() {
+    const y = main.scrollTop;
+    if (protectedTop === Infinity) previous = start = y;
     protectedTop = 2 * track.offsetHeight;
     shell.style.setProperty('--panel-tabs-height', tabs.offsetHeight + 'px');
-    if (main.scrollTop <= protectedTop) {
-      reveal();
-    }
+    if (y <= protectedTop) reveal(y);
   }
   function trackScroll() {
     const y = Math.max(0, main.scrollTop);
     if (y <= protectedTop) {
-      reveal();
+      reveal(y);
     } else if (y < previous) {
-      reveal();
+      reveal(y);
     } else if (!readingScroll || tabs.querySelector(':focus-visible')) {
       start = y;
     } else if (y - start > 6) {
@@ -53,10 +53,10 @@ export function attachScrollTabs(main: HTMLElement, tabs: HTMLElement) {
   main.addEventListener('click', stop, listen);
   main.addEventListener('scroll', trackScroll, listen);
   main.addEventListener('scrollend', stop, listen);
-  tabs.addEventListener('focusin', reveal, listen);
+  tabs.addEventListener('focusin', () => reveal(main.scrollTop), listen);
   const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : undefined;
-  resize?.observe(tabs);
-  measure();
+  if (resize) resize.observe(tabs);
+  else measure();
 
   return () => {
     listeners.abort();

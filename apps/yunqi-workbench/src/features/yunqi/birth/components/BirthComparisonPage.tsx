@@ -114,7 +114,9 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
   function submit(request: BirthSubmission, confirmationReferenceDate?: string) {
     if (submitting.current || impact) return;
     if (submitted && sameBirthSubmission(request, submitted)) {
-      cancelEdit();
+      // The annual request can stay identical while the confirmed form gains a month.
+      comparison.resetStatus();
+      closeEditor();
       return;
     }
     if (submitted && completed) {
