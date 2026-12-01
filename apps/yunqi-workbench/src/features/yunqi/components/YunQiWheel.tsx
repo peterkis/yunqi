@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import { useSessionVisible } from '../../../components/layout/SessionVisibility';
 import { useMotionInFlightObserver, useMotionLevel } from '../../../providers/MotionProvider';
 import { animateMotion, motionMilliseconds } from '../../../lib/motion';
 import type { YunQiStageStatusCode, YunQiWheelViewModel } from '../presentation/view-model';
@@ -55,6 +56,7 @@ function highlightPath(ring: 'qi' | 'movement', index: number) {
 }
 
 export function YunQiWheel({ viewModel }: { readonly viewModel: YunQiWheelViewModel }) {
+  const visible = useSessionVisible();
   const level = useMotionLevel();
   const observeInFlight = useMotionInFlightObserver();
   const svgRef = useRef<SVGSVGElement>(null);
@@ -65,6 +67,13 @@ export function YunQiWheel({ viewModel }: { readonly viewModel: YunQiWheelViewMo
   const movement = viewModel.movements.find(segment => segment.status === 'current')!.index;
 
   useLayoutEffect(() => {
+    // An in-flight current query may resolve after the user leaves this tab.
+    // Reserve the first draw for a visible wheel and skip offscreen stage changes.
+    if (!visible) {
+      previous.current = undefined;
+      if (firstDraw.current !== undefined) firstDraw.current = false;
+      return;
+    }
     const svg = svgRef.current!;
     const old = previous.current;
     previous.current = { qi, movement };
@@ -114,7 +123,7 @@ export function YunQiWheel({ viewModel }: { readonly viewModel: YunQiWheelViewMo
       for (const animation of animations) animation.cancel();
       outgoingRef.current?.replaceChildren();
     };
-  }, [qi, movement, level, observeInFlight]);
+  }, [visible, qi, movement, level, observeInFlight]);
 
   return <>
     <div className="current-year-wheel">

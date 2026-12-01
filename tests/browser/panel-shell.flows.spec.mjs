@@ -1,5 +1,5 @@
 import { fillBirthDate, expectBirthDate } from './birth-helpers.mjs';
-import { test, expect, loadCurrent, settle, screenshot, expectPanelLayout, scanAccessibility } from './fixtures.mjs';
+import { test, expect, loadCurrent, settle, waitForAnimations, screenshot, expectPanelLayout, scanAccessibility } from './fixtures.mjs';
 import { expectNotchGeometry } from './consistency-helpers.mjs';
 
 test('annual absolute descriptions remain inside the scrolling content without growing the document', async ({ page }, testInfo) => {
@@ -212,3 +212,89 @@ for (const [path, title] of [
     await expect(page.getByRole('link', { name: '当下运气', exact: true })).toHaveAttribute('aria-current', 'page');
   });
 }
+
+test('switching segments resumes the remounted birth input for pointer and keyboard navigation', async ({ page }) => {
+  await page.goto('/yunqi/birth');
+  const month = page.getByRole('textbox', { name: '月', exact: true });
+  const day = page.getByRole('textbox', { name: '日', exact: true });
+  const current = page.getByRole('link', { name: '当下运气', exact: true });
+  const birth = page.getByRole('link', { name: '先天对照', exact: true });
+  await fillBirthDate(page, '1990-03-21');
+  await month.focus();
+  await current.click();
+  await birth.click();
+  await settle(page);
+  await expect(month).toBeFocused();
+  await expect(month).toHaveValue('03');
+  await waitForAnimations(page);
+  await day.focus();
+  await current.press('Enter');
+  await expect(current).toHaveAttribute('aria-current', 'page');
+  await waitForAnimations(page);
+  await birth.press('Enter');
+  await settle(page);
+  await expect(day).toBeFocused();
+  await expect(day).toHaveValue('21');
+  // The optional time field is recreated only after the date preview succeeds.
+  await page.getByRole('button', { name: /补录时刻/ }).click();
+  const time = page.getByLabel('出生时刻', { exact: true });
+  await time.fill('09:30');
+  await time.focus();
+  await current.click();
+  await birth.click();
+  await expect(time).toBeFocused();
+  await expect(time).toHaveValue('09:30');
+
+  // An explicit action in the title bar cancels a still-pending restoration.
+  await current.click();
+  await expect(month).toHaveCount(0);
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const request = page.waitForRequest('**/learning/birth-date-preview');
+  await page.route('**/learning/birth-date-preview', async route => {
+    await gate;
+    await route.continue();
+  }, { times: 1 });
+  await birth.click();
+  await request;
+  const theme = page.locator('[data-theme-toggle]');
+  try {
+    await theme.click();
+  } finally {
+    release();
+  }
+  await expect(time).toBeVisible();
+  await expect(theme).toBeFocused();
+});
+
+test('saving a scrolled visit measures visible summaries and skips folded reading landmarks', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await loadCurrent(page);
+  const entry = page.getByRole('link', { name: '指定时点', exact: true });
+  await entry.scrollIntoViewIfNeeded();
+  await settle(page);
+  const probe = await entry.evaluate(link => {
+    const section = link.closest('main').querySelector('.current-all-stages');
+    const summary = section.querySelector(':scope > summary');
+    const folded = new Set(section.querySelectorAll('h2, h3, h4, summary, blockquote, [role="radio"]'));
+    folded.delete(summary);
+    let foldedReads = 0, summaryReads = 0;
+    const original = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function () {
+      if (folded.has(this)) foldedReads++;
+      if (this === summary) summaryReads++;
+      return original.call(this);
+    };
+    try {
+      link.click();
+      return { folded: folded.size, closed: !section.open, foldedReads, summaryReads };
+    } finally {
+      Element.prototype.getBoundingClientRect = original;
+    }
+  });
+  expect(probe.closed).toBe(true);
+  expect(probe.folded).toBeGreaterThan(0);
+  expect(probe.summaryReads).toBeGreaterThan(0);
+  expect(probe.foldedReads).toBe(0);
+  await expect(page.getByRole('heading', { name: '指定时点分析', exact: true })).toBeVisible();
+});

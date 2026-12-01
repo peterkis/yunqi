@@ -149,7 +149,7 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
         <div className="panel-shell jade-surface" id="yunqi-panel" data-route={route.id} ref={shellRef} hidden={collapsed}>
           <a className="panel-shell__skip-link" href="#workbench-content" onClick={() => mainRef.current?.focus()}>跳至主要内容</a>
           <PanelHeader title="运气通" status="测试版 · 待接入HIS" onTitleDrag={onTitleDrag} actions={<>
-            <Button variant="icon" data-theme-toggle="" aria-label={`切换至${theme === 'light' ? '深色' : '浅色'}主题`} aria-pressed={theme === 'dark'} onClick={event => toggleTheme(event.currentTarget)}>
+            <Button variant="icon" data-theme-toggle="" aria-label={`切换至${theme === 'light' ? '深色' : '浅色'}主题`} aria-pressed={theme === 'dark'} onClick={toggleTheme}>
               {theme === 'light' ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}
             </Button>
             {pin && <WindowPinButton pin={pin} />}

@@ -63,6 +63,32 @@ test('annual year picker opens seven full rows, preserves cancelled choices and 
   await expect(field).toHaveValue('2028');
 });
 
+test('year selection remains usable when the engine rejects a decorative animation', async ({ page, motionMode }) => {
+  await page.addInitScript(() => {
+    const original = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      if (this.closest('.drilldown-year-selector__value')) throw new DOMException('Unsupported effect', 'NotSupportedError');
+      return original.apply(this, args);
+    };
+  });
+  await page.goto('/yunqi/year/2024');
+  const field = page.getByRole('combobox', { name: '分析年份' });
+  await field.selectOption('2025');
+  await expect(field).toHaveValue('2025');
+  const label = page.locator('.drilldown-year-selector__value');
+  await expect(label).toHaveText('2025');
+  await expect(page).toHaveURL(/\/yunqi\/year\/2025/);
+  const timing = await label.evaluate(node => {
+    const old = getComputedStyle(node, '::before');
+    const next = getComputedStyle(node.firstElementChild);
+    return [old.animationDuration, next.animationDelay, next.animationDuration];
+  });
+  expect(timing).toEqual(motionMode === 'full' ? ['0.1s', '0.12s', '0.1s'] : ['0s', '0s', '0s']);
+  await page.getByRole('button', { name: '下一年' }).click();
+  await expect(field).toHaveValue('2026');
+  await expect(label).toHaveText('2026');
+});
+
 test('current-year shortcut and adjacent-year controls retain URL, bounds and history', async ({ page, diagnostics }) => {
   const currentResponse = page.waitForResponse(response => response.url().endsWith('/learning/current'));
   await page.goto('/yunqi/year');
@@ -329,6 +355,7 @@ test('returning to an in-progress questionnaire accepts exactly one numeric answ
   await page.setViewportSize({ width: 400, height: 640 });
   await page.goto('/yunqi/constitution');
   await page.getByRole('radio', { name: '男性量表', exact: true }).click();
+  await expect(page.locator('[data-resume-question]')).toBeFocused();
   const progress = page.locator('.constitution-position');
   await page.keyboard.press('2');
   await expect(progress).toHaveAccessibleName(/已答 1 .*当前第 2 题/);

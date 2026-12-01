@@ -30,7 +30,11 @@ interface Arrival {
 const focusable = 'a[href], button, input, select, textarea, summary, [tabindex]';
 const mainContent = () => document.getElementById('workbench-content');
 
-const visible = (element: HTMLElement) => element.isConnected && !element.closest('[hidden], [inert]');
+// A closed <details> still renders its first direct <summary> and that summary’s
+// descendants. Reading geometry anywhere else inside it forces Chromium to lay
+// out skipped content. The ancestor selector also handles nested disclosures.
+const visible = (element: HTMLElement) => element.isConnected &&
+  !element.closest('[hidden], [inert], details:not([open]) > :not(summary:first-of-type)');
 
 function rememberFocus(main: HTMLElement, previous?: HTMLElement): FocusEntry | undefined {
   const active = document.activeElement;
@@ -49,11 +53,13 @@ function rememberFocus(main: HTMLElement, previous?: HTMLElement): FocusEntry | 
 function findFocus(main: HTMLElement, entry: FocusEntry): HTMLElement | undefined {
   const original = entry.element.deref();
   if (original && visible(original) && main.contains(original)) return original;
+  if (entry.returnKey) return [...main.querySelectorAll<HTMLElement>('[data-return-focus]')].find(element =>
+    element.getAttribute('data-return-focus') === entry.returnKey && visible(element));
   const match = entry.remounted;
-  return [...main.querySelectorAll<HTMLElement>(focusable)].find(element => visible(element) &&
-    (entry.returnKey ? element.getAttribute('data-return-focus') === entry.returnKey :
-      match && element.tagName === match.tag && element.getAttribute('href') === match.href &&
-      element.getAttribute('aria-label') === match.label && element.textContent === match.text));
+  if (!match) return;
+  return [...main.querySelectorAll<HTMLElement>(focusable)].find(element => element.tagName === match.tag &&
+    element.getAttribute('href') === match.href && element.getAttribute('aria-label') === match.label &&
+    element.textContent === match.text && visible(element));
 }
 
 // Use a reading landmark close to the top edge. Weak references leave removed
@@ -62,7 +68,7 @@ function shellTop(main: HTMLElement) {
   return (main.closest('.panel-shell') ?? main).getBoundingClientRect().top;
 }
 
-function readingAnchor(main: HTMLElement): Visit['anchor'] {
+function readingAnchor(main: HTMLElement, content: HTMLElement): Visit['anchor'] {
   if (!main.scrollTop) return;
   const viewport = main.getBoundingClientRect();
   const shell = shellTop(main);
@@ -70,7 +76,7 @@ function readingAnchor(main: HTMLElement): Visit['anchor'] {
   const readingTop = viewport.top + coveredTop;
   let nearest = Infinity;
   let anchor: Visit['anchor'];
-  for (const element of main.querySelectorAll<HTMLElement>('h2, h3, h4, summary, blockquote, [role="radio"]')) {
+  for (const element of content.querySelectorAll<HTMLElement>('h2, h3, h4, summary, blockquote, [role="radio"]')) {
     if (!visible(element)) continue;
     const bounds = element.getBoundingClientRect();
     if (bounds.height <= 1 || bounds.bottom <= readingTop || bounds.top >= viewport.bottom) continue;
@@ -117,7 +123,7 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
     const visit: Visit = {
       pathname: location.pathname, parentKey: visits.current.get(location.key)?.parentKey,
       scrollTop: main?.scrollTop ?? 0,
-      anchor: main && from.kind === 'segment' ? readingAnchor(main) : undefined,
+      anchor: main && from.kind === 'segment' ? readingAnchor(main, session ?? main) : undefined,
       focus: main ? rememberFocus(main, lastFocus.current?.deref()) : undefined,
       session: session ? new WeakRef(session) : undefined,
     };
@@ -209,12 +215,20 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
         shellTop(main!) - restore!.anchor!.offset : restore!.scrollTop;
       main!.scrollTop = top;
       const savedFocus = restore!.focus && findFocus(main!, restore!.focus);
+      // An explicit return target can remount after its data arrives, even in a
+      // retained session (for example the optional birth-time input).
+      if (restore!.focus?.returnKey && !savedFocus) {
+        syncScrollHeader(main!);
+        return false;
+      }
       // A clinician can also be reading a disclosure or using a toolbar in
       // this tab. Resume numeric answering only when returning to the question.
       const outsideQuestion = savedFocus && !savedFocus.closest('.constitution-question-screen') && savedFocus !== main;
       const entry = question && !outsideQuestion ? question : savedFocus ??
         (restore!.session || !restore!.focus ? main! : undefined);
-      entry?.focus({ preventScroll: true });
+      // A remounted page can assign its default field between the layout commit
+      // and our geometry reconciliation. Keep it when no control was recorded.
+      if (entry !== main || !main!.contains(document.activeElement)) entry?.focus({ preventScroll: true });
       if (entry && entry === question) entry.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
       syncScrollHeader(main!);
       return entry !== undefined && (restore!.session !== undefined || Math.abs(main!.scrollTop - top) <= 2);
@@ -232,10 +246,10 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
     observer.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
     const cancel = () => observer.disconnect();
     const events = ['pointerdown', 'wheel', 'touchstart', 'keydown'] as const;
-    for (const name of events) main.addEventListener(name, cancel, { passive: true, capture: true });
+    for (const name of events) document.addEventListener(name, cancel, { passive: true, capture: true });
     return () => {
       observer.disconnect();
-      for (const name of events) main.removeEventListener(name, cancel, true);
+      for (const name of events) document.removeEventListener(name, cancel, true);
     };
   }, [location, action]);
 

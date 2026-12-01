@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import {
   startInFlightFrameProbe,
   type InFlightProbeHandle,
+  type SpringSample,
 } from '../lib/in-flight-motion-probe';
 import {
   DEFAULT_MOTION_PREFERENCE,
@@ -37,6 +38,7 @@ export interface MotionContextValue {
   readonly engine: string;
   readonly setPreference: (preference: MotionPreference) => void;
   readonly observeInFlight: ObserveInFlightMotion;
+  readonly observeSpring: () => SpringSample | undefined;
 }
 
 const MotionContext = createContext<MotionContextValue | undefined>(undefined);
@@ -153,12 +155,20 @@ export function MotionProvider({ children }: { readonly children: ReactNode }) {
     && environment.supportsViewTransition
     && environment.supportsStartingStyle;
 
+  const activeInFlightRef = useRef<ReturnType<typeof startInFlightFrameProbe>>(undefined);
+  const stopIdleProbe = useRef<(() => void) | undefined>(undefined);
+
   useEffect(() => {
-    if (idleFrameResult !== undefined || inFlightFrameResult === 'reduced'
+    if (activeInFlightRef.current || idleFrameResult !== undefined || inFlightFrameResult !== undefined
       || !capableFull || environment.urlOff
       || environment.reduced?.matches || environment.forced?.matches
       || typeof window.requestAnimationFrame !== 'function') return;
-    return probeFrameRate(setIdleFrameResult);
+    const cancel = probeFrameRate(setIdleFrameResult);
+    stopIdleProbe.current = cancel;
+    return () => {
+      cancel();
+      stopIdleProbe.current = undefined;
+    };
   }, [capableFull, environment, idleFrameResult, inFlightFrameResult]);
 
   const { level, reason } = resolveMotionState({
@@ -175,25 +185,31 @@ export function MotionProvider({ children }: { readonly children: ReactNode }) {
 
   const probeStateRef = useRef({ level, preference, inFlightFrameResult });
   probeStateRef.current = { level, preference, inFlightFrameResult };
-  const activeInFlightRef = useRef<InFlightProbeHandle | undefined>(undefined);
 
   useEffect(() => {
     if (level !== 'full' || preference !== 'auto' || inFlightFrameResult !== undefined) {
-      activeInFlightRef.current?.cancel();
+      activeInFlightRef.current?.abort();
     }
   }, [level, preference, inFlightFrameResult]);
 
   useEffect(() => () => {
-    activeInFlightRef.current?.cancel();
+    activeInFlightRef.current?.abort();
   }, []);
 
-  const observeInFlight = useCallback<ObserveInFlightMotion>((durationMs, options) => {
+  const observeInFlight = useCallback((durationMs?: number, options?: { readonly deferred?: boolean }) => {
     const current = probeStateRef.current;
     if (current.level !== 'full' || current.preference !== 'auto'
-      || current.inFlightFrameResult !== undefined || activeInFlightRef.current) {
+      || current.inFlightFrameResult !== undefined) {
       return undefined;
     }
-    let handle: InFlightProbeHandle | undefined;
+    // A navigation snapshot can already be sampling when its tab spring moves.
+    // Keep one observer and include both lifetimes in that same decision.
+    const active = activeInFlightRef.current;
+    if (active) {
+      const joined = durationMs === undefined || active.trackTimedMotion(durationMs, options?.deferred);
+      return joined ? active : undefined;
+    }
+    let handle: ReturnType<typeof startInFlightFrameProbe>;
     handle = startInFlightFrameProbe({
       durationMs,
       deferred: options?.deferred,
@@ -211,9 +227,14 @@ export function MotionProvider({ children }: { readonly children: ReactNode }) {
         if (activeInFlightRef.current === handle) activeInFlightRef.current = undefined;
       },
     });
-    if (handle) activeInFlightRef.current = handle;
+    if (handle) {
+      stopIdleProbe.current?.();
+      activeInFlightRef.current = handle;
+    }
     return handle;
   }, []);
+
+  const observeSpring = useCallback(() => observeInFlight()?.trackSpring(), [observeInFlight]);
 
   const value = useMemo<MotionContextValue>(() => ({
     level,
@@ -221,13 +242,14 @@ export function MotionProvider({ children }: { readonly children: ReactNode }) {
     preference,
     engine: environment.engine,
     observeInFlight,
+    observeSpring,
     setPreference(next) {
       try {
         window.localStorage.setItem(MOTION_PREFERENCE_STORAGE_KEY, next);
       } catch { /* Keep the explicit choice in memory until this window closes. */ }
       setStoredPreference(next);
     },
-  }), [level, reason, preference, environment.engine, observeInFlight]);
+  }), [level, reason, preference, environment.engine, observeInFlight, observeSpring]);
 
   return <MotionContext.Provider value={value}>{children}</MotionContext.Provider>;
 }
@@ -258,6 +280,10 @@ export function useMotionPreference(): MotionPreference {
 
 export function useMotionInFlightObserver(): ObserveInFlightMotion | undefined {
   return useContext(MotionContext)?.observeInFlight;
+}
+
+export function useMotionSpringObserver() {
+  return useContext(MotionContext)?.observeSpring;
 }
 
 export function useMotion(): MotionContextValue {

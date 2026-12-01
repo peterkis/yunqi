@@ -25,7 +25,7 @@ function fitEdge(value: number, rail: Rail) {
   return value > end ? end + cushion(value - end, rail.insetRight) : value;
 }
 
-export function createSegmentSpring(track: HTMLElement, indicator: HTMLElement) {
+export function createSegmentSpring(track: HTMLElement, indicator: HTMLElement, onSettled?: (frameTime: number) => void) {
   const left: SpringAxis = { value: 0, velocity: 0 };
   const right: SpringAxis = { value: 0, velocity: 0 };
   const pressure: SpringAxis = { value: 0, velocity: 0 };
@@ -41,7 +41,6 @@ export function createSegmentSpring(track: HTMLElement, indicator: HTMLElement) 
     if (frame !== undefined) cancelAnimationFrame(frame);
     frame = undefined;
     track.dataset.indicatorAnimated = 'false';
-    indicator.style.removeProperty('width');
     indicator.style.removeProperty('transform');
   }
 
@@ -59,8 +58,11 @@ export function createSegmentSpring(track: HTMLElement, indicator: HTMLElement) 
     // Compress the two transverse dimensions equally: width × scaleY²
     // stays at rest volume. Bound the silhouette for very unequal tab sizes.
     const scaleY = Math.max(.76, Math.min(1.20, Math.sqrt(targetWidth / width)));
-    indicator.style.width = width.toFixed(3) + 'px';
-    indicator.style.transform = `translate3d(${x.toFixed(3)}px, 0, 0) scale(${1 - .022 * contact}, ${scaleY * (1 - .048 * contact)})`;
+    const scaleX = width / targetWidth * (1 - .022 * contact);
+    // Scale the measured box about its left edge. Keep contact compression
+    // centered on the painted pill without changing its layout dimensions.
+    const paintedLeft = x + width * .011 * contact;
+    indicator.style.transform = `translate3d(${paintedLeft.toFixed(3)}px, 0, 0) scale(${scaleX}, ${scaleY * (1 - .048 * contact)})`;
   }
 
   function tick(now: number) {
@@ -72,12 +74,16 @@ export function createSegmentSpring(track: HTMLElement, indicator: HTMLElement) 
     const rightSettled = stepSpring(right, targetLeft + targetWidth, b.stiffness, b.damping, elapsed);
     const pressSettled = stepSpring(pressure, pressed ? 1 : 0, 520, 32, elapsed);
     frame = undefined;
-    if (leftSettled && rightSettled && pressSettled && !pressed) {
-      stop();
-    } else {
-      paint();
-      if (!leftSettled || !rightSettled || !pressSettled) frame = requestAnimationFrame(tick);
+    if (leftSettled && rightSettled && pressSettled) {
+      if (pressed) {
+        paint();
+        track.dataset.indicatorAnimated = 'false';
+      } else stop();
+      onSettled?.(now);
+      return;
     }
+    paint();
+    frame = requestAnimationFrame(tick);
   }
 
   function wake() {

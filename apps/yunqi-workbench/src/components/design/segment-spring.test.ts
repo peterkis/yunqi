@@ -37,7 +37,8 @@ it('stretches by velocity, conserves volume and settles on the exact CSS geometr
   expect(frames.size).toBe(0);
   spring.target(206, 100, true, rail);
   for (let i = 0; i < 5; i++) advance();
-  const width = parseFloat(indicator.style.width);
+  const width = 100 * Number(/scale\(([^,]+)/.exec(indicator.style.transform)![1]);
+  expect(indicator.style.width).toBe('');
   const scaleY = Number(/scale\([^,]+, ([\d.]+)\)/.exec(indicator.style.transform)![1]);
   expect(width).toBeGreaterThan(115);
   expect(scaleY).toBeLessThan(1);
@@ -88,7 +89,7 @@ it.each([60, 120])('contains both painted edges throughout a full traversal and 
       advance(1000 / hz);
       const translation = /translate3d\(([\d.-]+)px/.exec(indicator.style.transform);
       const left = translation ? Number(translation[1]) : target;
-      const width = parseFloat(indicator.style.width) || 100;
+      const width = 100 * Number(/scale\(([^,]+)/.exec(indicator.style.transform)?.[1] ?? 1);
       nearestLeft = Math.min(nearestLeft, left);
       nearestRight = Math.min(nearestRight, rail.width - left - width);
       expect(left).toBeGreaterThanOrEqual(0);

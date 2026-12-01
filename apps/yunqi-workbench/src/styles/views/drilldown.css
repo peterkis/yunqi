@@ -171,6 +171,19 @@
     outline: 2px solid var(--focus-ring);
     outline-offset: -2px;
   }
+  @keyframes drilldown-year-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  .drilldown-year-selector__value[data-previous]::before {
+    content: attr(data-previous);
+    position: absolute;
+    opacity: 0;
+    animation: drilldown-year-fade 100ms linear reverse;
+  }
+  .drilldown-year-selector__value[data-previous] > span {
+    animation: drilldown-year-fade 100ms linear 120ms backwards;
+  }
   [data-motion="full"] .drilldown-year-selector select::picker(select) {
     transition: opacity 150ms var(--motion-ease-in-out-cubic), transform 150ms var(--motion-ease-in-out-cubic),
       display 150ms allow-discrete, overlay 150ms allow-discrete;

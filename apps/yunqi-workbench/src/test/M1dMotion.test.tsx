@@ -82,6 +82,24 @@ describe('M1-d wheel and changed columns', () => {
     expect(effects).toEqual([]);
   });
 
+  it('reserves the wheel draw for the first visible visit and cancels it on departure', () => {
+    function wheel(visible: boolean, data = learning) {
+      return <SessionVisibility.Provider value={visible}><YunQiWheel viewModel={data.annualWheel} /></SessionVisibility.Provider>;
+    }
+    const view = render(wheel(false));
+    view.rerender(wheel(false, changedLearning()));
+    expect(sessionStorage.getItem('yunqi-wheel-drawn')).toBeNull();
+    expect(effects).toHaveLength(0);
+    view.rerender(wheel(true, changedLearning()));
+    expect(sessionStorage.getItem('yunqi-wheel-drawn')).toBe('true');
+    expect(effects).toHaveLength(2);
+    view.rerender(wheel(false, changedLearning()));
+    expect(effects.every(effect => effect.cancel.mock.calls.length === 1)).toBe(true);
+    view.rerender(wheel(false));
+    view.rerender(wheel(true));
+    expect(effects).toHaveLength(2);
+  });
+
   it.each(['reduced', 'off'] as const)('shows final highlights without reveal or refresh animation in %s', level => {
     motion.level = level;
     const view = render(<YunQiWheel viewModel={learning.annualWheel} />);

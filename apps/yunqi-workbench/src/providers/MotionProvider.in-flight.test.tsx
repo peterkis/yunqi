@@ -203,7 +203,7 @@ describe('three real animation entry points', () => {
       return this.textContent === '第二段' ? 100 : 0;
     });
   });
-  it.each(['navigation', 'wheel', 'segment'] as const)('lets %s win, rejects concurrent entry points, and never samples again after completion', async first => {
+  it.each(['navigation', 'wheel', 'segment'] as const)('samples from the first %s animation through the overlapping spring and caches one outcome', async first => {
     mount(<Entries />);
     if (first === 'navigation') {
       fireEvent.click(screen.getByRole('link', { name: '切换先天' }));
@@ -216,9 +216,16 @@ describe('three real animation entry points', () => {
     fireEvent.click(screen.getByRole('link', { name: '切换先天' }));
     await act(async () => {});
     expect(observers).toHaveLength(1);
-    frame(0); frame(16); advance(first === 'wheel' ? 319 : 179);
+    const track = screen.getByRole('radiogroup', { name: '真实分段' });
+    let timestamp = 0;
+    for (; timestamp <= 320; timestamp += 16) { frame(timestamp); advance(16); }
+    expect(track).toHaveAttribute('data-indicator-animated', 'true');
     expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBeNull();
-    advance(1); expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBe('full');
+    for (; timestamp < 2000 && track.dataset.indicatorAnimated === 'true'; timestamp += 16) {
+      frame(timestamp); advance(16);
+    }
+    expect(track).toHaveAttribute('data-indicator-animated', 'false');
+    expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBe('full');
     fireEvent.click(screen.getByRole('radio', { name: '第一段' }));
     fireEvent.click(screen.getByRole('link', { name: '切回当下' }));
     await act(async () => {}); advance(320);
@@ -238,23 +245,47 @@ describe('three real animation entry points', () => {
     expect(animations.slice(2).every(animation => animation.cancel.mock.calls.length === 1)).toBe(true);
   });
 
-  it.each(['selection', 'resize'] as const)('cancels an interrupted segment sample on %s without recording', interruption => {
-    mount(<Entries />); fireEvent.click(screen.getByRole('radio', { name: '第二段' }));
+  it('keeps one sample through a reversal and evaluates slow tail frames only after settling', () => {
+    mount(<Entries />);
+    const track = screen.getByRole('radiogroup', { name: '真实分段' });
+    fireEvent.click(screen.getByRole('radio', { name: '第二段' }));
+    for (let time = 0; time <= 192; time += 16) { frame(time); advance(16); }
+    fireEvent.click(screen.getByRole('radio', { name: '第一段' }));
+    expect(observers).toHaveLength(1);
+    for (let time = 256; time < 2000 && track.dataset.indicatorAnimated === 'true'; time += 64) {
+      expectState('full', 'default');
+      expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBeNull();
+      frame(time); advance(64);
+    }
+    expect(track).toHaveAttribute('data-indicator-animated', 'false');
+    expect(observers[0].takeRecords).toHaveBeenCalledOnce();
+    expectState('reduced', 'frame-in-flight');
+  });
+
+  it('gives an actual spring priority over pending idle sampling even after programmatic activation', () => {
+    sessionStorage.removeItem('yunqi-motion-frame-rate');
+    mount(<Entries />);
+    fireEvent.click(screen.getByRole('radio', { name: '第二段' }));
+    for (let time = 0; time <= 192; time += 16) { frame(time); advance(16); }
+    expectState('full', 'default');
+    expect(sessionStorage.getItem('yunqi-motion-frame-rate')).toBeNull();
+    expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBeNull();
+    for (let time = 208; time <= 1200; time += 16) { frame(time); advance(16); }
+    expect(sessionStorage.getItem('yunqi-motion-frame-rate')).toBeNull();
+    expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBe('full');
+  });
+
+  it('discards an interrupted segment sample on resize', () => {
+    mount(<Entries />);
+    fireEvent.click(screen.getByRole('radio', { name: '第二段' }));
     frame(0); frame(80);
-    if (interruption === 'resize') {
-      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(90);
-      act(() => resize());
-    } else fireEvent.click(screen.getByRole('radio', { name: '第一段' }));
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(90);
+    act(() => resize());
     expect(observers[0].disconnect).toHaveBeenCalledOnce();
     expect(observers[0].takeRecords).not.toHaveBeenCalled();
+    advance(1000);
     expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBeNull();
-    if (interruption === 'selection') {
-      expect(observers).toHaveLength(2); frame(100); frame(116); advance(180);
-      expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBe('full');
-    } else {
-      advance(180); expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBeNull();
-      expect(screen.getByRole('radiogroup', { name: '真实分段' })).toHaveAttribute('data-indicator-animated', 'false');
-    }
+    expect(screen.getByRole('radiogroup', { name: '真实分段' })).toHaveAttribute('data-indicator-animated', 'false');
   });
 });
 

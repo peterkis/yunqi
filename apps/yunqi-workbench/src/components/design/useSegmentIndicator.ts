@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
-import { motionMilliseconds } from '../../lib/motion';
-import type { InFlightProbeHandle } from '../../lib/in-flight-motion-probe';
-import { useMotionInFlightObserver, useMotionLevel } from '../../providers/MotionProvider';
+import type { SpringSample } from '../../lib/in-flight-motion-probe';
+import { useMotionSpringObserver, useMotionLevel } from '../../providers/MotionProvider';
 import { createSegmentSpring } from './segment-spring';
 
 const selectionSelector = ':scope > [aria-current="page"], :scope > [aria-checked="true"], :scope > [aria-pressed="true"]';
@@ -12,17 +11,20 @@ export function useSegmentIndicator<Element extends HTMLElement = HTMLDivElement
   const trackRef = useRef<Element>(null);
   const update = useRef<(() => void) | undefined>(undefined);
   const level = useMotionLevel();
-  const observeInFlight = useMotionInFlightObserver();
+  const observeSpring = useMotionSpringObserver();
 
   useLayoutEffect(() => {
     const track = trackRef.current;
     const indicator = track?.querySelector<HTMLElement>(':scope > .motion-segment-indicator');
     if (!track || !indicator || !enabled) return;
-    const spring = createSegmentSpring(track, indicator);
+    let probe: SpringSample | undefined;
+    const spring = createSegmentSpring(track, indicator, frameTime => {
+      probe?.settled(frameTime);
+      probe = undefined;
+    });
     const full = level === 'full' && typeof requestAnimationFrame === 'function' && typeof cancelAnimationFrame === 'function';
     let selected: HTMLElement | null = null;
     let previousGeometry = '';
-    let probe: InFlightProbeHandle | undefined;
 
     const measure = (allowMotion: boolean, force = false) => {
       const next = track.querySelector<HTMLElement>(selectionSelector);
@@ -43,9 +45,12 @@ export function useSegmentIndicator<Element extends HTMLElement = HTMLDivElement
       track.style.setProperty('--segment-width', width + 'px');
       track.style.setProperty('--segment-top', top + 'px');
       track.style.setProperty('--segment-indicator-height', height + 'px');
+      if (animate) probe ??= observeSpring?.();
+      else {
+        probe?.cancel();
+        probe = undefined;
+      }
       spring.target(left, width, animate, rail);
-      probe?.cancel();
-      probe = animate ? observeInFlight?.(motionMilliseconds(track, '--motion-base') || 180) : undefined;
     };
 
     const resize = () => measure(false);
@@ -85,7 +90,7 @@ export function useSegmentIndicator<Element extends HTMLElement = HTMLDivElement
       spring.stop();
       update.current = undefined;
     };
-  }, [enabled, level, observeInFlight]);
+  }, [enabled, level, observeSpring]);
 
   useLayoutEffect(() => { update.current?.(); }, [selection]);
   return trackRef;

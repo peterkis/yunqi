@@ -10,6 +10,7 @@
   width: var(--segment-width);
   height: var(--segment-indicator-height);
   transform: translateX(var(--segment-left));
+  transform-origin: left center;
   border-radius: var(--radius-sm);
   background: var(--surface-card);
   box-shadow: var(--shadow-segment);
@@ -110,13 +111,13 @@
     background-color var(--motion-fast) var(--ease-standard),
     border-color var(--motion-fast) var(--ease-standard);
 }
-.theme-root[data-motion="full"] :is(button:not(.ds-button--text):where(:not(.yqt-notch)), .motion-segments > button, .ds-segmented-nav__link, [role="tab"]) {
+.theme-root[data-motion="full"] :is(button:not(.ds-button--text):where(:not(.yqt-notch)), [role="tab"]):where(:not(.motion-segments > *)) {
   transition: color var(--motion-fast) var(--ease-standard),
     background-color var(--motion-fast) var(--ease-standard),
     border-color var(--motion-fast) var(--ease-standard),
     transform var(--motion-fast) var(--ease-standard);
 }
-[data-motion="full"] :is(button:not(.ds-button--text):where(:not(.yqt-notch)), .motion-segments > button, .ds-segmented-nav__link, [role="tab"]):active:not(:disabled) {
+[data-motion="full"] :is(button:not(.ds-button--text):where(:not(.yqt-notch)), [role="tab"]):where(:not(.motion-segments > *)):active:not(:disabled) {
   transform: scale(var(--motion-press-scale));
 }
 [data-motion] :is(button:not(.ds-button--text):where(:not(.yqt-notch)), [role="tab"]):active:not(:disabled):where(:not(.motion-segments > *)) {
@@ -141,14 +142,9 @@
 [data-motion] :is(.ds-button--text, .birth-source-link, .drilldown-link):active:not(:disabled) {
   color: var(--accent-hover);
 }
-/* Scope segments are excluded from the text-only transition rule above. */
-.theme-root[data-motion="full"] .motion-segments > button {
-  transition: color var(--motion-fast) var(--ease-standard),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
-    transform var(--motion-fast) var(--ease-standard);
-}
-.theme-root[data-motion="reduced"] .motion-segments > button {
+/* The spring owns contact feedback. Labels, focus outlines and hit areas
+   keep their layout geometry under both pointer and keyboard activation. */
+.theme-root:is([data-motion="full"], [data-motion="reduced"]) .motion-segments > :is(button, a) {
   transition: color var(--motion-fast) var(--ease-standard),
     background-color var(--motion-fast) var(--ease-standard),
     border-color var(--motion-fast) var(--ease-standard);

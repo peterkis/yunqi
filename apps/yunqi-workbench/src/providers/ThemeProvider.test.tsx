@@ -9,7 +9,7 @@ function ThemeControl() {
   const { theme, toggleTheme } = useTheme();
 
   return (
-    <button type="button" aria-pressed={theme === 'dark'} onClick={event => toggleTheme(event.currentTarget)}>
+    <button type="button" aria-pressed={theme === 'dark'} onClick={toggleTheme}>
       切换至{theme === 'light' ? '深色' : '浅色'}主题
     </button>
   );
@@ -125,19 +125,43 @@ describe('atomic theme switching', () => {
     expect(root).toHaveAttribute('data-theme', 'dark');
   });
 
-  it('ignores a second activation during the reveal, then accepts the next one', async () => {
-    const { root, start, finish } = mount('full');
+  it('reverses a reveal on the second activation and keeps the new reveal through old cleanup', async () => {
+    const { root, start, skipTransition } = mount('full');
     const button = screen.getByRole('button');
     fireEvent.click(button);
     expect(button).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(button);
-    expect(start).toHaveBeenCalledTimes(1);
-    expect(root).toHaveAttribute('data-theme', 'dark');
-    await act(async () => finish());
-    expect(document.documentElement).not.toHaveAttribute('data-theme-reveal');
-    fireEvent.click(button);
-    expect(root).toHaveAttribute('data-theme', 'light');
+    let finishReverse!: () => void;
+    start.mockImplementationOnce(callback => {
+      callback();
+      return { ready: Promise.resolve(), updateCallbackDone: Promise.resolve(),
+        finished: new Promise<void>(resolve => { finishReverse = resolve; }), skipTransition: vi.fn() };
+    });
+    await act(async () => { fireEvent.click(button); });
+    expect(skipTransition).toHaveBeenCalledOnce();
     expect(start).toHaveBeenCalledTimes(2);
+    expect(root).toHaveAttribute('data-theme', 'light');
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    expect(document.documentElement).toHaveAttribute('data-theme-reveal', 'light');
+    await act(async () => finishReverse());
+    expect(document.documentElement).not.toHaveAttribute('data-theme-reveal');
+  });
+
+  it('keeps the latest intent when consecutive inputs precede the snapshot callback', async () => {
+    const { root, start, skipTransition } = mount('full');
+    let late!: () => void;
+    start.mockImplementationOnce(callback => {
+      late = callback;
+      return { ready: Promise.resolve(), updateCallbackDone: Promise.resolve(), finished: new Promise<void>(() => {}), skipTransition };
+    });
+    const button = screen.getByRole('button');
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await act(async () => late());
+    expect(root).toHaveAttribute('data-theme', 'light');
+    expect(document.documentElement).not.toHaveAttribute('data-theme-reveal');
+    expect(start).toHaveBeenCalledOnce();
+    fireEvent.click(button);
+    expect(root).toHaveAttribute('data-theme', 'dark');
   });
 
   it('cancels its own pending snapshot on unmount without erasing navigation state or committing late', async () => {

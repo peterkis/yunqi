@@ -666,14 +666,14 @@ test('press feedback scales full controls only and leaves text buttons and focus
     await target.hover();
     await waitForAnimations(page);
     await expect.poll(() => target.evaluate(element => getComputedStyle(element).transitionProperty.split(',').map(value => value.trim()).includes('transform')))
-      .toBe(motionMode === 'full' && !isText);
+      .toBe(motionMode === 'full' && !isText && target !== segment);
     const before = await target.evaluate(element => ({ background: getComputedStyle(element).backgroundColor, color: getComputedStyle(element).color }));
     await page.mouse.down();
     try {
       await expect.poll(() => target.evaluate(element => {
         const transform = getComputedStyle(element).transform;
         return transform === 'none' ? 1 : Number(transform.match(/matrix\(([^,]+)/)[1]);
-      })).toBe(motionMode === 'full' && !isText ? 0.98 : 1);
+      })).toBe(motionMode === 'full' && !isText && target !== segment ? 0.98 : 1);
       if (isText) {
         await expect(target).toHaveCSS('background-color', before.background);
         await expect.poll(() => target.evaluate(element => getComputedStyle(element).color)).not.toBe(before.color);

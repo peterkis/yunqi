@@ -10,28 +10,18 @@ export interface YearSelectorProps {
 
 function YearValue({ value }: { readonly value: string }) {
   const ref = useRef<HTMLSpanElement>(null);
+  const previous = useRef(value);
   const level = useMotionLevel();
   useLayoutEffect(() => {
     const label = ref.current;
-    if (!label) return;
-    if (!label.textContent || label.textContent === value || level !== 'full' || !label.animate) {
-      label.textContent = value;
-      return;
+    if (label) {
+      if (level === 'full' && previous.current !== value) label.dataset.previous = previous.current;
+      else delete label.dataset.previous;
     }
-    // The native select always exposes the committed value. Only its painted
-    // copy changes here, using one text node so years cannot overlap.
-    let animation = label.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, fill: 'forwards' });
-    animation.onfinish = () => {
-      label.textContent = value;
-      animation.cancel();
-      animation = label.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 100, delay: 20, fill: 'backwards' });
-    };
-    return () => {
-      animation.onfinish = null;
-      animation.cancel();
-    };
+    previous.current = value;
   }, [value, level]);
-  return <span aria-hidden="true" ref={ref} className="drilldown-year-selector__value num" />;
+  // The selected year is present at commit. A fresh element restarts only its CSS decoration.
+  return <span key={value} aria-hidden="true" ref={ref} className="drilldown-year-selector__value num"><span>{value}</span></span>;
 }
 
 export function YearSelector({ selectedYear }: YearSelectorProps) {

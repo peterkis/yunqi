@@ -120,7 +120,8 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
     return () => { mounted.current = false; };
   }, []);
   useEffect(() => {
-    if (!closing) focus(initialFocus);
+    // The router may already have restored a field on a remounted inline form.
+    if (!closing && (variant === 'sheet' || !inputs.current.primary?.form?.contains(document.activeElement))) focus(initialFocus);
     return () => { shake.current?.cancel(); };
   }, [variant, initialFocus, closing]);
   useEffect(() => {
@@ -343,6 +344,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
             data-three-digits={key === 'primary' && ageMode && draft.primary.length === 3 || undefined} data-active={slot === key} data-invalid={rejected?.key === key || futureSlot === key || key === 'primary' && ageOutOfRange || key === 'day' && !!invalid || undefined}>
             <span>{[primaryLabel, '出生月', '出生日'][index]}</span>
             <span className="birth-slot__value"><input ref={node => { if (node) inputs.current[key] = node; }}
+              data-return-focus={inline ? 'birth-input-' + key : undefined}
               aria-label={key === 'primary' ? (ageMode ? '年龄' : '年') : key === 'month' ? '月' : '日'}
               aria-invalid={rejected?.key === key || futureSlot === key || key === 'primary' && ageOutOfRange || key === 'day' && !!invalid || undefined} aria-describedby={statusId}
               inputMode="none" autoComplete="off" type="text" value={draft[key]} placeholder="—"
@@ -390,7 +392,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
         </fieldset>}
         <div id={timePanelId} data-disclosure-panel="" hidden={!knowsTime} inert={!knowsTime}>
           {!failure && timeAvailable && <p className="birth-entry__boundaries">{selected?.boundaries.map(item => item.label + ' ' + item.at.localTime.slice(11, 19)).join(' · ')}</p>}
-          {!failure && !inputBlocked && timeAvailable && <label className="birth-entry__time">出生时刻<input ref={hourField} type="time" step="1" disabled={!knowsTime} value={knowsTime ? draft.time : ''}
+          {!failure && !inputBlocked && timeAvailable && <label className="birth-entry__time">出生时刻<input ref={hourField} data-return-focus={inline ? 'birth-input-time' : undefined} type="time" step="1" disabled={!knowsTime} value={knowsTime ? draft.time : ''}
             onChange={event => onEdit({ ...draft, time: event.target.value })} /></label>}
         </div>
       </fieldset>

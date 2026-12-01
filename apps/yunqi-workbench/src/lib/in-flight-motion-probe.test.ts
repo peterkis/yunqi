@@ -64,6 +64,45 @@ describe('in-flight sampling and teardown', () => {
     expect(observe).not.toHaveBeenCalled(); expect(frames.size).toBe(0);
   });
 
+  it('samples until every moving spring settles even if the route is skipped or another spring is resized', () => {
+    const onComplete = vi.fn();
+    const probe = startInFlightFrameProbe({ durationMs: 180, deferred: true, onComplete })!;
+    const first = probe.trackSpring();
+    const second = probe.trackSpring();
+    probe.cancel();
+    first.cancel(); first.cancel();
+    frame(0); frame(50); vi.advanceTimersByTime(1000);
+    expect(onComplete).not.toHaveBeenCalled();
+    second.settled(100); second.settled(120);
+    expect(onComplete).toHaveBeenCalledExactlyOnceWith('reduced');
+    expect(frames.size).toBe(0);
+  });
+
+  it('waits for a longer deferred route when the spring began sampling first', () => {
+    const onComplete = vi.fn();
+    const probe = startInFlightFrameProbe({ onComplete })!;
+    const spring = probe.trackSpring();
+    frame(0);
+    expect(probe.trackTimedMotion(180, true)).toBe(true);
+    expect(probe.trackTimedMotion(320)).toBe(false);
+    spring.settled(60);
+    vi.advanceTimersByTime(600);
+    expect(onComplete).not.toHaveBeenCalled();
+    probe.markActive();
+    frame(120); vi.advanceTimersByTime(180);
+    expect(onComplete).toHaveBeenCalledExactlyOnceWith('reduced');
+  });
+
+  it('records the last frame exactly once when a spring sleeps before the shared observer callback', () => {
+    const onComplete = vi.fn();
+    const probe = startInFlightFrameProbe({ durationMs: 180, onComplete })!;
+    const spring = probe.trackSpring();
+    frame(0); spring.settled(30); frame(30);
+    vi.advanceTimersByTime(180);
+    // Counting a second zero interval in the same paint would average 15 ms.
+    expect(onComplete).toHaveBeenCalledExactlyOnceWith('reduced');
+  });
+
   it('does not double-count a shared LoAF / rAF long frame', () => {
     const onComplete = vi.fn();
     startInFlightFrameProbe({ durationMs: 400, onComplete });
