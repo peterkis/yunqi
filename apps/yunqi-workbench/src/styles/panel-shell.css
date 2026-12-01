@@ -51,10 +51,7 @@
   height: 100dvh;
   min-height: var(--panel-min-height);
   background: var(--surface-page);
-  /* The left hairline is an inset shadow so it never shifts the 16px safe
-     margin. shadow-dock only shows in the browser dev host; in the standalone
-     window the panel is the window and the hairline marks its edge. */
-  box-shadow: inset var(--panel-hairline) 0 0 var(--border-default), var(--shadow-dock);
+  box-shadow: var(--shadow-dock);
 }
 
 .panel-shell[hidden] { display: none; }

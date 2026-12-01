@@ -2,7 +2,7 @@ import { expectSelectedTimeLayout, fillAnalysisTime } from './time-analysis-help
 import { fillBirthDate, expectBirthMirror, expectBirthDetailSegments } from './birth-helpers.mjs';
 import { test, expect, settle, screenshot, expectPanelLayout, expectTypeScale, expectCompactTimes, scanAccessibility } from './fixtures.mjs';
 import { answerConstitution, constitutionResultValues, expectConstitutionAnswerLayout, expectConstitutionResults, expectConstitutionResultLayout, expectConstitutionDisclosures, expectConstitutionSegments, expectSnapshotInkAlignment } from './constitution-helpers.mjs';
-import { expectClassicsCards, expectFocusRings, expectViewControls } from './visual-assertions.mjs';
+import { expectClassicsCards, expectContinuousLeftEdge, expectFocusRings, expectViewControls } from './visual-assertions.mjs';
 import { expectClassicsAlignment, expectMoreRows, expectNotchGeometry } from './consistency-helpers.mjs';
 import { expectCurrentStageFacts, useCalculatedCurrentSnapshot } from './stage-facts-helpers.mjs';
 
@@ -127,6 +127,7 @@ for (const state of cases) {
       await expect(page.getByRole('button', { name: '仅按年份对照' })).toBeInViewport({ ratio: 1 });
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expectPanelLayout(page);
+      await expectContinuousLeftEdge(page);
       expect((await scanAccessibility(page)).violations).toEqual([]);
       await screenshot(page, testInfo, state.name);
       return;
@@ -224,6 +225,7 @@ for (const state of cases) {
     }
     await expectCompactTimes(page);
     const panelLayout = await expectPanelLayout(page);
+    if (state.name === 'current' || state.name === 'constitution-entry') await expectContinuousLeftEdge(page);
     if (state.current) {
       // Recheck the solid year-wheel segments and all seven aligned grid rows
       // in the selected theme, alongside the existing

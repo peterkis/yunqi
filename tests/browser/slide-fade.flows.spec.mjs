@@ -144,42 +144,101 @@ test('two edition activations before the native callback select the latest editi
   await expect(page.locator('html')).not.toHaveAttribute('data-view-transition');
 });
 
-test('reverse slide keeps the fixed title above both snapshots when returning to scrolled glass', async ({ page, motionMode }) => {
-  test.skip(motionMode !== 'full', 'Checks native snapshot compositing');
-  await page.setViewportSize({ width: 400, height: 640 });
-  await loadCurrent(page);
-  // Contrasting opaque surfaces distinguish a snapshot covering the title
-  // from legitimate changes in the frosted background underneath it.
-  await page.addStyleTag({ content: `
-    .panel-shell > .ds-panel-header::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: magenta; }
-    .panel-shell__content { background: cyan; }` });
-  const link = page.getByRole('link', { name: '指定时点', exact: true });
-  await link.scrollIntoViewIfNeeded();
-  await link.focus();
-  await link.click();
-  await expect(page.locator('.drilldown-time-form')).toBeVisible();
-  await waitForAnimations(page);
-  const title = await page.locator('.panel-shell > .ds-panel-header').boundingBox();
-  const clip = { x: Math.round(title.x + title.width / 2), y: Math.round(title.y + title.height / 2), width: 5, height: 5 };
-  const reference = await page.screenshot({ clip });
-  await page.evaluate(() => {
-    const start = document.startViewTransition;
-    document.startViewTransition = function (update) {
-      const transition = start.call(this, update);
-      void transition.ready.then(() => {
-        const frames = document.getAnimations().filter(a => a.animationName?.startsWith('workbench-slide-'));
-        for (const animation of frames) { animation.pause(); animation.currentTime = 30; }
-        window.reverseSlide = frames;
-      });
-      return transition;
-    };
+for (const destination of ['指定时点', '全部原文']) {
+  test(`reverse slide from ${destination} keeps the title and tabs above both snapshots on scrolled glass`, async ({ page, motionMode }) => {
+    test.skip(motionMode !== 'full', 'Checks native snapshot compositing');
+    await page.setViewportSize({ width: 400, height: 640 });
+    if (destination === '指定时点') await loadCurrent(page);
+    else {
+      await page.goto('/yunqi/birth');
+      await fillBirthDate(page, '1990-05-12');
+      await page.getByRole('button', { name: '确认并对照', exact: true }).click();
+    }
+    // Compare the entire chrome, including the navigation row. Opaque markers
+    // distinguish a snapshot painting on top from legitimate backdrop blur.
+    await page.addStyleTag({ content: `
+      :is(.panel-shell > .ds-panel-header, .panel-shell__navigation)::after {
+        content: ''; position: absolute; inset: 0; pointer-events: none; background: magenta; z-index: 100;
+      }
+      .panel-shell__content { background: cyan; }` });
+    const link = page.getByRole('link', { name: destination, exact: true });
+    await link.scrollIntoViewIfNeeded();
+    await link.focus();
+    await waitForAnimations(page);
+    const title = await page.locator('.panel-shell > .ds-panel-header').boundingBox();
+    const tabs = await page.locator('.panel-shell__navigation').boundingBox();
+    const clip = { x: title.x, y: title.y, width: title.width, height: tabs.y + tabs.height - title.y };
+    const reference = await page.screenshot({ clip });
+    await link.click();
+    const back = page.getByRole('button', { name: '返回', exact: true });
+    await expect(back).toBeVisible();
+    await waitForAnimations(page);
+    await page.evaluate(() => {
+      const start = document.startViewTransition;
+      document.startViewTransition = function (update) {
+        const transition = start.call(this, update);
+        void transition.ready.then(() => {
+          const frames = document.getAnimations().filter(a => a.animationName?.startsWith('workbench-slide-'));
+          for (const animation of frames) { animation.pause(); animation.currentTime = 30; }
+          window.reverseSlide = frames;
+        });
+        return transition;
+      };
+    });
+    await back.click();
+    await page.waitForFunction(() => window.reverseSlide?.length === 2);
+    try {
+      expect((await page.screenshot({ clip })).equals(reference)).toBe(true);
+    } finally {
+      await page.evaluate(() => window.reverseSlide.forEach(animation => animation.play()));
+    }
+    await expect(link).toBeFocused();
   });
-  await page.getByRole('button', { name: '返回', exact: true }).click();
-  await page.waitForFunction(() => window.reverseSlide?.length === 2);
-  try {
-    expect((await page.screenshot({ clip })).equals(reference)).toBe(true);
-  } finally {
-    await page.evaluate(() => window.reverseSlide.forEach(animation => animation.play()));
+}
+
+test('birth classics slides in both directions with the same reading position, focus and visible comparison', async ({ page, motionMode }) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await page.goto('/yunqi/birth');
+  await fillBirthDate(page, '1990-05-12');
+  await page.getByRole('button', { name: '确认并对照', exact: true }).click();
+  const entry = page.getByRole('link', { name: '全部原文', exact: true });
+  await entry.scrollIntoViewIfNeeded();
+  await entry.focus();
+  await waitForAnimations(page);
+  const main = page.getByRole('main');
+  const before = await main.evaluate(el => el.scrollTop);
+  const entryTop = (await entry.boundingBox()).y;
+  expect(before).toBeGreaterThan(0);
+  await sampleSlides(page);
+
+  for (const [index, traversal] of ['controls', 'history'].entries()) {
+    if (traversal === 'controls') await entry.click();
+    else await entry.press('Enter');
+    const reading = page.getByRole('region', { name: '出生原文阅读区', exact: true });
+    await expect(reading).toBeVisible();
+    await expectSlide(page, 'forward', index * 2 + 1, motionMode);
+    expect(await reading.evaluate(el => el.scrollTop)).toBe(0);
+    await reading.evaluate(el => { el.scrollTop = el.scrollHeight; });
+
+    await page.evaluate(() => {
+      const results = document.querySelector('.birth-results');
+      // Check opacity before the incoming snapshot, also in fallback modes.
+      const observer = new MutationObserver(() => {
+        if (results.closest('[hidden]')) return;
+        window.returnedBirthOpacity = getComputedStyle(results).opacity;
+        observer.disconnect();
+      });
+      observer.observe(results.closest('.birth-view'), { attributes: true, attributeFilter: ['hidden'] });
+    });
+    if (traversal === 'controls') await page.getByRole('button', { name: '返回', exact: true }).click();
+    else await page.goBack();
+    await expect(entry).toBeFocused();
+    expect(await page.evaluate(() => window.returnedBirthOpacity)).toBe('1');
+    await expectSlide(page, 'backward', index * 2 + 2, motionMode);
+    expect(Math.abs(before - await main.evaluate(el => el.scrollTop))).toBeLessThanOrEqual(2);
+    expect(Math.abs(entryTop - (await entry.boundingBox()).y)).toBeLessThanOrEqual(2);
   }
-  await expect(link).toBeFocused();
+  await page.goForward();
+  await expect(page.getByRole('region', { name: '出生原文阅读区', exact: true })).toBeVisible();
+  await expectSlide(page, 'forward', 5, motionMode);
 });

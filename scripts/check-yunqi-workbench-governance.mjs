@@ -347,13 +347,16 @@ function hasDirectClientMethodAccess(sourceFile) {
   return found;
 }
 
-function hasGlobalFetchCapability(sourceFile) {
-  // Binding resolution distinguishes browser globals from local names, without
-  // loading project dependencies or evaluating component code.
+function sourceBindingChecker(sourceFile) {
+  // Bind this file's declarations without loading dependencies or evaluating code.
   const options = { noLib: true, noResolve: true, allowJs: true };
   const host = ts.createCompilerHost(options);
   host.getSourceFile = (fileName) => fileName === sourceFile.fileName ? sourceFile : undefined;
-  const checker = ts.createProgram([sourceFile.fileName], options, host).getTypeChecker();
+  return ts.createProgram([sourceFile.fileName], options, host).getTypeChecker();
+}
+
+function hasGlobalFetchCapability(sourceFile) {
+  const checker = sourceBindingChecker(sourceFile);
   const assignments = new Map();
   const collectAssignments = (node) => {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
@@ -1823,11 +1826,33 @@ const TIME_ANALYSIS_VIEW_MODEL_FORBIDDEN_MEMBERS = new Set([
   'epochMilliseconds',
 ]);
 
+// Only the storage member of an actual React ref is neutral. A nested
+// property such as ref.current.current still describes the underlying model.
+function isReactRefCurrent(node, checker) {
+  const access = node.parent;
+  if (!ts.isPropertyAccessExpression(access) || access.name !== node) return false;
+  const receiver = unwrapExpression(access.expression);
+  if (!ts.isIdentifier(receiver)) return false;
+  const variable = checker.getSymbolAtLocation(receiver)?.valueDeclaration;
+  if (!variable || !ts.isVariableDeclaration(variable) ||
+      !(variable.parent.flags & ts.NodeFlags.Const) || !variable.initializer) return false;
+  const call = unwrapExpression(variable.initializer);
+  if (!ts.isCallExpression(call)) return false;
+  const factory = unwrapExpression(call.expression);
+  if (!ts.isIdentifier(factory)) return false;
+  const imported = checker.getSymbolAtLocation(factory)?.declarations?.[0];
+  if (!imported || !ts.isImportSpecifier(imported) || imported.isTypeOnly ||
+      (imported.propertyName ?? imported.name).text !== 'useRef') return false;
+  const clause = imported.parent.parent;
+  return !clause.isTypeOnly && clause.parent.moduleSpecifier.text === 'react';
+}
+
 function timeAnalysisSourceViolations(
   sourceFile,
   forbidStageSemantics = true,
 ) {
   const violations = [];
+  let checker;
 
   const add = (message) => {
     if (!violations.includes(message)) violations.push(message);
@@ -1853,12 +1878,10 @@ function timeAnalysisSourceViolations(
     if (
       forbidStageSemantics &&
       ts.isIdentifier(node) &&
-      TIME_ANALYSIS_FORBIDDEN_STAGE_IDENTIFIERS.has(node.text)
+      TIME_ANALYSIS_FORBIDDEN_STAGE_IDENTIFIERS.has(node.text) &&
+      !(node.text === 'current' && isReactRefCurrent(node, checker ??= sourceBindingChecker(sourceFile)))
     ) {
-        add(
-          'time-analysis current-stage semantics are forbidden: ' +
-            node.text,
-        );
+      add('time-analysis current-stage semantics are forbidden: ' + node.text);
     }
 
     if (ts.isStringLiteralLike(node)) {

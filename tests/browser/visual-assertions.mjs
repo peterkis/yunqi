@@ -1,5 +1,28 @@
 import { expect, waitForAnimations } from './fixtures.mjs';
 
+export async function samplePixels(page, png, points) {
+  return page.evaluate(async ({ encoded, points }) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${encoded}`)).blob());
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    return points.map(([x, y]) => Array.from(ctx.getImageData(x, y, 1, 1).data));
+  }, { encoded: png.toString('base64'), points });
+}
+
+export async function expectContinuousLeftEdge(page) {
+  const main = await page.getByRole('main').boundingBox();
+  const sample = await page.screenshot({
+    scale: 'css',
+    clip: { x: Math.round(main.x), y: Math.round(main.y + main.height / 2), width: 3, height: 1 },
+  });
+  const [edge, interior] = await samplePixels(page, sample, [[0, 0], [2, 0]]);
+  // A radial gradient or soft card shadow can vary slightly across two pixels.
+  const difference = Math.max(...edge.map((channel, index) => Math.abs(channel - interior[index])));
+  expect(difference, `Left edge ${edge} blends into the adjacent gutter ${interior}`).toBeLessThanOrEqual(3);
+}
+
 export async function expectTextContrast(target, surfaceSelector) {
   const colors = await target.evaluate((element, selector) => {
     const surface = selector ? element.closest(selector) : element;

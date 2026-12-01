@@ -1,8 +1,9 @@
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { UNSAFE_NavigationContext, parsePath, useLocation, useNavigationType, type To } from 'react-router-dom';
 import { motionMilliseconds } from '../lib/motion';
+import { syncScrollHeader } from '../lib/scroll-header';
 import { useMotionInFlightObserver, useMotionLevel } from '../providers/MotionProvider';
-import { isTimepointSlide, slideFade, slideFadeDuration, updateWithViewTransition } from './navigation-transition';
+import { isSlideFadeRoute, slideFade, slideFadeDuration, updateWithViewTransition } from './navigation-transition';
 import { getPanelRoute, navigationItems } from './routes';
 
 interface FocusEntry {
@@ -148,7 +149,7 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
       const toIndex = navigationItems.findIndex(item => item.to === target.id);
       const direction = returning || (fromIndex >= 0 && toIndex >= 0 && toIndex < fromIndex) ? 'backward' : 'forward';
       const commit = () => { if (attempt === request.current) navigation.navigator[method](to, state, options); };
-      if (isTimepointSlide(from.id, target.id)) {
+      if (isSlideFadeRoute(from.id, target.id)) {
         slideFade(commit, level, direction, { onStart: () => observeInFlight?.(slideFadeDuration, { deferred: true }) });
         return;
       }
@@ -197,6 +198,7 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
     const savedSession = restore?.session?.deref();
     if (!restore || (restore.session && (!savedSession || !visible(savedSession)))) {
       main.scrollTop = 0;
+      syncScrollHeader(main);
       question?.focus({ preventScroll: true });
       return;
     }
@@ -214,6 +216,7 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
         (restore!.session || !restore!.focus ? main! : undefined);
       entry?.focus({ preventScroll: true });
       if (entry && entry === question) entry.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
+      syncScrollHeader(main!);
       return entry !== undefined && (restore!.session !== undefined || Math.abs(main!.scrollTop - top) <= 2);
     }
     if (restoreView()) {

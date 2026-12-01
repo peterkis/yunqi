@@ -79,7 +79,7 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 400, height: 860 
       await page.evaluate(() => document.fonts.ready);
       if (theme === 'dark') await page.getByRole('button', { name: '切换至深色主题' }).click();
       const before = await expectPanelLayout(page);
-      await expect(page.locator('.panel-shell')).toHaveCSS('box-shadow', /1px 0px 0px 0px inset/);
+      await expect(page.locator('.panel-shell')).not.toHaveCSS('box-shadow', /inset/);
       await expect(page.locator('.panel-shell')).toHaveCSS('border-left-width', '0px');
       await expect(page.getByRole('main')).toHaveCSS('padding-left', '16px');
       await expect(page.getByRole('main')).toHaveCSS('padding-right', '16px');

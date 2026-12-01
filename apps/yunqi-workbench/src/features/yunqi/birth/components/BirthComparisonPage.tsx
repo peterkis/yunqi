@@ -37,6 +37,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
   const readingLink = useRef<HTMLAnchorElement>(null);
   const wasReading = useRef(false);
   const resultSummary = useRef<HTMLParagraphElement>(null);
+  const [revealResult, setRevealResult] = useState(false);
   const readingOpener = useRef<HTMLAnchorElement | null>(null);
   const [anchor, setAnchor] = useState<BirthPassageAnchor>();
   const [impact, setImpact] = useState<'clear' | { request: BirthSubmission; reference?: string }>();
@@ -94,7 +95,13 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
     if (!editor || pending) return;
     setDraft(editor.original); closeEditor(); setCleared(false); setComparisonDateChanged(false); comparison.resetStatus();
   }
-  useEffect(() => { if (!visible || reading) setImpact(undefined); }, [visible, reading]);
+  useEffect(() => {
+    if (!visible || reading) {
+      setImpact(undefined);
+      // Returning to a retained result must capture fully legible content.
+      setRevealResult(false);
+    }
+  }, [visible, reading]);
   useEffect(() => { if (!visible && editing && !pending) cancelEdit(); }, [visible, editing, pending]);
   useLayoutEffect(() => {
     if (wasShowingForm.current && !showForm && visible && !reading) {
@@ -125,6 +132,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
       sheetOpener.current = null;
       setGuides({}); setAnchor(undefined); readingOpener.current = null;
       setSubmitted(request);
+      setRevealResult(true);
       onDiscardAssessment();
       closeEditor();
     };
@@ -164,7 +172,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
         </div>
         {pending ? <p role="status" className="birth-note">正在计算出生与当前运气</p> : null}
         {result ? (
-          <section aria-label="出生与当前运气对照结果" className="birth-results">
+          <section aria-label="出生与当前运气对照结果" className="birth-results" data-reveal={revealResult || undefined}>
             <p ref={resultSummary} tabIndex={-1} className={result.candidateMeta ? 'birth-candidate-meta birth-note' : 'birth-api-message'}><InlineText>{result.candidateMeta ?? result.comparison.message}</InlineText></p>
             <div className="birth-tables" data-multiple={result.candidates.length > 1 || undefined}>
               {result.candidates.map((candidate, index) => (

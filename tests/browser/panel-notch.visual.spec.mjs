@@ -4,16 +4,7 @@ import { useCalculatedCurrentSnapshot } from './stage-facts-helpers.mjs';
 import { expectNotchGeometry } from './consistency-helpers.mjs';
 import { observeNotchInterruption } from './notch-interruption-helpers.mjs';
 
-async function samplePixels(page, png, points) {
-  return page.evaluate(async ({ encoded, points }) => {
-    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${encoded}`)).blob());
-    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(bitmap, 0, 0);
-    bitmap.close();
-    return points.map(([x, y]) => Array.from(ctx.getImageData(x, y, 1, 1).data));
-  }, { encoded: png.toString('base64'), points });
-}
+import { samplePixels } from './visual-assertions.mjs';
 
 async function expectContour(page, state) {
   const { x, width, height } = await expectNotchGeometry(page, state);

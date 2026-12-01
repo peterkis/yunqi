@@ -47,8 +47,9 @@ export function updateWithViewTransition(
 export const slideFadeDuration = 400;
 let slideRequest = 0;
 
-export function isTimepointSlide(from: string, to: string) {
-  return (from === '/yunqi/current' && to === 'calculate') || (from === 'calculate' && to === '/yunqi/current');
+export function isSlideFadeRoute(from: string, to: string) {
+  const pairs = [['/yunqi/current', 'calculate'], ['/yunqi/birth', 'birth-classics']];
+  return pairs.some(([parent, child]) => (from === parent && to === child) || (from === child && to === parent));
 }
 
 /** The route and the local edition chooser share a stationary shell and the same snapshot pair. */

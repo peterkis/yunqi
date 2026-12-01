@@ -1,3 +1,4 @@
+import { syncScrollHeader } from '../../../../lib/scroll-header';
 import { Button } from '../../../../components/design/Button';
 import { InfoCard } from '../../../../components/design/InfoCard';
 import { EmptyState, ErrorState, LoadingState } from '../../../../components/feedback/FeedbackStates';
@@ -23,8 +24,13 @@ export interface TimeAnalysisPageProps extends TimeAnalysisFormProps {
 function revealConclusion(element: HTMLParagraphElement | null) {
   if (!element) return;
   element.focus({ preventScroll: true });
-  const fullMotion = element.closest('.theme-root')?.getAttribute('data-motion') === 'full';
-  element.scrollIntoView?.({ block: 'nearest', behavior: fullMotion ? 'smooth' : 'instant' });
+  // The result is a new reading surface. Set its top in the same commit as
+  // focus, before the browser captures it for the horizontal transition.
+  const content = element.closest('main');
+  if (content) {
+    content.scrollTop = 0;
+    syncScrollHeader(content);
+  }
 }
 
 export function TimeAnalysisPage({

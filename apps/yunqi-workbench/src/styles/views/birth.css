@@ -24,9 +24,9 @@
 
 .birth-view[hidden] { display: none; }
 .birth-input-region { min-width: 0; }
-:is([data-motion="full"], [data-motion="reduced"]) .birth-results { transition: opacity var(--motion-base) var(--ease-linear); }
+:is([data-motion="full"], [data-motion="reduced"]) .birth-results[data-reveal] { transition: opacity var(--motion-base) var(--ease-linear); }
 @starting-style {
-  :is([data-motion="full"], [data-motion="reduced"]) .birth-results { opacity: 0; }
+  :is([data-motion="full"], [data-motion="reduced"]) .birth-results[data-reveal] { opacity: 0; }
 }
 .birth-page :is(.birth-note, .birth-api-message, .birth-notice, .birth-label, .birth-table__detail) { margin: 0; }
 
