@@ -183,7 +183,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
     pendingReadingVisit.current = undefined;
     readingOpener.current = visit.opener?.deref() ?? null;
   }, [location.key, reading, result, readingVisit]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (wasReading.current && !reading && visible) (readingOpener.current ?? readingLink.current)?.focus({ preventScroll: true });
     wasReading.current = reading;
   }, [reading, visible]);

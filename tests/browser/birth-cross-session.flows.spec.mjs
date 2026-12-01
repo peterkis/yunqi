@@ -107,7 +107,29 @@ for (const action of ['clear', 'replace']) {
   });
 }
 
-for (const outcome of ['success', 'failure']) {
+for (const back of ['history', 'button']) {
+  test(`a stale forward visit returns to all readings via ${back} after reusing its parent entry`, async ({ page }) => {
+    await page.goto('/yunqi/birth');
+    await compareBirth(page, '1990-05-12');
+    const excerpt = page.getByRole('link', { name: /^读原文 · .* · 二之气 · 少阴之政$/ });
+    await excerpt.click();
+    await expect(page.getByRole('region', { name: '先天原文与释义', exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(excerpt).toBeFocused();
+    await page.getByRole('button', { name: '修改', exact: true }).click();
+    await compareBirth(page, '1990-05-13');
+    if (back === 'history') await excerpt.focus();
+    await page.goForward();
+    await expect(page.getByRole('region', { name: '先天原文与释义', exact: true })).toBeVisible();
+    if (back === 'history') await page.goBack();
+    else await page.getByRole('button', { name: '返回', exact: true }).click();
+    const all = page.getByRole('link', { name: '全部原文', exact: true });
+    await expect(all).toBeFocused();
+    await expect(all).toBeInViewport();
+  });
+}
+
+for (const outcome of ['success', 'failure', 'failure in disclosure']) {
   test(`pending birth replacement pauses the linked questionnaire until ${outcome}`, async ({ page, diagnostics }) => {
     await page.goto('/yunqi/birth');
     await compareBirth(page, '1990-05-12');
@@ -116,10 +138,20 @@ for (const outcome of ['success', 'failure']) {
     const choices = page.locator('.constitution-question-screen:visible').getByRole('radio');
     await male.click();
     await expect(choices.first()).toBeVisible();
-    if (outcome === 'failure') {
+    const source = page.locator('.constitution-source:visible > summary');
+    const main = page.getByRole('main');
+    let savedTop;
+    if (outcome !== 'success') {
       await choices.first().click();
       await expect(page.locator('.constitution-position:visible')).toHaveText(/1\s*\/\s*26/);
       diagnostics.allowHttpFailure('/api/v1/yunqi/learning/birth-comparison', 503);
+    }
+    if (outcome === 'failure in disclosure') {
+      await source.click();
+      await expect(source).toBeFocused();
+      await waitForAnimations(page);
+      savedTop = await main.evaluate(node => node.scrollTop);
+      expect(savedTop).toBeGreaterThan(100);
     }
     await page.getByRole('link', { name: '先天对照', exact: true }).click();
     await page.getByRole('button', { name: '修改', exact: true }).click();
@@ -134,7 +166,7 @@ for (const outcome of ['success', 'failure']) {
     }, { times: 1 });
     try {
       await page.getByRole('button', { name: '确认并对照', exact: true }).click();
-      if (outcome === 'failure') await page.getByRole('button', { name: '确认替换', exact: true }).click();
+      if (outcome !== 'success') await page.getByRole('button', { name: '确认替换', exact: true }).click();
       await arrived.promise;
       await page.goBack();
       await expect(page).toHaveURL(/\/yunqi\/constitution(?:\?motion=off)?$/);
@@ -146,6 +178,10 @@ for (const outcome of ['success', 'failure']) {
         await expect(male).toBeVisible();
         await page.getByRole('link', { name: '先天对照', exact: true }).click();
         await expect(page.getByRole('group', { name: '出生资料摘要' })).toContainText('1991-06-01');
+      } else if (outcome === 'failure in disclosure') {
+        await expect(source).toBeFocused();
+        await expect(source).toBeInViewport();
+        await expect.poll(async () => Math.abs(await main.evaluate(node => node.scrollTop) - savedTop)).toBeLessThanOrEqual(2);
       } else {
         const progress = page.locator('.constitution-position:visible');
         await expect(progress).toHaveText(/1\s*\/\s*26/);

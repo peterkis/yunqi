@@ -120,6 +120,8 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
     const from = getPanelRoute(location.pathname, location.state);
     const main = mainContent();
     const session = main?.querySelector<HTMLElement>('.retained-session:not([hidden])');
+    // Leaving a waiting screen must preserve the last visit to the actual form.
+    if (!session && main?.querySelector('[data-session-paused]')) return;
     const scrollTop = main?.scrollTop ?? 0;
     const visit: Visit = {
       pathname: location.pathname, parentKey: visits.current.get(location.key)?.parentKey,
@@ -184,6 +186,8 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
     const from = getPanelRoute(previous.current.pathname, previous.current.state);
     const target = getPanelRoute(location.pathname, location.state);
     const pending = arrival.current?.pathname === location.pathname ? arrival.current : undefined;
+    const returningFromBirthReader = from.id === 'birth-classics' && target.id === '/yunqi/birth' &&
+      (action !== 'POP' || visits.current.get(previous.current.key)?.parentKey === location.key);
     // Native history back uses the original location key, so it shares the
     // same in-memory restoration record as the explicit return action.
     const restore = pending?.restore ?? (from.kind === 'drilldown' && location.pathname === from.backTo
@@ -201,18 +205,29 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
     if (!main) return;
     lastFocus.current = undefined;
     const resumingTab = target.kind === 'segment' && from.kind === 'segment';
-    const question = resumingTab && target.id === '/yunqi/constitution'
+    const resumeQuestion = () => resumingTab && target.id === '/yunqi/constitution'
       ? [...main.querySelectorAll<HTMLElement>('[data-resume-question]')].find(visible) : undefined;
     const savedSession = restore?.session?.deref();
-    if (!restore || (restore.session && (!savedSession || !visible(savedSession)))) {
+    const pausedSession = savedSession?.hasAttribute('data-session-paused') ? savedSession : undefined;
+    // The birth page resolves its visit's opener in its layout effect. Its parent
+    // history entry may have acquired a different focus before browser Forward.
+    const active = document.activeElement;
+    const readerOpener = returningFromBirthReader && active instanceof HTMLAnchorElement && active.closest('.birth-excerpts') ? active : undefined;
+    if (!restore || (restore.session && !pausedSession && (!savedSession || !visible(savedSession)))) {
       syncScrollHeader(main, 0);
       main.scrollTop = 0;
       restoreScrollTabs(main, 0, false);
-      (question ?? main).focus({ preventScroll: true });
+      (readerOpener ?? resumeQuestion() ?? main).focus({ preventScroll: true });
+      readerOpener?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
       return;
     }
+    if (pausedSession) main.focus({ preventScroll: true });
 
     function restoreView(reconcileAnchor = false) {
+      // A failed replacement reveals this exact form. A successful one removes it.
+      if (pausedSession && !visible(pausedSession)) return !pausedSession.isConnected;
+      if (pausedSession && document.activeElement !== main && document.activeElement !== document.body &&
+          !pausedSession.contains(document.activeElement)) return true;
       // Restore the recorded offset immediately. Read the landmark once, after
       // the destination has published its header/footer and the glass layout.
       const anchor = reconcileAnchor && restore!.anchor?.element.deref();
@@ -221,7 +236,8 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
       syncScrollHeader(main!, top);
       main!.scrollTop = top;
       restoreScrollTabs(main!, top, restore!.tabsHidden ?? false);
-      const savedFocus = restore!.focus && findFocus(main!, restore!.focus);
+      const question = resumeQuestion();
+      const savedFocus = readerOpener ?? (restore!.focus && findFocus(main!, restore!.focus));
       // An explicit return target can remount after its data arrives, even in a
       // retained session (for example the optional birth-time input).
       if (restore!.focus?.returnKey && !savedFocus) {
@@ -240,7 +256,7 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
       } else if (!main!.contains(document.activeElement)) {
         main!.focus({ preventScroll: true });
       }
-      if (entry && entry === question) entry.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
+      if (entry && (entry === question || entry === readerOpener)) entry.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
       if (restore!.session && !reconcileAnchor) return entry !== undefined;
       const actual = main!.scrollTop;
       syncScrollHeader(main!, actual);
@@ -258,7 +274,10 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
     // never on animation completion, and discard the observer on navigation.
     const observer = new MutationObserver(() => { if (restoreView(true)) observer.disconnect(); });
     observer.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
-    const cancel = () => observer.disconnect();
+    const cancel = (event: Event) => {
+      if (pausedSession?.hasAttribute('data-session-paused') && event.target instanceof Node && main.contains(event.target)) return;
+      observer.disconnect();
+    };
     const events = ['pointerdown', 'wheel', 'touchstart', 'keydown'] as const;
     for (const name of events) document.addEventListener(name, cancel, { passive: true, capture: true });
     return () => {
