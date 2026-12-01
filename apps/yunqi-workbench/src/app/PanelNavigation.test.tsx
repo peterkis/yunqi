@@ -7,7 +7,9 @@ import { startOutgoingViewTransition } from '../lib/outgoing-view-transition';
 import { MotionProvider } from '../providers/MotionProvider';
 import { ThemeProvider } from '../providers/ThemeProvider';
 
-vi.mock('../lib/outgoing-view-transition', () => ({ startOutgoingViewTransition: vi.fn() }));
+vi.mock('../lib/outgoing-view-transition', () => ({
+  startOutgoingViewTransition: vi.fn(), skipActiveOutgoingViewTransition: vi.fn(),
+}));
 
 const originalTransition = Object.getOwnPropertyDescriptor(document, 'startViewTransition');
 let showEntry: () => void;

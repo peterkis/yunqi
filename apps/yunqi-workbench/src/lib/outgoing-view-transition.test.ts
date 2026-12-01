@@ -75,7 +75,7 @@ describe('interruptible visual transition', () => {
     expect(document.documentElement.style.getPropertyValue('--theme-circle-to')).toBe('');
   });
 
-  it('reveals new interaction paint without ending either animation or its finish signal', async () => {
+  it('dismisses old paint while a visible live entrance retains its completion signal', async () => {
     class LiveAnimation { animationName = 'workbench-slide-in'; }
     vi.stubGlobal('CSSAnimation', LiveAnimation);
     const liveFinished = running();
@@ -90,11 +90,11 @@ describe('interruptible visual transition', () => {
     expect(host.style.opacity).toBe('');
     input.dispatchEvent(new Event('click', { bubbles: true }));
     expect(host.style.opacity).toBe('0');
-    expect(pictureMotion.cancel).not.toHaveBeenCalled(); expect(live.cancel).not.toHaveBeenCalled();
+    expect(pictureMotion.cancel).toHaveBeenCalledOnce(); expect(live.cancel).not.toHaveBeenCalled();
     let done = false; void view.finished.then(() => { done = true; });
     await Promise.resolve(); expect(done).toBe(false);
     expect(document.documentElement).toHaveAttribute('data-motion-phase', 'playing');
-    pictureMotion.resolve(); await Promise.resolve(); expect(done).toBe(false);
+    await Promise.resolve(); expect(done).toBe(false);
     liveFinished.resolve(); await view.finished;
     expect(document.documentElement).not.toHaveAttribute('data-motion-phase');
   });
@@ -114,8 +114,9 @@ describe('interruptible visual transition', () => {
     expect(view.currentClipPath).toBeUndefined();
     button.dispatchEvent(new Event('click', { bubbles: true }));
     expect(view.currentClipPath).toBeUndefined();
-    expect(pictureMotion.cancel).not.toHaveBeenCalled();
-    pictureMotion.resolve(); await view.finished;
+    expect(pictureMotion.cancel).toHaveBeenCalledOnce();
+    await view.finished;
+    expect(host.isConnected).toBe(false);
     expect(view.currentClipPath).toBeUndefined();
   });
 
@@ -137,6 +138,26 @@ describe('interruptible visual transition', () => {
     await old.finished;
     expect(document.documentElement).toHaveAttribute('data-motion-phase', 'playing');
     pictureMotion.resolve(); await view.finished;
+    expect(document.documentElement).not.toHaveAttribute('data-motion-phase');
+  });
+
+  it('never mounts an outer picture cancelled synchronously by a newer transition during its update', async () => {
+    const outerMount = vi.fn(() => document.body.append(host));
+    const innerHost = document.createElement('div');
+    const innerPicture = document.createElement('div'); innerHost.append(innerPicture);
+    const innerMotion = running();
+    Object.defineProperty(innerPicture, 'getAnimations', { value: () => [innerMotion] });
+    create.mockImplementationOnce(() => ({ host, picture, constrainReadingViewport: constrain, mount: outerMount }))
+      .mockImplementationOnce(() => ({ host: innerHost, picture: innerPicture,
+        constrainReadingViewport: constrain, mount: () => document.body.append(innerHost) }));
+    const outer = startOutgoingViewTransition(() => { view = startOutgoingViewTransition(() => {}); });
+    await expect(outer.ready).rejects.toThrow('skipped'); await outer.finished;
+    expect(outerMount, 'A stopped update must not resume mounting its discarded picture').not.toHaveBeenCalled();
+    expect(host.isConnected).toBe(false); expect(innerHost.isConnected).toBe(true);
+    expect(innerMotion.cancel).not.toHaveBeenCalled();
+    expect(document.documentElement).toHaveAttribute('data-motion-phase', 'playing');
+    innerMotion.resolve(); await view!.finished;
+    expect(innerHost.isConnected).toBe(false);
     expect(document.documentElement).not.toHaveAttribute('data-motion-phase');
   });
 

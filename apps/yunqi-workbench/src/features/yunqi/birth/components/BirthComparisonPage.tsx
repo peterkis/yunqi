@@ -61,7 +61,11 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     pendingReadingVisit.current = { anchor, opener: new WeakRef(event.currentTarget) };
   }
-  const [impact, setImpact] = useState<'clear' | { request: BirthSubmission; reference?: string }>();
+  const impactSequence = useRef(0);
+  const [impact, setImpact] = useState<{ id: number; confirmed?: boolean; request?: BirthSubmission; reference?: string }>();
+  function openImpact(request?: BirthSubmission, reference?: string) {
+    setImpact({ id: ++impactSequence.current, request, reference });
+  }
   const completed = linkedProgress?.completed ?? 0;
   const assessmentLabel = linkedProgress?.reviewing ? '继续核对作答' : linkedProgress?.hasResult ? '查看本次测评结果'
     : linkedProgress?.total ? `继续作答 · 已答 ${completed}/${linkedProgress.total}` : '开始体质测评';
@@ -138,7 +142,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
     wasShowingForm.current = showForm;
   }, [showForm, visible, reading]);
   function submit(request: BirthSubmission, confirmationReferenceDate?: string) {
-    if (submitting.current || impact) return;
+    if (submitting.current || (impact && !impact.confirmed)) return;
     if (submitted && sameBirthSubmission(request, submitted)) {
       // The annual request can stay identical while the confirmed form gains a month.
       comparison.resetStatus();
@@ -146,7 +150,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
       return;
     }
     if (submitted && completed) {
-      setImpact({ request, reference: confirmationReferenceDate });
+      openImpact(request, confirmationReferenceDate);
       return;
     }
     submitComparison(request, confirmationReferenceDate);
@@ -194,13 +198,14 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
         <Button disabled={editing} variant={editing ? 'secondary' : 'primary'} onClick={onAssess}>{assessmentLabel}</Button>
       </div>} />}
       {(showForm || leaving) && visible && !reading && <BirthEntryForm key={entryVersion} variant={editing || leaving ? 'sheet' : 'inline'} closing={leaving} onExited={finishExit} initialFocus={editor?.focus} draft={draft} onEdit={edit}
-        onClear={editing ? clearDraft : () => setImpact('clear')} cleared={cleared} onConfirm={submit} pending={pending} error={error} comparisonDateChanged={comparisonDateChanged}
+        onClear={editing ? clearDraft : () => openImpact()} cleared={cleared} onConfirm={submit} pending={pending} error={error} comparisonDateChanged={comparisonDateChanged}
         onReturn={editing ? cancelEdit : undefined} />}
-      {impact && visible && !reading && <BirthImpactDialog replacing={impact !== 'clear'} completed={completed} onCancel={() => setImpact(undefined)}
+      {impact && visible && !reading && <BirthImpactDialog key={'impact-' + impact.id} replacing={!!impact.request} completed={completed}
+        onExit={() => setImpact(current => current?.id === impact.id ? undefined : current)}
         onConfirm={() => {
-          setImpact(undefined);
-          if (impact === 'clear') clearSession();
-          else submitComparison(impact.request, impact.reference);
+          setImpact(current => current?.id === impact.id ? { ...current, confirmed: true } : current);
+          if (impact.request) submitComparison(impact.request, impact.reference);
+          else clearSession();
         }} />}
       <div className="birth-view" hidden={reading || !result} inert={editing || undefined} aria-hidden={editing || undefined}>
         <h2 className="visually-hidden">出生运气对照</h2>
@@ -208,7 +213,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
           {result && <div className="birth-input-summary" role="group" aria-label="出生资料摘要">
             <span className="num"><InlineText>{summary + ' · '}</InlineText></span>
             <Button variant="text" onClick={event => openEditor(event, 'modify')}>修改</Button>
-            <Button variant="text" onClick={() => setImpact('clear')}>清空本次资料</Button>
+            <Button variant="text" onClick={() => openImpact()}>清空本次资料</Button>
           </div>}
         </div>
         {pending ? <p role="status" className="birth-note">正在计算出生与当前运气</p> : null}

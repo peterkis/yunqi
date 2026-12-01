@@ -434,10 +434,10 @@
 .birth-impact {
   --birth-modal-close: 280ms; --birth-modal-amount: 0;
   position: fixed; inset: 0; box-sizing: border-box; margin: 0; padding: var(--space-4);
-  width: 100%; height: 100%; max-width: 100%; max-height: 100%;
+  width: 100%; height: 100%; max-width: 100%; max-height: 100%; place-items: center;
   border: 0; background: rgb(18 20 28 / calc(.42 * var(--birth-modal-amount))); color: var(--ink-primary);
 }
-.birth-impact[open] { --birth-modal-amount: 1; display: grid; place-items: center; }
+.birth-impact[open] { --birth-modal-amount: 1; display: grid; }
 .birth-impact::backdrop { background: transparent; }
 .birth-impact__window {
   position: relative; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-1);
@@ -456,10 +456,17 @@
 .birth-impact__actions .ds-button { height: var(--control-height); min-height: var(--control-height); padding-block: 0; }
 .birth-impact__actions .ds-button--primary { min-width: 88px; border-radius: 7px; }
 .birth-impact__actions .ds-button--text { color: var(--ink-primary); }
-[data-motion=full] .birth-impact[open] { transition: --birth-modal-amount 320ms var(--motion-ease-out-cubic); }
-[data-motion=full] .birth-impact[data-closing] {
-  --birth-modal-amount: 0; transition: --birth-modal-amount var(--birth-modal-close) var(--motion-ease-in-out-cubic);
+[data-motion=full] .birth-impact[open] {
+  transition: --birth-modal-amount 320ms var(--motion-ease-out-cubic),
+    display 320ms allow-discrete, overlay 320ms allow-discrete;
 }
+[data-motion=full] .birth-impact[data-closing] {
+  --birth-modal-amount: 0;
+  transition: --birth-modal-amount var(--birth-modal-close) var(--motion-ease-in-out-cubic),
+    display var(--birth-modal-close) allow-discrete, overlay var(--birth-modal-close) allow-discrete;
+}
+.birth-impact[data-closing]:not([open]),
+.birth-impact[data-closing]:not([open])::backdrop { pointer-events: none; }
 @starting-style { [data-motion=full] .birth-impact[open] { --birth-modal-amount: 0; } }
 @media (forced-colors: active) {
   .birth-impact__window { outline: 1px solid CanvasText; }

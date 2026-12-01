@@ -160,11 +160,13 @@ endpoint differs from `http://127.0.0.1:19382`. The check moves the physical poi
 to the top edge, verifies stable window bounds and the transparent hit regions in both states, then single-clicks
 the summary, black padding and painted ear to restore the panel. It sends both native activation states to the notch and checks composited fringe pixels against a controlled backdrop.
 
-The suite discovers **133 flow/foundation/oracle tests in each of three motion
-projects + 23 capability tests + 170 visual/accessibility tests + 7 notch motion and edge tests + 6 notch semantic rendering tests = 605 tests in
-17 files**. These are test cases and repeated state checks,
-not independent clinical samples. Reproduce the inventory without launching a
-browser (global setup and browser assertions do not run):
+The suite discovers **220 flow/foundation/oracle tests in each of three motion
+projects, 28 capability tests, 168 panel/workstation visual/accessibility tests,
+and 18 notch tests: 874 tests in 37 files**. This inventory includes cases skipped
+when their motion or capability preconditions do not apply. These are test
+cases and repeated state checks, not independent clinical samples. Reproduce
+the inventory without launching a browser (global setup and browser assertions
+do not run):
 
 ```text
 pnpm exec playwright test --list
@@ -359,3 +361,22 @@ also finish while their tab is hidden; twelve consecutive rAF samples check
 that the first revisit is fully opaque and does not remount a closing editor.
 All four paths run in full, reduced, and off motion modes at 400×640, using
 real Service responses and the existing URL/storage/network checks.
+
+`birth-confirmation-interruption` confirms clear or replacement after one linked
+answer, then sends browser Back at 0 or 80ms after a trusted click. It checks the
+actual click-to-POP interval, discarded answers, successful replacement request
+count, and independent Forward restoration. A normal clear also verifies the
+280ms visual exit and fresh-input focus. A fast real replacement also verifies
+that its first result frame has result-summary focus before the standard 280ms
+exit finishes, and that visual cleanup does not move focus again. All three
+motion modes retain the same
+business assertions and 280×140 / 40px confirmation geometry.
+
+`theme-interruption-lifetime` holds the actual outgoing circle at 80ms, then
+checks that the first restored 2024 frame after history POP has no 2025 picture.
+Its automatic-mode wheel case observes the finalized sample before injecting
+12 frames of unrelated 28ms work; the invisible tail cannot alter that result.
+These are controlled lifetime checks, separate from unpaused native performance
+measurements. The sheet tests in `birth-assessment` sample the real panel
+transform and scrim opacity together, retaining entry/exit curves, drag release,
+rapid reopen, focus, pointer hits and final geometry.

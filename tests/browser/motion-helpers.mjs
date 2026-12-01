@@ -112,9 +112,11 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
       if (level === 'full' && !pseudo && properties.length) {
         if (target?.matches?.('.panel-shell__content') && animationName === 'workbench-slide-in' &&
             properties.every(key => ['opacity', 'translate'].includes(key))) return { duration: 400, end: 400 };
-        if (target?.matches?.('.birth-edit-sheet') &&
-            properties.every(key => ['--birth-sheet-amount', 'display', 'overlay'].includes(key))) {
-          return target.open ? { duration: 400, end: 450 } : { duration: 600, end: 600 };
+        const sheet = target?.closest?.('.birth-edit-sheet');
+        if (sheet && ((target === sheet && properties.every(key => ['display', 'overlay'].includes(key)))
+          || (target.matches('.birth-edit-sheet > .birth-sheet__panel') && properties.length === 1 && properties[0] === 'transform')
+          || (target.matches('.birth-edit-sheet > .birth-sheet__scrim') && properties.length === 1 && properties[0] === 'opacity'))) {
+          return sheet.open ? { duration: 400, end: 450 } : { duration: 600, end: 600 };
         }
         if (target?.matches?.('.current-stage-marker[data-marked]') &&
             properties.every(key => ['backgroundSize', 'background-size'].includes(key))) {
@@ -151,7 +153,8 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
         const durations = [style.transitionDuration, style.animationDuration].flatMap(value => value.split(',').map(part => Number.parseFloat(part) * (part.trim().endsWith('ms') ? 1 : 1000)));
         const properties = style.transitionProperty.split(',').map(value => value.trim());
         const animationProperties = { 'workbench-slide-in': ['opacity', 'translate'],
-          'workbench-slide-out': ['opacity', 'translate'], 'theme-circle-reveal': ['clipPath'] }[style.animationName];
+          'workbench-slide-out': ['opacity', 'translate'], 'theme-circle-reveal': ['clipPath'],
+          'birth-sheet-dismiss': ['transform'], 'birth-sheet-scrim-dismiss': ['opacity'] }[style.animationName];
         const component = animationProperties
           ? componentBudget(element, pseudo, animationProperties, style.animationName)
           : style.animationName === 'none' && componentBudget(element, pseudo, properties);

@@ -17,6 +17,35 @@ function snapshotStyles() {
   });
 }
 
+// Prepare the same cache used by the synchronous interaction path. Request
+// optional idle work after load and an initial frame; an earlier interaction
+// or a browser without idle callbacks still prepares styles on demand.
+export function prepareOutgoingStylesOnIdle(): () => void {
+  if (typeof window.requestIdleCallback !== 'function'
+    || typeof window.requestAnimationFrame !== 'function'
+    || typeof CSSStyleSheet.prototype.replaceSync !== 'function') return () => {};
+  let stopped = false;
+  let frame: number | undefined;
+  let idle: number | undefined;
+  const afterLoad = () => {
+    frame = window.requestAnimationFrame(() => {
+      if (stopped) return;
+      idle = window.requestIdleCallback(() => {
+        if (stopped || document.hidden) return;
+        try { snapshotStyles(); } catch { /* Optional preparation cannot interrupt the live page. */ }
+      });
+    });
+  };
+  if (document.readyState === 'complete') afterLoad();
+  else window.addEventListener('load', afterLoad, { once: true });
+  return () => {
+    stopped = true;
+    window.removeEventListener('load', afterLoad);
+    if (frame !== undefined) window.cancelAnimationFrame(frame);
+    if (idle !== undefined) window.cancelIdleCallback(idle);
+  };
+}
+
 function counterpart(source: Element, copy: Element, node: Element): Element {
   if (node === source) return copy;
   const indexes: number[] = [];

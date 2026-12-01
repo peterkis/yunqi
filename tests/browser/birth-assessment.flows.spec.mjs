@@ -3,6 +3,12 @@ import { expectBirthComparison, expectBirthMirror, expectBirthReadings, expandBi
 import { answerConstitution, expectConstitutionResults, confirmConstitutionDestruction } from './constitution-helpers.mjs';
 import { expectClassicsCards } from './visual-assertions.mjs';
 
+async function expectBirthSheetSettled(sheet) {
+  const scrim = sheet.locator('.birth-sheet__scrim');
+  await expect(scrim).toHaveCSS('background-color', 'rgba(18, 20, 28, 0.36)');
+  await expect(scrim).toHaveCSS('opacity', '1');
+}
+
 async function compareBirth(page, birthDate = '1990-05-12', discardedAnswers = 0) {
   if (!(await page.getByRole('form', { name: '出生运气输入' }).count()) && await page.getByRole('button', { name: '修改', exact: true }).count()) await expandBirthInput(page);
   await fillBirthDate(page, birthDate);
@@ -223,19 +229,22 @@ test('birth overlay motion keeps the modal centred and the edit sheet follows th
   await page.evaluate(() => {
     window.birthOverlayTimings = [];
     document.addEventListener('animationstart', event => {
-      if (event.animationName !== 'birth-sheet-dismiss') return;
+      if (!['birth-sheet-dismiss', 'birth-sheet-scrim-dismiss'].includes(event.animationName)) return;
       const effect = event.target.getAnimations().find(animation => animation.animationName === event.animationName)?.effect;
       if (effect) {
         window.birthOverlayTimings.push([event.animationName, effect.getTiming().duration, effect.getTiming().delay]);
-        window.birthSheetRelease = Number(getComputedStyle(event.target).getPropertyValue('--birth-sheet-release'));
+        if (event.animationName === 'birth-sheet-scrim-dismiss') window.birthSheetRelease = Number(effect.getKeyframes()[0].opacity);
       }
     });
     document.addEventListener('transitionrun', event => {
-      if (!['--birth-modal-amount', '--birth-sheet-amount'].includes(event.propertyName)) return;
+      const name = event.target.matches('.birth-sheet__panel') && event.propertyName === 'transform' ? 'birth-sheet-transform'
+        : event.target.matches('.birth-sheet__scrim') && event.propertyName === 'opacity' ? 'birth-sheet-opacity'
+        : event.propertyName === '--birth-modal-amount' ? event.propertyName : undefined;
+      if (!name) return;
       const effect = event.target.getAnimations().find(animation => animation.transitionProperty === event.propertyName)?.effect;
       if (effect) {
         const { duration, delay } = effect.getTiming();
-        window.birthOverlayTimings.push([event.propertyName, duration, delay]);
+        window.birthOverlayTimings.push([name, duration, delay]);
       }
     });
   });
@@ -256,7 +265,7 @@ test('birth overlay motion keeps the modal centred and the edit sheet follows th
   const sheet = page.getByRole('dialog', { name: '修改出生信息' });
   const panel = sheet.locator('.birth-sheet__panel');
   const handle = sheet.locator('.birth-sheet__handle');
-  await expect(sheet).toHaveCSS('background-color', 'rgba(18, 20, 28, 0.36)');
+  await expectBirthSheetSettled(sheet);
   const original = await panel.boundingBox();
   const grip = await handle.boundingBox();
   const x = grip.x + grip.width / 2;
@@ -265,7 +274,7 @@ test('birth overlay motion keeps the modal centred and the edit sheet follows th
   await page.mouse.down();
   await page.mouse.move(x, y + 42);
   await expect.poll(async () => (await panel.boundingBox()).y - original.y).toBeCloseTo(42, 0);
-  expect(await sheet.evaluate(node => Number(getComputedStyle(node).getPropertyValue('--birth-sheet-amount')))).toBeLessThan(1);
+  expect(await sheet.locator('.birth-sheet__scrim').evaluate(node => Number(getComputedStyle(node).opacity))).toBeCloseTo(1 - 42 / original.height, 3);
   await page.mouse.up();
   await expect.poll(async () => (await panel.boundingBox()).y).toBeCloseTo(original.y, 0);
   await expect(sheet.getByRole('textbox', { name: '年', exact: true })).toHaveValue('1990');
@@ -282,7 +291,8 @@ test('birth overlay motion keeps the modal centred and the edit sheet follows th
     expect(await page.evaluate(() => window.birthSheetRelease)).toBeCloseTo(1 - 140 / original.height, 3);
     expect(timings).toEqual(expect.arrayContaining([
       ['--birth-modal-amount', 320, 0], ['--birth-modal-amount', 280, 0],
-      ['--birth-sheet-amount', 400, 50], ['birth-sheet-dismiss', 600, 0],
+      ['birth-sheet-transform', 400, 50], ['birth-sheet-opacity', 400, 50],
+      ['birth-sheet-dismiss', 600, 0], ['birth-sheet-scrim-dismiss', 600, 0],
     ]));
   } else expect(timings).toEqual([]);
   await expect(page.getByRole('table').first()).toBeVisible();
@@ -297,8 +307,9 @@ test('focused birth sheet follows the reference position and scrim throughout en
     await modify.click();
     const sheet = page.getByRole('dialog', { name: '修改出生信息' });
     await expect(sheet.getByRole('textbox', { name: '年', exact: true })).toBeFocused();
-    expect(await sheet.evaluate(node => node.getAnimations().length)).toBe(0);
-    await expect(sheet).toHaveCSS('background-color', 'rgba(18, 20, 28, 0.36)');
+    expect(await sheet.evaluate(node => node.getAnimations({ subtree: true })
+      .filter(animation => [node, ...node.children].includes(animation.effect?.target)).length)).toBe(0);
+    await expectBirthSheetSettled(sheet);
     await page.keyboard.press('Escape');
     await expect(modify).toBeFocused();
     return;
@@ -309,40 +320,51 @@ test('focused birth sheet follows the reference position and scrim throughout en
     await nextFrame();
     const dialog = document.querySelector('.birth-edit-sheet');
     const panel = dialog.querySelector('.birth-sheet__panel');
-    async function sample(find, times, holdAt) {
-      let animation;
-      for (let i = 0; i < 8 && !animation; i++) {
+    const scrim = dialog.querySelector('.birth-sheet__scrim');
+    async function sample(opening, times, holdAt) {
+      let animations;
+      for (let i = 0; i < 8; i++) {
         await nextFrame();
-        animation = dialog.getAnimations().find(find);
+        animations = [
+          panel.getAnimations().find(anim => opening ? anim.transitionProperty === 'transform' : anim.animationName === 'birth-sheet-dismiss'),
+          scrim.getAnimations().find(anim => opening ? anim.transitionProperty === 'opacity' : anim.animationName === 'birth-sheet-scrim-dismiss'),
+        ];
+        if (animations.every(Boolean)) break;
       }
-      if (!animation) throw new Error(`Sheet has no ${dialog.open ? 'entry' : 'exit'} animation`);
-      await animation.ready;
-      animation.pause();
-      await animation.ready;
+      if (!animations.every(Boolean)) throw new Error(`Sheet has no complete ${opening ? 'entry' : 'exit'} animation pair`);
+      await Promise.all(animations.map(animation => animation.ready));
+      for (const animation of animations) animation.pause();
+      await Promise.all(animations.map(animation => animation.ready));
       const samples = times.map(time => {
-        animation.currentTime = time;
+        for (const animation of animations) animation.currentTime = time;
         const box = panel.getBoundingClientRect();
-        const alpha = getComputedStyle(dialog).backgroundColor.match(/([.\d]+)\)$/)[1];
+        const style = getComputedStyle(scrim);
+        const alpha = Number(style.backgroundColor.match(/([.\d]+)\)$/)[1]) * Number(style.opacity);
         return { time, height: box.height, top: box.top, bottom: dialog.getBoundingClientRect().bottom,
-          alpha: Number(alpha), scrollTop: dialog.scrollTop };
+          alpha, scrollTop: dialog.scrollTop };
       });
-      if (holdAt === undefined) animation.finish();
-      else animation.currentTime = holdAt;
+      for (const animation of animations) {
+        if (holdAt === undefined) animation.finish();
+        else animation.currentTime = holdAt;
+      }
       return samples;
     }
-    const opening = await sample(anim => anim.transitionProperty === '--birth-sheet-amount', [0, 50, 150, 250, 350, 450]);
+    const opening = await sample(true, [0, 50, 150, 250, 350, 450]);
     const focused = document.activeElement.getAttribute('aria-label');
     dialog.querySelector('[aria-label="关闭修改"]').click();
     await nextFrame();
-    const closing = await sample(anim => anim.animationName === 'birth-sheet-dismiss', [0, 150, 300, 450, 599], 300);
+    const closing = await sample(false, [0, 150, 300, 450, 599], 300);
     const before = panel.getBoundingClientRect().top;
+    const beforeOpacity = Number(getComputedStyle(scrim).opacity);
     trigger.click();
     await nextFrame();
     const after = panel.getBoundingClientRect().top;
-    return { opening, closing, focused, reopenJump: after - before };
+    return { opening, closing, focused, reopenJump: after - before,
+      reopenOpacityJump: Number(getComputedStyle(scrim).opacity) - beforeOpacity };
   });
   expect(curves.focused).toBe('年');
   expect(Math.abs(curves.reopenJump), 'reopening midway preserves the painted position').toBeLessThan(.15);
+  expect(Math.abs(curves.reopenOpacityJump), 'reopening midway preserves the scrim').toBeLessThan(.003);
   for (const opening of [true, false]) {
     for (const frame of opening ? curves.opening : curves.closing) {
       const t = opening ? Math.max(0, (frame.time - 50) / 400) : frame.time / 600;
@@ -361,7 +383,7 @@ test('the 542 by 191 reference sheet is 136px tall and the full birth form submi
   await page.getByRole('button', { name: '修改', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: '修改出生信息' });
   const panel = sheet.locator('.birth-sheet__panel');
-  await expect(sheet).toHaveCSS('background-color', 'rgba(18, 20, 28, 0.36)');
+  await expectBirthSheetSettled(sheet);
   await page.setViewportSize({ width: 542, height: 191 });
   await expect.poll(() => panel.boundingBox()).toEqual({ x: 0, y: 55, width: 542, height: 136 });
   await page.screenshot({ path: testInfo.outputPath('bottom-sheet-reference.png') });
@@ -393,7 +415,7 @@ test.describe('touch editing', () => {
     const sheet = page.getByRole('dialog', { name: '修改出生信息' });
     const year = sheet.getByRole('textbox', { name: '年', exact: true });
     await year.fill('1998');
-    await expect(sheet).toHaveCSS('background-color', 'rgba(18, 20, 28, 0.36)');
+    await expectBirthSheetSettled(sheet);
     const handle = sheet.locator('.birth-sheet__handle');
     const rect = await handle.boundingBox();
     const x = rect.x + rect.width / 2;
@@ -407,7 +429,7 @@ test.describe('touch editing', () => {
         await cdp.send('Input.dispatchTouchEvent', { type: end, touchPoints: [] });
         if (end === 'touchCancel') {
           await expect(year).toHaveValue('1998');
-          await expect(sheet).toHaveCSS('background-color', 'rgba(18, 20, 28, 0.36)');
+          await expectBirthSheetSettled(sheet);
         }
       }
     } finally { await cdp.detach(); }

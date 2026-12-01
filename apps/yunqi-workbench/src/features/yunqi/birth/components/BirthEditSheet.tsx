@@ -13,8 +13,21 @@ export function BirthEditSheet({ children, closing, pending, onReturn, onExited 
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const scrim = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | undefined>(undefined);
   const motion = useMotionLevel();
+
+  // Both surfaces follow the same curve. Sample their progress only when an
+  // interaction interrupts it; pointer moves write only transform and opacity.
+  const readAmount = () => Number.parseFloat(getComputedStyle(scrim.current!).opacity) || 0;
+  function setAmount(amount: number) {
+    panel.current!.style.transform = `translateY(${(1 - amount) * 100}%)`;
+    scrim.current!.style.opacity = String(amount);
+  }
+  function clearAmount() {
+    panel.current!.style.removeProperty('transform');
+    scrim.current!.style.removeProperty('opacity');
+  }
 
   useLayoutEffect(() => {
     const node = dialog.current!;
@@ -23,27 +36,27 @@ export function BirthEditSheet({ children, closing, pending, onReturn, onExited 
       // A second click on 修改 can reopen this same dialog while its pixels are leaving.
       const interrupted = node.hasAttribute('data-closing') && motion === 'full';
       if (interrupted) {
-        const amount = getComputedStyle(node).getPropertyValue('--birth-sheet-amount');
-        node.style.setProperty('--birth-sheet-amount', amount);
+        setAmount(readAmount());
         node.dataset.dragging = '';
       }
       delete node.dataset.closing;
       if (node.showModal) node.showModal(); else node.setAttribute('open', '');
       if (interrupted) {
         // Commit the captured position before retargeting the entry transition.
-        getComputedStyle(node).getPropertyValue('--birth-sheet-amount');
+        getComputedStyle(panel.current!).transform;
         delete node.dataset.dragging;
-        node.style.removeProperty('--birth-sheet-amount');
+        clearAmount();
       }
       return;
     }
     drag.current = undefined;
     if (node.open) {
-      const release = getComputedStyle(node).getPropertyValue('--birth-sheet-amount');
-      node.style.setProperty('--birth-sheet-release', release);
+      const release = readAmount();
+      panel.current!.style.setProperty('--birth-sheet-release-y', `${(1 - release) * 100}%`);
+      scrim.current!.style.setProperty('--birth-sheet-release-opacity', String(release));
       node.dataset.closing = '';
       delete node.dataset.dragging;
-      node.style.removeProperty('--birth-sheet-amount');
+      clearAmount();
       if (node.close) node.close(); else node.removeAttribute('open');
     }
     const duration = motion === 'full' ? motionMilliseconds(node, '--birth-sheet-close') : 0;
@@ -62,10 +75,10 @@ export function BirthEditSheet({ children, closing, pending, onReturn, onExited 
     const height = panel.current!.getBoundingClientRect().height;
     if (!height) return;
     event.preventDefault();
-    const startAmount = Number.parseFloat(getComputedStyle(node).getPropertyValue('--birth-sheet-amount')) || 0;
+    const startAmount = readAmount();
     drag.current = { pointerId: event.pointerId, startY: event.clientY, height, startAmount, travel: 0 };
     event.currentTarget.setPointerCapture(event.pointerId);
-    node.style.setProperty('--birth-sheet-amount', String(startAmount));
+    setAmount(startAmount);
     node.dataset.dragging = '';
   }
   function move(event: PointerEvent<HTMLDivElement>) {
@@ -73,7 +86,7 @@ export function BirthEditSheet({ children, closing, pending, onReturn, onExited 
     if (!active || active.pointerId !== event.pointerId) return;
     active.travel = event.clientY - active.startY;
     const amount = Math.min(1, Math.max(0, active.startAmount - active.travel / active.height));
-    dialog.current!.style.setProperty('--birth-sheet-amount', String(amount));
+    setAmount(amount);
   }
   function release(event: PointerEvent<HTMLDivElement>, cancelled: boolean) {
     const active = drag.current;
@@ -87,7 +100,7 @@ export function BirthEditSheet({ children, closing, pending, onReturn, onExited 
     } else {
       const node = dialog.current!;
       delete node.dataset.dragging;
-      node.style.removeProperty('--birth-sheet-amount');
+      clearAmount();
     }
   }
 
@@ -96,6 +109,7 @@ export function BirthEditSheet({ children, closing, pending, onReturn, onExited 
     onCancel={event => { event.preventDefault(); if (!pending) onReturn?.(); }}
     onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); if (!pending) onReturn?.(); } }}
     onClick={event => { if (event.target === event.currentTarget && !pending) onReturn?.(); }}>
+    <div ref={scrim} className="birth-sheet__scrim" aria-hidden="true" />
     <div ref={panel} className="birth-sheet__panel">
       <div className="birth-sheet__handle" aria-hidden="true" onPointerDown={start} onPointerMove={move}
         onPointerUp={event => release(event, false)} onPointerCancel={event => release(event, true)} onLostPointerCapture={event => release(event, true)} />

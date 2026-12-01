@@ -105,7 +105,8 @@ test('reversing after another real keyboard focus keeps the exposed palette inst
   const click = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await holdNextReveal(page, 80); await click(); await heldFrame(page);
   await page.keyboard.press('Tab');
-  await expect(page.locator('[data-motion-outgoing]')).toHaveCSS('opacity', '0');
+  // Input ends the previous decoration and releases its picture immediately.
+  await expect(page.locator('[data-motion-outgoing]')).toHaveCount(0);
   const clip = { x: 190, y: 390, width: 20, height: 20 };
   const exposedPixels = await page.screenshot({ clip });
   await holdNextReveal(page, 0); await click();

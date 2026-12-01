@@ -93,22 +93,24 @@
 [data-motion=full] .birth-keypad button { transition: background-color 90ms ease, transform 90ms ease; }
 [data-motion=full] .birth-keypad button:active:not(:disabled) { transform: scale(.95); }
 .birth-entry__privacy { margin: var(--space-2) 0 0; color: var(--ink-tertiary); text-align: center; font-size: var(--ts-small); }
-@property --birth-sheet-amount { syntax: '<number>'; inherits: true; initial-value: 0; }
-
 .birth-edit-sheet {
-  --birth-sheet-close: 600ms; --birth-sheet-amount: 0;
+  --birth-sheet-close: 600ms;
   position: fixed; inset: 0; width: 100%; height: 100%; max-width: 100%; max-height: 100%; margin: 0;
   /* Focusing a translated field must never scroll the scrim and cancel the slide. */
   justify-content: flex-end; align-items: flex-end; overflow: clip; padding: 0; border: 0; color: var(--ink-primary);
-  background: rgb(18 20 28 / calc(.36 * var(--birth-sheet-amount)));
+  background: transparent;
 }
-.birth-edit-sheet[open] { --birth-sheet-amount: 1; display: flex; }
+.birth-edit-sheet[open] { display: flex; }
 .birth-edit-sheet::backdrop { background: transparent; }
+.birth-sheet__scrim {
+  position: absolute; inset: 0; pointer-events: none; background: rgb(18 20 28 / .36); opacity: 1;
+}
 .birth-sheet__panel {
+  position: relative;
   width: min(100%, var(--panel-width)); max-height: min(calc(100% * 136 / 191), calc(100% - var(--header-height)));
   display: flex; flex-direction: column;
   flex: none; overflow: hidden; border-radius: 18px 18px 0 0; background: var(--surface-page);
-  box-shadow: 0 -4px 22px rgb(18 20 28 / .2); transform: translateY(calc((1 - var(--birth-sheet-amount)) * 100%));
+  box-shadow: 0 -4px 22px rgb(18 20 28 / .2); transform: translateY(0);
 }
 @media (max-width: 542px) { .birth-sheet__panel { width: 100%; } }
 .birth-sheet__handle {
@@ -123,20 +125,39 @@
 [data-motion=full] .birth-edit-sheet {
   transition: display var(--birth-sheet-close) allow-discrete, overlay var(--birth-sheet-close) allow-discrete;
 }
-[data-motion=full] .birth-edit-sheet[data-closing]:not([open]) {
+[data-motion=full] .birth-edit-sheet[data-closing]:not([open]) > .birth-sheet__panel {
   animation: birth-sheet-dismiss var(--birth-sheet-close) linear;
 }
-/* Each half is one cubic polynomial, including releases from a partially dragged sheet. */
+[data-motion=full] .birth-edit-sheet[data-closing]:not([open]) > .birth-sheet__scrim {
+  animation: birth-sheet-scrim-dismiss var(--birth-sheet-close) linear;
+}
+/* Capture release values once; only transform and opacity change on each frame.
+   Each half retains the cubic polynomial, including a partially dragged release. */
 @keyframes birth-sheet-dismiss {
-  from { --birth-sheet-amount: var(--birth-sheet-release, 1); animation-timing-function: cubic-bezier(.333333, 0, .666667, 0); }
-  50% { --birth-sheet-amount: calc(.5 * var(--birth-sheet-release, 1)); animation-timing-function: cubic-bezier(.333333, 1, .666667, 1); }
-  to { --birth-sheet-amount: 0; }
+  from { transform: translateY(var(--birth-sheet-release-y, 0%)); animation-timing-function: cubic-bezier(.333333, 0, .666667, 0); }
+  50% { transform: translateY(calc((100% + var(--birth-sheet-release-y, 0%)) / 2)); animation-timing-function: cubic-bezier(.333333, 1, .666667, 1); }
+  to { transform: translateY(100%); }
+}
+@keyframes birth-sheet-scrim-dismiss {
+  from { opacity: var(--birth-sheet-release-opacity, 1); animation-timing-function: cubic-bezier(.333333, 0, .666667, 0); }
+  50% { opacity: calc(.5 * var(--birth-sheet-release-opacity, 1)); animation-timing-function: cubic-bezier(.333333, 1, .666667, 1); }
+  to { opacity: 0; }
 }
 [data-motion=full] .birth-edit-sheet[open] {
-  transition: --birth-sheet-amount 400ms var(--motion-ease-out-cubic) 50ms, display 400ms allow-discrete, overlay 400ms allow-discrete;
+  transition: display 400ms allow-discrete, overlay 400ms allow-discrete;
 }
-[data-motion=full] .birth-edit-sheet[data-dragging] { transition: none; }
-@starting-style { [data-motion=full] .birth-edit-sheet[open] { --birth-sheet-amount: 0; } }
+[data-motion=full] .birth-edit-sheet[open] > .birth-sheet__panel {
+  transition: transform 400ms var(--motion-ease-out-cubic) 50ms;
+}
+[data-motion=full] .birth-edit-sheet[open] > .birth-sheet__scrim {
+  transition: opacity 400ms var(--motion-ease-out-cubic) 50ms;
+}
+[data-motion=full] .birth-edit-sheet[data-dragging],
+[data-motion=full] .birth-edit-sheet[data-dragging] > :is(.birth-sheet__panel, .birth-sheet__scrim) { transition: none; }
+@starting-style {
+  [data-motion=full] .birth-edit-sheet[open] > .birth-sheet__panel { transform: translateY(100%); }
+  [data-motion=full] .birth-edit-sheet[open] > .birth-sheet__scrim { opacity: 0; }
+}
 .birth-edit-sheet[data-closing], .birth-edit-sheet[data-closing]::backdrop { pointer-events: none; }
 @media (forced-colors: active) {
   .birth-sheet__panel { outline: 1px solid CanvasText; }

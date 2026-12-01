@@ -2,6 +2,7 @@ import { useCallback, useContext, useLayoutEffect, useMemo, useRef, type ReactNo
 import { UNSAFE_NavigationContext, parsePath, useLocation, useNavigationType, type To } from 'react-router-dom';
 import { syncScrollHeader } from '../lib/scroll-header';
 import { restoreScrollTabs } from '../lib/scroll-tabs';
+import { skipActiveOutgoingViewTransition } from '../lib/outgoing-view-transition';
 import { useMotionInFlightObserver, useMotionLevel } from '../providers/MotionProvider';
 import { slideRouteDirection, slideFade, updateWithViewTransition } from './navigation-transition';
 import { getPanelRoute, navigationItems } from './routes';
@@ -197,7 +198,12 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
         (from.id === target.id ? visits.current.get(previous.current.key)?.parentKey : undefined),
       scrollTop: 0,
     });
-    if (action === 'POP' && previous.current.key !== location.key) ++request.current;
+    if (action === 'POP' && previous.current.key !== location.key) {
+      ++request.current;
+      // Same-area history (for example another year) skips the restoration
+      // below, but its old theme picture must still end before the next paint.
+      skipActiveOutgoingViewTransition();
+    }
     previous.current = location;
     if (pending || action === 'POP') arrival.current = undefined;
     if (from.id === target.id) return;

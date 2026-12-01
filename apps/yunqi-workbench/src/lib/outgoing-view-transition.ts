@@ -11,7 +11,17 @@ export interface OutgoingViewTransition {
   skipTransition(): void;
 }
 
-let active: OutgoingViewTransition | undefined;
+interface ActiveOutgoingTransition extends OutgoingViewTransition {
+  readonly isPlaying: boolean;
+}
+
+let active: ActiveOutgoingTransition | undefined;
+
+/** A history commit dismisses prior paint, while a transition preparing that
+ * same commit must retain ownership until it can mount and play. */
+export function skipActiveOutgoingViewTransition() {
+  if (active?.isPlaying) active.skipTransition();
+}
 
 // Native document transitions intentionally send every pointer hit to HTML
 // while rendering is suppressed, even if no interactive element is captured:
@@ -38,6 +48,10 @@ export function startOutgoingViewTransition(update: () => void, options?: {
     if ((event.type === 'click' || event.type === 'focusin') && event.target instanceof Node &&
         options?.retargetControl?.contains(event.target)) return;
     visual.host.style.opacity = '0';
+    // Invisible old paint has no playback tail. Release its animations now,
+    // while any live incoming content keeps its own real completion lifetime.
+    for (const animation of pictureAnimations) animation.cancel();
+    if (animations.length === pictureAnimations.length) finish();
   };
   const inputEvents = ['click', 'input', 'focusin', 'wheel'] as const;
   const ready = new Promise<void>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
@@ -54,10 +68,11 @@ export function startOutgoingViewTransition(update: () => void, options?: {
     }
     resolveFinished();
   };
-  const transition: OutgoingViewTransition = {
+  const transition: ActiveOutgoingTransition = {
     ready,
     updateCallbackDone: Promise.resolve(),
     finished,
+    get isPlaying() { return !stopped && animations.length > 0; },
     get currentClipPath() {
       return !stopped && active === transition && visual.host.style.opacity !== '0'
         ? getComputedStyle(visual.picture).clipPath : undefined;
@@ -77,6 +92,9 @@ export function startOutgoingViewTransition(update: () => void, options?: {
   try {
     for (const [name, value] of Object.entries(options?.variables ?? {})) visual.picture.style.setProperty(name, value);
     update();
+    // A synchronous update can supersede this transition before its picture
+    // mounts. Never resume a stopped owner over the newer live transition.
+    if (stopped) return transition;
     visual.mount();
     html.dataset.motionPhase = 'playing';
     pictureAnimations.push(...visual.picture.getAnimations());
@@ -94,8 +112,8 @@ export function startOutgoingViewTransition(update: () => void, options?: {
       // sample between a real pointerdown and its following activation.
       for (const type of inputEvents) document.addEventListener(type, dismissPicture, { capture: true, passive: true });
       resolveReady();
-      // The actual CSS lifetimes own completion, including an overlapping live
-      // entrance after the old paint has been hidden by an interaction.
+      // Visible CSS lifetimes own completion: dismissing old paint cancels
+      // only its animations, so an overlapping live entrance can still finish.
       void Promise.allSettled(animations.map(animation => animation.finished)).then(finish);
     }
   } catch (error) {
