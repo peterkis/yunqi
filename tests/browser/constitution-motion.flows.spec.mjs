@@ -335,6 +335,9 @@ test('M1-c off advances, reverses, edits and destroys within the hold plus 50ms 
 test('M1-c selected state is immediate, full dots stagger and editable shortcuts stay local', async ({ page, motionMode }, testInfo) => {
   await page.goto('/yunqi/constitution');
   await page.getByRole('radio', { name: '男性量表', exact: true }).click();
+  // The edition commits in the native transition callback. Exercise the first
+  // live question as soon as it exists, while preserving the immediate check.
+  await expect(page.locator('.constitution-question-title')).toBeVisible();
   const immediate = await page.evaluate(async () => {
     document.querySelector('.constitution-question-title').dispatchEvent(new KeyboardEvent('keydown', { key: '5', bubbles: true }));
     await new Promise(resolve => queueMicrotask(resolve));

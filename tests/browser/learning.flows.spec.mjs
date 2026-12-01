@@ -337,6 +337,7 @@ for (const theme of ['light', 'dark']) {
     await expect(page.locator('.constitution-sex-summary')).toHaveText('体质维度男性版更换');
     const edition = page.locator('.constitution-edition-badge');
     await expect(edition).toHaveText('男性版');
+    await waitForAnimations(page);
     await expectTextContrast(edition);
     const maleTint = await edition.evaluate(element => getComputedStyle(element).backgroundColor);
     const context = page.getByRole('complementary', { name: '本次测评对照背景' });
@@ -366,6 +367,8 @@ for (const theme of ['light', 'dark']) {
       }, { passive: true });
     });
     for (const method of ['button', 'Escape', 'outside']) {
+      // Measure the resting question, after its page entrance and prior action.
+      await waitForAnimations(page);
       const before = await question.boundingBox();
       await change.click();
       await expect(confirmation).toBeVisible();
