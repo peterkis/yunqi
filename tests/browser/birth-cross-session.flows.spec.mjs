@@ -129,8 +129,11 @@ for (const back of ['history', 'button']) {
   });
 }
 
-for (const outcome of ['success', 'failure', 'failure in disclosure']) {
-  test(`pending birth replacement pauses the linked questionnaire until ${outcome}`, async ({ page, diagnostics }) => {
+for (const { outcome, focusNavigation = false } of [
+  { outcome: 'success' }, { outcome: 'success', focusNavigation: true },
+  { outcome: 'failure' }, { outcome: 'failure in disclosure' },
+]) {
+  test(`pending birth replacement pauses the linked questionnaire until ${outcome}${focusNavigation ? ' with navigation focused' : ''}`, async ({ page, diagnostics }) => {
     await page.goto('/yunqi/birth');
     await compareBirth(page, '1990-05-12');
     await page.getByRole('button', { name: '开始体质测评', exact: true }).click();
@@ -173,9 +176,19 @@ for (const outcome of ['success', 'failure', 'failure in disclosure']) {
       await expect(choices).toHaveCount(0);
       await expect(page.getByRole('status').filter({ hasText: '正在替换出生资料' })).toBeVisible();
       await page.keyboard.press('3');
+      const navigation = page.getByRole('link', { name: '体质量表', exact: true });
+      if (focusNavigation) {
+        await page.keyboard.press('Shift+Tab');
+        await expect(navigation).toBeFocused();
+      } else if (outcome === 'success') {
+        await expect(main).toBeFocused();
+      }
       held.resolve();
       if (outcome === 'success') {
         await expect(male).toBeVisible();
+        await waitForAnimations(page);
+        const heading = page.getByRole('heading', { name: '本次体质测评', exact: true });
+        await expect(focusNavigation ? navigation : heading).toBeFocused();
         await page.getByRole('link', { name: '先天对照', exact: true }).click();
         await expect(page.getByRole('group', { name: '出生资料摘要' })).toContainText('1991-06-01');
       } else if (outcome === 'failure in disclosure') {
