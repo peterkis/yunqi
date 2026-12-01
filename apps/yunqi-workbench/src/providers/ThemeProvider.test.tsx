@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider, useTheme } from './ThemeProvider';
 import { MotionProvider } from './MotionProvider';
+import * as outgoing from '../lib/outgoing-view-transition';
 
 function ThemeControl() {
   const { theme, toggleTheme } = useTheme();
@@ -96,17 +97,17 @@ describe('atomic theme switching', () => {
     let finish!: () => void;
     const finished = new Promise<void>(resolve => { finish = resolve; });
     const skipTransition = vi.fn(() => finish());
-    const start = vi.fn((callback: () => void) => {
-      expect(document.documentElement).toHaveAttribute('data-view-transition', 'theme');
+    const start = vi.spyOn(outgoing, 'startOutgoingViewTransition').mockImplementation((callback: () => void) => {
       callback();
+      expect(document.documentElement).toHaveAttribute('data-view-transition', 'theme');
       return { ready: Promise.resolve(), updateCallbackDone: Promise.resolve(), finished, skipTransition };
     });
-    Object.defineProperty(document, 'startViewTransition', { configurable: true, value: level === 'missing-api' ? undefined : start });
+    Object.defineProperty(document, 'startViewTransition', { configurable: true, value: level === 'missing-api' ? undefined : vi.fn() });
     const view = render(<MotionProvider><ThemeProvider><ThemeControl /></ThemeProvider></MotionProvider>);
     return { ...view, start, finish, skipTransition, root: view.container.firstElementChild! };
   }
   afterEach(() => {
-    vi.unstubAllGlobals(); vi.useRealTimers(); frames.clear();
+    vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); frames.clear();
     localStorage.clear(); sessionStorage.clear();
     delete document.documentElement.dataset.viewTransition;
     delete document.documentElement.dataset.themeReveal;

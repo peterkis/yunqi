@@ -8,29 +8,25 @@ test('a completed time analysis slides the pending form into a focused result at
   await expect(button).toBeEnabled();
   await page.evaluate(() => {
     window.timeResultCaptures = [];
-    const start = document.startViewTransition;
-    if (!start) return;
-    document.startViewTransition = function (update) {
-      const sample = {
-        scope: document.documentElement.dataset.viewTransition,
-        outgoing: Boolean(document.querySelector('.specified-time-form button[type="submit"]:disabled')),
-        oldHasResult: Boolean(document.querySelector('.drilldown-time-result')),
-      };
-      window.timeResultCaptures.push(sample);
-      const transition = start.call(this, async () => {
-        await update();
-        sample.glassAtCapture = document.querySelector('.panel-shell').hasAttribute('data-header-glass');
+    const root = document.documentElement;
+    const seen = new WeakSet();
+    new MutationObserver(() => {
+      if (root.dataset.motionPhase !== 'playing') return;
+      const outgoing = document.querySelector('[data-motion-outgoing="slide-fade"]');
+      if (!outgoing || seen.has(outgoing)) return;
+      seen.add(outgoing);
+      const result = document.querySelector('.drilldown-time-result');
+      window.timeResultCaptures.push({
+        scope: root.dataset.viewTransition,
+        outgoingInert: outgoing.inert && outgoing.getAttribute('aria-hidden') === 'true' && getComputedStyle(outgoing).pointerEvents === 'none',
+        glassAtCapture: document.querySelector('.panel-shell').hasAttribute('data-header-glass'),
+        focusInResult: result?.contains(document.activeElement),
+        scroll: document.querySelector('main').scrollTop,
+        animations: document.getAnimations().filter(a => a.animationName?.startsWith('workbench-slide-'))
+          .map(a => ({ target: a.effect.target.hasAttribute('data-motion-picture') ? 'outgoing-picture' : a.effect.target.id,
+            duration: a.effect.getTiming().duration, travel: a.effect.getKeyframes().find(frame => frame.opacity === '0')?.translate })),
       });
-      void transition.ready.then(() => {
-        const result = document.querySelector('.drilldown-time-result');
-        sample.focusInResult = result?.contains(document.activeElement);
-        sample.scroll = document.querySelector('main').scrollTop;
-        sample.animations = document.getAnimations().filter(a => a.animationName?.startsWith('workbench-slide-'))
-          .map(a => ({ target: a.effect.pseudoElement ?? a.effect.target.id, duration: a.effect.getTiming().duration,
-            travel: a.effect.getKeyframes().find(frame => frame.opacity === '0')?.translate }));
-      }, () => { sample.skipped = true; });
-      return transition;
-    };
+    }).observe(root, { attributes: true, attributeFilter: ['data-motion-phase'] });
   });
 
   // Client-side validation and a rejected request must leave the editable form in place.
@@ -49,6 +45,7 @@ test('a completed time analysis slides the pending form into a focused result at
     await fillAnalysisTime(page, '2024-01-20T22:07:22');
     await button.press('Enter');
     await expect(page.getByRole('button', { name: '正在分析', exact: true })).toBeDisabled();
+    await expect(page.locator('.drilldown-time-result')).toHaveCount(0);
     const main = page.getByRole('main');
     await main.evaluate(n => { n.scrollTop = n.scrollHeight; });
     expect(await page.evaluate(() => window.timeResultCaptures)).toEqual([]);
@@ -61,9 +58,9 @@ test('a completed time analysis slides the pending form into a focused result at
     const captures = await page.evaluate(() => window.timeResultCaptures);
     if (motionMode === 'full') {
       expect(captures).toHaveLength(1);
-      expect(captures[0]).toMatchObject({ scope: 'slide-fade', outgoing: true, oldHasResult: false, glassAtCapture: false,
+      expect(captures[0]).toMatchObject({ scope: 'slide-fade', outgoingInert: true, glassAtCapture: false,
         focusInResult: true, scroll: 0, animations: expect.arrayContaining([
-          { target: '::view-transition-old(workbench-main)', travel: '-30px', duration: 400 },
+          { target: 'outgoing-picture', travel: '-30px', duration: 400 },
           { target: 'workbench-content', travel: '30px', duration: 400 },
         ]) });
     } else expect(captures).toEqual([]);
@@ -71,7 +68,7 @@ test('a completed time analysis slides the pending form into a focused result at
 });
 
 test('an analysis completing during Return preserves the destination and the entry focus', async ({ page, motionMode }) => {
-  test.skip(motionMode !== 'full', 'Holds the native return update while the real response arrives.');
+  test.skip(motionMode !== 'full', 'Holds actual return playback while the real response arrives.');
   await loadCurrent(page);
   const entry = page.getByRole('link', { name: '指定时点', exact: true });
   await entry.click();
@@ -86,24 +83,33 @@ test('an analysis completing during Return preserves the destination and the ent
     await expect(page.getByRole('button', { name: '正在分析' })).toBeDisabled();
     await page.evaluate(() => {
       window.returnDirections = [];
-      const start = document.startViewTransition;
-      document.startViewTransition = function (update) {
+      const observed = new WeakSet();
+      new MutationObserver(() => {
+        if (document.documentElement.dataset.motionPhase !== 'playing') return;
+        const outgoing = document.querySelector('[data-motion-outgoing="slide-fade"]');
+        if (!outgoing || observed.has(outgoing)) return;
+        observed.add(outgoing);
         const direction = document.documentElement.dataset.navigationDirection;
         window.returnDirections.push(direction);
-        return start.call(this, async () => {
-          if (direction === 'backward') await new Promise(resolve => { window.resumeReturn = resolve; });
-          await update();
-        });
-      };
+        if (direction !== 'backward') return;
+        window.returnFrames = document.getAnimations().filter(animation => animation.animationName?.startsWith('workbench-slide-'));
+        for (const animation of window.returnFrames) { animation.pause(); animation.currentTime = 80; }
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion-phase'] });
     });
     await page.getByRole('button', { name: '返回', exact: true }).click();
-    await page.waitForFunction(() => typeof window.resumeReturn === 'function', undefined, { polling: 20 });
+    await page.waitForFunction(() => window.returnFrames?.length === 2);
     const response = page.waitForResponse(r => r.url().endsWith('/api/v1/yunqi/calculate'));
     release();
     expect((await response).ok()).toBe(true);
     await page.waitForLoadState('networkidle');
-    await page.evaluate(() => window.resumeReturn());
+    await expect(page).toHaveURL(/\/yunqi\/current/);
     await expect(entry).toBeFocused();
+    await expect(page.locator('.drilldown-time-result')).toHaveCount(0);
     expect(await page.evaluate(() => window.returnDirections)).toEqual(['backward']);
-  } finally { release(); }
+    await page.evaluate(() => window.returnFrames.forEach(animation => animation.play()));
+    await waitForAnimations(page);
+  } finally {
+    release();
+    await page.evaluate(() => window.returnFrames?.forEach(animation => animation.play()));
+  }
 });

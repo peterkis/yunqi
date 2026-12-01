@@ -224,11 +224,11 @@ test.describe('first-run motion preference', () => {
   });
 });
 
-test.describe('automatic motion during native playback', () => {
+test.describe('automatic motion during transition playback', () => {
   test.use({ inFlightProbe: true });
 
   test('records a first theme or history transition only after actual playback', async ({ page, motionMode }) => {
-    test.skip(motionMode !== 'full', 'Only standard automatic mode samples native transitions.');
+    test.skip(motionMode !== 'full', 'Only standard automatic mode samples transitions.');
     await page.addInitScript(() => {
       if (location.pathname === '/yunqi/calculate') {
         history.replaceState({ idx: 0 }, '', '/yunqi/current');
@@ -243,7 +243,7 @@ test.describe('automatic motion during native playback', () => {
         const set = Storage.prototype.setItem;
         Storage.prototype.setItem = function (key, value) {
           if (key === 'yunqi-motion-frame-in-flight') {
-            window.motionWrites.push({ value, playing: document.documentElement.matches(':active-view-transition') });
+            window.motionWrites.push({ value, playing: document.documentElement.dataset.motionPhase === 'playing' });
           }
           return set.call(this, key, value);
         };
@@ -257,26 +257,24 @@ test.describe('automatic motion during native playback', () => {
   });
 
   test('defers the tab and edition sample until the later slide has finished', async ({ page, motionMode }) => {
-    test.skip(motionMode !== 'full', 'Only standard automatic mode samples native transitions.');
+    test.skip(motionMode !== 'full', 'Only standard automatic mode samples transitions.');
     await page.goto('/yunqi/birth');
     await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', 'full');
     await page.evaluate(() => {
-      const start = document.startViewTransition.bind(document);
       window.motionOrder = [];
-      document.startViewTransition = update => {
-        const isEdition = document.documentElement.dataset.viewTransition === 'slide-fade';
-        const transition = start(update);
-        if (isEdition) {
-          // Guarantee that the second native slide outlives the tab spring on every runner.
-          void transition.ready.then(() => {
-            const outgoing = document.getAnimations().find(a => a.animationName === 'workbench-slide-out');
-            outgoing.updatePlaybackRate(0.2);
-            window.motionOrder.push('edition ready');
-          });
-          void transition.finished.then(() => window.motionOrder.push('edition finished'));
-        }
-        return transition;
-      };
+      const seen = new WeakSet();
+      new MutationObserver(() => {
+        if (document.documentElement.dataset.motionPhase !== 'playing') return;
+        const layer = document.querySelector('[data-motion-outgoing="slide-fade"]');
+        if (!layer || seen.has(layer)) return;
+        const outgoing = document.getAnimations().find(a => a.animationName === 'workbench-slide-out');
+        if (!outgoing) return;
+        seen.add(layer);
+        // Guarantee that the second slide outlives the tab spring on every runner.
+        outgoing.updatePlaybackRate(0.2);
+        window.motionOrder.push('edition ready');
+        void outgoing.finished.then(() => window.motionOrder.push('edition finished'));
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion-phase'], childList: true, subtree: true });
       const set = Storage.prototype.setItem;
       Storage.prototype.setItem = function (key, value) {
         if (key === 'yunqi-motion-frame-in-flight') window.motionOrder.push('sample saved');
@@ -479,11 +477,10 @@ test('segmented indicators align after selection and narrow resize across tabs, 
   if (motionMode === 'full') {
     expect(transitions.map(sample => sample.direction)).toEqual(['forward', 'forward', 'backward', 'backward']);
     for (const sample of transitions) {
-      expect(sample.names.main).toBe('none');
-      expect(sample.outgoingNames).toMatchObject({ root: 'none', main: 'workbench-main', header: 'none', footer: 'none' });
+      expect(sample.outgoing).toEqual({ scope: 'navigation', inert: true, ariaHidden: 'true', pointerEvents: 'none', pictures: 1 });
       expect(sample.after).not.toBe(sample.before);
       for (const session of [...sample.beforeSessions, ...sample.afterSessions].filter(session => session.hidden)) {
-        expect(session).toMatchObject({ inert: true, namedDescendants: 0 });
+        expect(session).toMatchObject({ inert: true });
       }
     }
   } else expect(transitions).toEqual([]);
@@ -567,8 +564,7 @@ test('drilldown returns restore scroll within 2px and the original entry for mou
   if (motionMode === 'full') {
     expect(transitions.map(sample => sample.direction)).toEqual(Array.from({ length: 6 }, () => ['forward', 'backward']).flat());
     for (const sample of transitions.filter(sample => sample.direction === 'forward')) {
-      expect(sample.outgoingNames).toMatchObject({ root: 'none', main: 'workbench-main', header: 'none', footer: 'none' });
-      expect(sample.names).toMatchObject({ root: 'none', main: 'none', title: 'none', header: 'none', footer: 'none' });
+      expect(sample.outgoing).toEqual({ scope: sample.scope, inert: true, ariaHidden: 'true', pointerEvents: 'none', pictures: 1 });
     }
   } else expect(transitions).toEqual([]);
   await testInfo.attach('drilldown-restoration', { body: JSON.stringify({ mode: motionMode, observations, transitions }), contentType: 'application/json' });
@@ -583,30 +579,32 @@ test('theme colors commit together, suppress element transitions and reveal the 
   const direct = [];
   const toggle = page.locator('[data-theme-toggle]');
   if (motionMode === 'full') await page.evaluate(() => {
-    const start = document.startViewTransition.bind(document);
-    document.startViewTransition = update => {
-      const transition = start(update);
-      window.themeSample = transition.ready.then(() => {
+    window.observeThemeReveal = () => new Promise(resolve => {
+      const observer = new MutationObserver(() => {
         const html = document.documentElement;
+        if (html.dataset.motionPhase !== 'playing' || html.dataset.viewTransition !== 'theme') return;
         const direction = html.dataset.themeReveal;
-        const active = '::view-transition-old(root)';
         const effect = document.getAnimations().find(animation => animation.animationName === 'theme-circle-reveal');
+        if (!effect) return;
+        observer.disconnect();
+        const picture = effect.effect.target;
         const frames = effect.effect.getKeyframes();
         // Freeze a real intermediate frame so the evidence shows both palettes.
         effect.pause();
         effect.currentTime = 240;
         window.themeRevealAnimation = effect;
-        return { direction, active: effect.effect.pseudoElement, clips: frames.map(frame => frame.clipPath),
-          duration: effect.effect.getTiming().duration, easing: getComputedStyle(html, active).animationTimingFunction,
-          blend: getComputedStyle(html, active).mixBlendMode };
+        resolve({ direction, active: picture.hasAttribute('data-motion-picture'), clips: frames.map(frame => frame.clipPath),
+          duration: effect.effect.getTiming().duration, easing: getComputedStyle(picture).animationTimingFunction,
+          blend: getComputedStyle(picture).mixBlendMode });
       });
-      return transition;
-    };
+      observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion-phase'], childList: true, subtree: true });
+    });
   });
   for (const theme of ['dark', 'light']) {
     // Read the direct fallback in the click's own task, before its two-frame
     // marker cleanup. Full mode records the same facts in the real callback.
     if (motionMode === 'full') {
+      await page.evaluate(() => { window.themeSample = window.observeThemeReveal(); });
       await toggle.press(theme === 'dark' ? 'Enter' : 'Space');
       await expect(toggle).toBeFocused();
     } else direct.push(await page.evaluate(() => {
@@ -635,7 +633,7 @@ test('theme colors commit together, suppress element transitions and reveal the 
         expect(size).toBeCloseTo(expected[index], 2);
         expect(cx).toBeCloseTo(x, 2); expect(cy).toBeCloseTo(y, 2);
       }
-      expect(sample).toMatchObject({ direction: theme, active: '::view-transition-old(root)',
+      expect(sample).toMatchObject({ direction: theme, active: true,
         duration: 600, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', blend: 'normal' });
       const path = testInfo.outputPath(`theme-circle-${theme}-240ms.png`);
       await page.screenshot({ path });
@@ -652,8 +650,7 @@ test('theme colors commit together, suppress element transitions and reveal the 
     expect(transitions.map(sample => sample.theme)).toEqual(['dark', 'light']);
     for (const sample of transitions) {
       expect(sample.scope).toBe('theme');
-      expect(sample.names.root).toBe('none');
-      expect(sample.outgoingNames).toMatchObject({ root: 'root', main: 'none', header: 'none', footer: 'none' });
+      expect(sample.outgoing).toEqual({ scope: 'theme', inert: true, ariaHidden: 'true', pointerEvents: 'none', pictures: 1 });
       expect(sample.switching).toBe(true);
       expect(sample.transitionsSuppressed).toBe(true);
     }

@@ -3,6 +3,7 @@
 > 放置位置：`docs/plans/2026-11-18-motion-flows/cards/M1-motion-flows.md`
 > 前置：F1–F6 已合并（main 65c79b8）。通用约束沿用 `docs/plans/2026-11-18-prototype-finals/cards/_common.md`：UI 不计算领域规则；样式只用 tokens；推送与 PR 需用户同意。
 > 本卡不改契约、DTO、判定规则、教学规则版本。
+> 后续实现修订（PR #34）：为避免原生快照准备期间漏点，页面与主题过渡已改为不可交互的旧画面装饰层；现行约束见[布局与动效规范](../../../design/design-system/1-layout.md)，本卡正文和支持矩阵作为历史方案保留。
 
 ---
 

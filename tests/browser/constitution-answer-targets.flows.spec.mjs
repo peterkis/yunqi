@@ -88,7 +88,7 @@ test('a late local serif font keeps the active prompt and answer targets in view
     const viewport = page.locator('.panel-shell__content');
     await screen.waitFor();
     // Wait only for the page entrance, leaving the deliberately delayed font pending.
-    await page.waitForFunction(() => !document.documentElement.matches(':active-view-transition'));
+    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-motion-phase'));
     const main = await readingBounds(viewport);
     const heading = screen.getByRole('heading');
     const fifth = screen.getByRole('radio').last();

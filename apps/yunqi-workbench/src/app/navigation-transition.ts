@@ -1,18 +1,19 @@
-import { startOutgoingViewTransition } from '../lib/outgoing-view-transition';
+import { startOutgoingViewTransition, type OutgoingViewTransition } from '../lib/outgoing-view-transition';
 import { flushSync } from 'react-dom';
 import { observeTransitionPlayback, type InFlightProbeHandle } from '../lib/in-flight-motion-probe';
 import type { MotionLevel } from '../providers/MotionProvider';
 
 export interface ViewTransitionHooks {
+  readonly scope?: string;
   readonly onStart?: () => InFlightProbeHandle | undefined;
 }
 
-/** Commit once, including when the browser rejects/skips a transition. */
+/** Commit once, including when the outgoing decoration cannot be prepared. */
 export function updateWithViewTransition(
   update: () => void,
   level: MotionLevel,
   hooks?: ViewTransitionHooks,
-): ViewTransition | undefined {
+): OutgoingViewTransition | undefined {
   let committed = false;
   let probe: InFlightProbeHandle | undefined;
   const commit = () => {
@@ -29,7 +30,7 @@ export function updateWithViewTransition(
 
   try {
     probe = hooks?.onStart?.();
-    const transition = startOutgoingViewTransition(commit);
+    const transition = startOutgoingViewTransition(commit, { scope: hooks?.scope });
     observeTransitionPlayback(transition, probe);
     void transition.updateCallbackDone.catch(() => { if (!committed) commit(); });
     return transition;
@@ -55,29 +56,29 @@ export function slideFade(update: () => void, level: MotionLevel, direction: 'fo
   const animate = level === 'full' && typeof document.startViewTransition === 'function' &&
     !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const main = animate ? document.getElementById('workbench-content') : null;
-  const outgoingTop = main?.getBoundingClientRect().top;
-  html.dataset.navigationDirection = direction;
-  // Clear a prior route's starting-style fallback before a direct swap.
-  html.dataset.viewTransition = 'slide-fade';
   const finish = () => {
     if (request !== slideRequest) return;
-    html.style.removeProperty('--slide-covered-top');
     const scope = html.dataset.viewTransition;
     if (scope === 'slide-fade') delete html.dataset.viewTransition;
     // A theme can supersede this slide, but a later route owns its own direction.
     if (scope !== 'navigation' && scope !== 'navigation-fallback') delete html.dataset.navigationDirection;
   };
   const transition = updateWithViewTransition(() => {
-    if (request === slideRequest) update();
-  }, animate ? 'full' : 'off', hooks);
+    if (request !== slideRequest) return;
+    html.dataset.navigationDirection = direction;
+    // Capture the stable outgoing paint before changing inherited route styles.
+    html.dataset.viewTransition = 'slide-fade';
+    update();
+  }, animate ? 'full' : 'off', { ...hooks, scope: 'slide-fade' });
   if (!transition) { finish(); return; }
   void transition.ready.then(() => {
-    if (request !== slideRequest || html.dataset.viewTransition !== 'slide-fade' || !main || outgoingTop === undefined) return;
-    // The outgoing picture keeps its original position. Clip any part that
-    // would cover the incoming fixed title or tabs when their height changes.
+    if (request !== slideRequest || html.dataset.viewTransition !== 'slide-fade' || !main) return;
+    // Clip the fixed viewport host at the incoming chrome edge. A local,
+    // non-inherited clip avoids invalidating both page trees after ready.
     const incomingTop = main.getBoundingClientRect().top;
     const covered = Number.parseFloat(getComputedStyle(main).scrollPaddingBlockStart) || 0;
-    html.style.setProperty('--slide-covered-top', Math.max(0, incomingTop + covered - outgoingTop) + 'px');
+    const picture = document.querySelector<HTMLElement>('[data-motion-outgoing="slide-fade"]');
+    if (picture) picture.style.clipPath = `inset(${Math.max(0, incomingTop + covered)}px 0 0)`;
   }, () => {});
   void transition.finished.then(finish, finish);
 }

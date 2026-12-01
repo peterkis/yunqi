@@ -1,4 +1,4 @@
-import { startOutgoingViewTransition } from '../lib/outgoing-view-transition';
+import { startOutgoingViewTransition, type OutgoingViewTransition } from '../lib/outgoing-view-transition';
 import {
   createContext,
   useContext,
@@ -42,7 +42,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   const [theme, setTheme] = useState<Theme>('light');
   const rootRef = useRef<HTMLDivElement>(null);
   const requested = useRef<{ theme: Theme }>({ theme: 'light' });
-  const reveal = useRef<ViewTransition | undefined>(undefined);
+  const reveal = useRef<OutgoingViewTransition | undefined>(undefined);
   const frame = useRef<number | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -55,8 +55,6 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     const html = document.documentElement;
     if (html.dataset.viewTransition === 'theme') delete html.dataset.viewTransition;
     delete html.dataset.themeReveal;
-    html.style.removeProperty('--theme-circle-from');
-    html.style.removeProperty('--theme-circle-to');
   }
   useEffect(() => () => {
     cancelCleanup();
@@ -73,7 +71,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
         const root = rootRef.current;
         if (!root) return;
         const button = event.currentTarget;
-        // Two inputs may arrive before the first native snapshot commits.
+        // Every activation changes the latest requested theme, including rapid reversals.
         const next: Theme = requested.current.theme === 'light' ? 'dark' : 'light';
         const request = { theme: next };
         requested.current = request;
@@ -81,9 +79,10 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
           reveal.current.skipTransition();
           clearReveal();
         }
-        const commit = () => {
-          // The native snapshot callback may run after the provider unmounts.
+        const commit = (prepare?: () => void) => {
+          // A superseded activation or unmounted provider must not commit late.
           if (rootRef.current !== root || requested.current !== request) return;
+          prepare?.();
           cancelCleanup();
           root.setAttribute('data-theme-switching', '');
           flushSync(() => setTheme(next));
@@ -111,13 +110,15 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
         const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
         const html = document.documentElement;
         const circle = (size: number) => `circle(${size}px at ${x}px ${y}px)`;
-        html.style.setProperty('--theme-circle-from', next === 'dark' ? outsideCircle(x, y, 0) : circle(radius));
-        html.style.setProperty('--theme-circle-to', next === 'dark' ? outsideCircle(x, y, radius) : circle(0));
-        html.dataset.viewTransition = 'theme';
-        html.dataset.themeReveal = next;
         const probe = observeInFlight?.();
         try {
-          const transition = startOutgoingViewTransition(commit);
+          const transition = startOutgoingViewTransition(() => commit(() => {
+            html.dataset.viewTransition = 'theme';
+            html.dataset.themeReveal = next;
+          }), { scope: 'theme', variables: {
+            '--theme-circle-from': next === 'dark' ? outsideCircle(x, y, 0) : circle(radius),
+            '--theme-circle-to': next === 'dark' ? outsideCircle(x, y, radius) : circle(0),
+          } });
           observeTransitionPlayback(transition, probe);
           reveal.current = transition;
           // Navigation may supersede a screenshot. Its own scope must survive this cleanup.

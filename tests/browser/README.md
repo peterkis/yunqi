@@ -244,13 +244,13 @@ issue remains unconfirmed until a real browser run; the layout retry is kept.
 `?motion=off` before application code on each document load (including reload).
 Every existing flow runs with the same text, API-data and focus oracles in all
 three projects. `motion-capability-chromium` additionally deletes both own and
-prototype `startViewTransition` before startup and runs the six shared motion
+prototype `startViewTransition` before startup and runs the capability-sensitive motion
 flows with automatic `reduced` mode, plus the animation-gate and focus-ring helper
 regressions. All projects keep two total workers and no
 retries. A cached successful frame sample stabilizes this functional matrix;
 fake-rAF unit tests separately verify the 30-interval thresholds and cancellation.
 
-Only the off project and visual projects capture explicit screenshots, always
+Static visual baselines are captured by the off project and visual projects,
 with `animations: 'disabled'` and `?motion=off`. The helper restores the query
 after router links without reloading the screen or changing focus. Other
 projects still run the shared typography gates at every capture point, without
@@ -261,6 +261,16 @@ property restrictions, and inspect keyboard outlines in the same task as focus.
 Outline checks pair each transition property with its duration (repeating short
 duration lists): `all` or `outline*` must have zero duration. The browser helper
 regression verifies rejection of a temporary `transition: outline 120ms`.
+
+Dedicated transition regressions also capture controlled intermediate frames in
+Standard mode. These compare fixed chrome before/during the same operation, or
+inspect explicit playback, actual CSS animations, focus and trusted pointer
+events; they do not update static visual baselines. The outgoing decoration
+never calls native snapshot capture. `capture-input`, `outgoing-header`,
+`outgoing-mode-switch`, `motion-probe-boundaries` and `viewport-restoration`
+cover early input, glass-header clipping, live downgrade, empty-sample retry and
+the actual visible reading passage. Windows mouse-event and legacy-engine
+measurements are recorded separately from this functional browser matrix.
 
 Every axe call uses `scanAccessibility`, which waits for fonts and observes
 `document.getAnimations()` until every remaining effect is finished (or none

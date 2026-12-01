@@ -103,10 +103,10 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
       if (level !== 'off' && !pseudo && target?.matches?.('.panel-shell__tabs') && properties.length === 1 && properties[0] === 'opacity') {
         return { duration: 300, end: 300 };
       }
-      if (level === 'full' && target === document.documentElement && properties.length) {
-        if (animationName === 'theme-circle-reveal' && pseudo === '::view-transition-old(root)'
+      if (level === 'full' && !pseudo && target?.matches?.('[data-motion-picture]') && properties.length) {
+        if (animationName === 'theme-circle-reveal'
           && properties.every(key => key === 'clipPath')) return { duration: 600, end: 600 };
-        if (animationName === 'workbench-slide-out' && pseudo === '::view-transition-old(workbench-main)'
+        if (animationName === 'workbench-slide-out'
           && properties.every(key => ['opacity', 'translate', 'transform'].includes(key))) return { duration: 400, end: 400 };
       }
       if (level === 'full' && !pseudo && properties.length) {
@@ -143,16 +143,17 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
     if (level === 'reduced') for (const timeline of pageTimelines) {
       if (timeline.properties.some(property => !['opacity', 'color', 'backgroundColor', 'borderColor', 'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor'].includes(property))) illegalReduced.push(timeline);
     }
-    // Include live browser-generated snapshot groups, not just DOM elements.
-    const viewTransitions = timelines.filter(timeline => timeline.pseudo?.startsWith('::view-transition'))
-      .map(({ pseudo, duration }) => ({ pseudo, duration }));
+    const viewTransitions = timelines.filter(timeline => timeline.component)
+      .map(({ target, duration, properties }) => ({ target, duration, properties }));
     for (const element of document.querySelectorAll('*')) {
       for (const pseudo of [null, '::before', '::after', ...(element.tagName === 'DETAILS' ? ['::details-content'] : [])]) {
         const style = getComputedStyle(element, pseudo);
         const durations = [style.transitionDuration, style.animationDuration].flatMap(value => value.split(',').map(part => Number.parseFloat(part) * (part.trim().endsWith('ms') ? 1 : 1000)));
         const properties = style.transitionProperty.split(',').map(value => value.trim());
-        const component = style.animationName === 'workbench-slide-in'
-          ? componentBudget(element, pseudo, ['opacity', 'translate'], style.animationName)
+        const animationProperties = { 'workbench-slide-in': ['opacity', 'translate'],
+          'workbench-slide-out': ['opacity', 'translate'], 'theme-circle-reveal': ['clipPath'] }[style.animationName];
+        const component = animationProperties
+          ? componentBudget(element, pseudo, animationProperties, style.animationName)
           : style.animationName === 'none' && componentBudget(element, pseudo, properties);
         if (!component) samples.push(...durations);
         if (durations.some(value => value > (component ? component.duration : budget))) cssOverBudget.push({ tag: element.tagName, element: element.getAttribute('class'), id: element.id, pseudo,
@@ -187,46 +188,40 @@ export async function expectIndicatorAligned(page, track) {
   }, { message: 'The settled indicator and selected button must align within 1px' }).toBeLessThanOrEqual(1);
 }
 
-/** Observe the real API without replacing its animation or waiting for it. */
+/** Observe the live DOM and actual decorative layer without replacing or
+ * pausing its animation. Input snapshots are captured before React commits. */
 export async function observeViewTransitions(page) {
   await page.evaluate(() => {
     window.motionTransitions = [];
-    const start = document.startViewTransition;
-    if (typeof start !== 'function') return;
-    document.startViewTransition = function (update) {
-      const sample = { scope: document.documentElement.dataset.viewTransition,
-        direction: document.documentElement.dataset.navigationDirection };
-      const main = document.querySelector('main');
-      const retainedVisibility = () => [...document.querySelectorAll('main .retained-session')].map(session => ({
-        hidden: session.hidden, inert: session.inert,
-        // Geometry is checked after convergence by the flow. Keep this
-        // synchronous snapshot probe limited to visibility state and names.
-        namedDescendants: [...session.querySelectorAll('*')].filter(element => getComputedStyle(element).viewTransitionName !== 'none').length,
-      }));
-      const captureNames = () => ({
-        root: getComputedStyle(document.documentElement).viewTransitionName,
-        main: getComputedStyle(document.querySelector('main')).viewTransitionName,
-        title: document.querySelector('.panel-shell__drilldown .ds-panel-header__text')
-          ? getComputedStyle(document.querySelector('.panel-shell__drilldown .ds-panel-header__text')).viewTransitionName : undefined,
-        header: getComputedStyle(document.querySelector('.panel-shell > .ds-panel-header')).viewTransitionName,
-        footer: getComputedStyle(document.querySelector('.panel-shell__footer')).viewTransitionName,
-      });
-      sample.outgoingNames = captureNames();
-      sample.before = main?.innerText;
-      sample.beforeSessions = retainedVisibility();
-      window.motionTransitions.push(sample);
-      return start.call(document, () => {
-        update();
-        const root = document.querySelector('.theme-root');
-        sample.after = document.querySelector('main')?.innerText;
-        sample.afterSessions = retainedVisibility();
-        sample.names = captureNames();
-        sample.theme = root.dataset.theme;
-        sample.switching = root.hasAttribute('data-theme-switching');
-        sample.transitionsSuppressed = [...root.querySelectorAll('*')].every(element =>
-          getComputedStyle(element).transitionDuration.split(',').every(duration => Number.parseFloat(duration) === 0));
+    const retainedVisibility = () => [...document.querySelectorAll('main .retained-session')]
+      .map(session => ({ hidden: session.hidden, inert: session.inert }));
+    const readLive = () => ({ text: document.querySelector('main')?.innerText, sessions: retainedVisibility() });
+    let before = readLive();
+    for (const event of ['click', 'keydown', 'popstate']) {
+      window.addEventListener(event, () => { before = readLive(); }, true);
+    }
+    const seen = new WeakSet();
+    const observe = () => {
+      if (document.documentElement.dataset.motionPhase !== 'playing') return;
+      const outgoing = document.querySelector('[data-motion-outgoing]');
+      if (!outgoing || seen.has(outgoing)) return;
+      seen.add(outgoing);
+      const root = document.querySelector('.theme-root');
+      const after = readLive();
+      window.motionTransitions.push({ scope: document.documentElement.dataset.viewTransition,
+        direction: document.documentElement.dataset.navigationDirection,
+        before: before.text, after: after.text, beforeSessions: before.sessions, afterSessions: after.sessions,
+        outgoing: { scope: outgoing.dataset.motionOutgoing, inert: outgoing.inert,
+          ariaHidden: outgoing.getAttribute('aria-hidden'), pointerEvents: getComputedStyle(outgoing).pointerEvents,
+          pictures: outgoing.querySelectorAll('[data-motion-picture]').length },
+        theme: root.dataset.theme, switching: root.hasAttribute('data-theme-switching'),
+        transitionsSuppressed: [...root.querySelectorAll('*')].every(element =>
+          getComputedStyle(element).transitionDuration.split(',').every(duration => Number.parseFloat(duration) === 0)),
       });
     };
+    new MutationObserver(observe).observe(document.documentElement, {
+      attributes: true, attributeFilter: ['data-motion-phase', 'data-view-transition'], childList: true, subtree: true,
+    });
   });
 }
 

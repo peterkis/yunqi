@@ -5,7 +5,7 @@ import {
 } from './motion-diagnostics';
 
 export interface InFlightProbeHandle {
-  /** A native transition owns its actual playback lifetime once ready. */
+  /** A transition owns its actual playback lifetime once ready. */
   readonly markActive: (finished: Promise<void>) => void;
   /** Cancel an interrupted or aborted animation without recording a result. */
   readonly cancel: () => void;
@@ -117,6 +117,10 @@ export function startInFlightFrameProbe(options: InFlightProbeOptions): InFlight
       if (participants.size > 0) return;
       teardown(completedMotion);
       if (!completedMotion) return;
+      // A severely late first paint can settle a spring before two timestamps
+      // arrive. No observed interval is not evidence of a smooth animation;
+      // release this sample without caching a verdict so the next can retry.
+      if (intervals.length === 0 && !loafEntries.some(entry => Number.isFinite(entry.duration) && entry.duration > 0)) return;
       options.onComplete(evaluateInFlightSample({ frameIntervals: intervals, longAnimationFrames: loafEntries }));
     };
   }
@@ -127,8 +131,8 @@ export function startInFlightFrameProbe(options: InFlightProbeOptions): InFlight
     trackMotion(duration) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const end = join(() => clearTimeout(timer));
-      // CSS/WAAPI entries have a known duration. Native snapshots can spend
-      // arbitrarily long preparing and signal their own playback completion.
+      // Standalone CSS/WAAPI entries have a known duration. Transitions track
+      // their actual preparation and playback through their lifecycle promises.
       if (duration !== undefined) timer = setTimeout(() => end(true), duration);
       return {
         markActive(finished) {
@@ -145,7 +149,7 @@ export function startInFlightFrameProbe(options: InFlightProbeOptions): InFlight
   };
 }
 
-/** Observe the native promises without delaying any application update. */
-export function observeTransitionPlayback(transition: ViewTransition, probe: InFlightProbeHandle | undefined) {
+/** Observe actual playback without delaying any application update. */
+export function observeTransitionPlayback(transition: Pick<ViewTransition, 'ready' | 'finished'>, probe: InFlightProbeHandle | undefined) {
   void transition.ready.then(() => probe?.markActive(transition.finished), () => probe?.cancel());
 }

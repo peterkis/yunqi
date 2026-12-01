@@ -9,8 +9,11 @@ import { YunQiWheel } from '../features/yunqi/components/YunQiWheel';
 import { CurrentYunQiPage } from '../features/yunqi/components/CurrentYunQiPage';
 import { mapLearning } from '../features/yunqi/presentation/map-learning';
 import { createLearningDto } from '../test/learning-fixtures';
+import { startOutgoingViewTransition } from '../lib/outgoing-view-transition';
 import { MotionProvider, useMotion, useMotionInFlightObserver, type MotionContextValue } from './MotionProvider';
 import { ThemeProvider, useTheme } from './ThemeProvider';
+
+vi.mock('../lib/outgoing-view-transition', () => ({ startOutgoingViewTransition: vi.fn() }));
 
 const originalTransition = Object.getOwnPropertyDescriptor(document, 'startViewTransition');
 const originalAnimate = Object.getOwnPropertyDescriptor(Element.prototype, 'animate');
@@ -64,11 +67,13 @@ beforeEach(() => {
     constructor(callback: () => void) { resize = callback; }
     observe() {} disconnect() {}
   });
-  Object.defineProperty(document, 'startViewTransition', { configurable: true, value: vi.fn((commit: () => void) => {
+  Object.defineProperty(document, 'startViewTransition', { configurable: true, value: vi.fn() });
+  vi.mocked(startOutgoingViewTransition).mockImplementation((commit: () => void) => {
     commit();
     return { ready: Promise.resolve(), updateCallbackDone: Promise.resolve(),
-      finished: new Promise<void>(resolve => setTimeout(resolve, 180)) };
-  }) });
+      finished: new Promise<void>(resolve => setTimeout(resolve, 180)),
+      skipTransition: () => {} };
+  });
   Object.defineProperty(Element.prototype, 'animate', { configurable: true, value: vi.fn(() => {
     const animation = { cancel: vi.fn() }; animations.push(animation); return animation;
   }) });
@@ -208,20 +213,40 @@ function ThemeControl() {
   return <button onClick={toggleTheme}>切换主题</button>;
 }
 
-function nativeTransitions() {
+function controlledTransitions() {
   const finishes: (() => void)[] = [];
   const start = vi.fn((commit: () => void) => {
     const finished = new Promise<void>(resolve => finishes.push(resolve));
     commit();
     return { ready: Promise.resolve(), finished, updateCallbackDone: Promise.resolve(), skipTransition: () => {} };
   });
-  Object.defineProperty(document, 'startViewTransition', { configurable: true, value: start });
+  vi.mocked(startOutgoingViewTransition).mockImplementation(start);
   return finishes;
 }
 
-describe('consecutive native transitions', () => {
+describe('consecutive transition lifetimes', () => {
+  it.each([0, 1])('rearms after a transition finishes with only %s observed frame timestamps', async timestamps => {
+    const finishes = controlledTransitions();
+    mount(<ThemeControl />);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '切换主题' })));
+    if (timestamps) frame(350);
+    await act(async () => finishes[0]());
+    expect(observers[0].disconnect).toHaveBeenCalledOnce();
+    expectState('full', 'default');
+    expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBeNull();
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '切换主题' })));
+    expect(observers).toHaveLength(2);
+    frame(400); frame(480);
+    expectState('full', 'default');
+    await act(async () => finishes[1]());
+    expectState('reduced', 'frame-in-flight');
+    expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBe('frame-in-flight');
+    expect(observers[1].disconnect).toHaveBeenCalledOnce();
+  });
+
   it('keeps the standard level through the second playback, including frames after its nominal duration', async () => {
-    const finishes = nativeTransitions();
+    const finishes = controlledTransitions();
     mountEntries();
     await act(async () => fireEvent.click(screen.getByRole('link', { name: '切换先天' })));
     frame(0); frame(80); advance(80);
@@ -239,7 +264,7 @@ describe('consecutive native transitions', () => {
   });
 
   it('samples a theme reveal as the first real animation and records its slow tail on completion', async () => {
-    const finishes = nativeTransitions();
+    const finishes = controlledTransitions();
     mount(<ThemeControl />);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: '切换主题' })));
     expect(finishes).toHaveLength(1);
@@ -261,11 +286,39 @@ describe('three real animation entry points', () => {
       return this.textContent === '第二段' ? 100 : 0;
     });
   });
+  it.each([true, false])('retries after a spring settles on its severely late first frame, with LoAF support %s', async loaf => {
+    if (!loaf) vi.stubGlobal('PerformanceObserver', undefined);
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    const finishes = controlledTransitions();
+    mountEntries();
+    const track = screen.getByRole('radiogroup', { name: '真实分段' });
+    fireEvent.click(screen.getByRole('radio', { name: '第二段' }));
+    expect(track).toHaveAttribute('data-indicator-animated', 'true');
+    // A suspended renderer reaches the solver's endpoint on its first paint.
+    // There is no observed frame interval to classify as either fast or slow.
+    frame(350);
+    expect(track).toHaveAttribute('data-indicator-animated', 'false');
+    expect(frames.size).toBe(0);
+    expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBeNull();
+
+    await act(async () => fireEvent.click(screen.getByRole('link', { name: '切换先天' })));
+    frame(400); frame(480);
+    expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBeNull();
+    expectState('full', 'default');
+    await act(async () => finishes[0]());
+    expectState('reduced', 'frame-in-flight');
+    expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBe('frame-in-flight');
+    if (loaf) {
+      expect(observers).toHaveLength(2);
+      expect(observers.every(observer => observer.disconnect.mock.calls.length === 1)).toBe(true);
+    }
+  });
+
   it.each(['navigation', 'wheel', 'segment'] as const)('samples from the first %s animation through the overlapping spring and caches one outcome', async first => {
     mountEntries();
     if (first === 'navigation') {
       fireEvent.click(screen.getByRole('link', { name: '切换先天' }));
-      await act(async () => {}); // Real transition ready arms the duration.
+      await act(async () => {}); // Transition readiness registers its completion lifetime.
     } else if (first === 'wheel') fireEvent.click(screen.getByRole('button', { name: '绘制年轮' }));
     else fireEvent.click(screen.getByRole('radio', { name: '第二段' }));
     expect(observers).toHaveLength(1);
@@ -282,7 +335,7 @@ describe('three real animation entry points', () => {
     for (; timestamp < 2000 && track.dataset.indicatorAnimated === 'true'; timestamp += 16) {
       frame(timestamp); advance(16);
     }
-    await act(async () => {}); // Flush the native finish promises resolved by the test clock.
+    await act(async () => {}); // Flush the finish promises resolved by the test clock.
     expect(track).toHaveAttribute('data-indicator-animated', 'false');
     expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBe('full');
     fireEvent.click(screen.getByRole('radio', { name: '第一段' }));

@@ -126,6 +126,19 @@ describe('in-flight sampling and teardown', () => {
     vi.advanceTimersByTime(180); expect(onComplete).toHaveBeenCalledExactlyOnceWith('reduced');
   });
 
+  it.each([true, false])('releases an unobserved timed motion without treating invalid LoAF records as evidence (rAF %s)', raf => {
+    if (!raf) vi.stubGlobal('requestAnimationFrame', undefined);
+    const onComplete = vi.fn(); const onStop = vi.fn();
+    startTimed({ durationMs: 320, onComplete, onStop });
+    if (raf) frame(300);
+    takeRecords.mockReturnValue([{ duration: NaN, startTime: 0 }, { duration: 0, startTime: 10 }]);
+    vi.advanceTimersByTime(320);
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(onStop).toHaveBeenCalledOnce();
+    expect(disconnect).toHaveBeenCalledOnce();
+    expect(frames.size).toBe(0);
+  });
+
   it('releasing a rejected or skipped participant leaves a concurrent transition sampling', async () => {
     const onComplete = vi.fn();
     const session = startInFlightFrameProbe({ onComplete })!;

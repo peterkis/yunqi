@@ -60,7 +60,7 @@ test('the fixed title blurs real scrolling content, keeps its actions sharp and 
 });
 
 test('a scrolled page snapshot stays below the fixed title throughout forward and return transitions', async ({ page, motionMode }) => {
-  test.skip(motionMode !== 'full', 'Requires a native slide snapshot');
+  test.skip(motionMode !== 'full', 'Requires the outgoing slide picture');
   await page.setViewportSize({ width: 400, height: 640 });
   await loadCurrent(page);
   const entry = page.getByRole('link', { name: '指定时点', exact: true });
@@ -73,19 +73,18 @@ test('a scrolled page snapshot stays below the fixed title throughout forward an
   const clip = { x: 188, y: 16, width: 26, height: 12 };
   const expected = await page.screenshot({ clip });
   await page.evaluate(() => {
-    const nativeStart = document.startViewTransition;
-    document.startViewTransition = function (update) {
-      const transition = nativeStart.call(document, update);
-      if (document.documentElement.dataset.viewTransition === 'slide-fade') {
-        void transition.ready.then(() => {
-          for (const anim of document.getAnimations().filter(a => a.animationName?.startsWith('workbench-slide-'))) {
-            anim.pause();
-            anim.currentTime = 120;
-          }
-        });
+    const seen = new WeakSet();
+    const observer = new MutationObserver(() => {
+      const root = document.documentElement;
+      const picture = document.querySelector('[data-motion-outgoing="slide-fade"]');
+      if (root.dataset.motionPhase !== 'playing' || !picture || seen.has(picture)) return;
+      seen.add(picture);
+      for (const animation of document.getAnimations().filter(a => a.animationName?.startsWith('workbench-slide-'))) {
+        animation.pause();
+        animation.currentTime = 120;
       }
-      return transition;
-    };
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion-phase'] });
   });
   for (const action of [entry, page.getByRole('button', { name: '返回', exact: true })]) {
     await action.click();

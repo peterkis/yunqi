@@ -21,6 +21,9 @@
 
 .panel-viewport {
   display: flex;
+  /* A live page may enter from beyond the window edge. Clip its horizontal
+     paint without creating a second scrollport or clipping top-layer dialogs. */
+  overflow-x: clip;
   justify-content: flex-end;
   align-items: flex-start;
   min-height: 100dvh;
@@ -122,7 +125,7 @@
 .panel-shell[data-header-glass][data-tabs-hidden] .panel-shell__content {
   --panel-covered-top: calc(var(--panel-chrome-height) - var(--panel-tabs-height));
 }
-:root:active-view-transition:is([data-view-transition="navigation"], [data-view-transition="slide-fade"]) .panel-shell[data-header-glass] > main {
+:root[data-motion-phase="playing"]:is([data-view-transition="navigation"], [data-view-transition="slide-fade"]) .panel-shell[data-header-glass] > main {
   clip-path: inset(var(--panel-covered-top) 0 0);
 }
 .panel-shell[data-header-glass] :is(.panel-shell__tabs, .panel-shell__nav-surface > .panel-shell__drilldown, .panel-shell__navigation:not(:has(.panel-shell__tabs))) {

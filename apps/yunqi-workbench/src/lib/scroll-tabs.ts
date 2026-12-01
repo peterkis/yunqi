@@ -1,3 +1,15 @@
+interface TabMeasurements { readonly protectedTop: number; readonly height: number }
+
+// The navigation row can temporarily unmount on a drilldown. Reuse its last
+// measured size during restoration; ResizeObserver reconciles a resized row
+// before paint without a synchronous layout read in the route commit.
+const measurements = new WeakMap<HTMLElement, TabMeasurements>();
+const restorers = new WeakMap<HTMLElement, (scrollTop: number, hidden: boolean) => void>();
+
+export function restoreScrollTabs(main: HTMLElement, scrollTop: number, hidden: boolean) {
+  restorers.get(main)?.(scrollTop, hidden);
+}
+
 // Observe the scrollport's actual position. Wheel delta units, touch momentum
 // and the app's eased wheel movement all produce the same distance in CSS px.
 export function attachScrollTabs(main: HTMLElement, tabs: HTMLElement) {
@@ -8,7 +20,18 @@ export function attachScrollTabs(main: HTMLElement, tabs: HTMLElement) {
   let previous = 0;
   let start = 0;
   let readingScroll = false;
-  let protectedTop = Infinity;
+  const cached = measurements.get(main);
+  let protectedTop = cached?.protectedTop ?? Infinity;
+  let positionKnown = false;
+  if (cached) shell.style.setProperty('--panel-tabs-height', cached.height + 'px');
+
+  function restore(y: number, hidden: boolean) {
+    previous = start = Math.max(0, y);
+    positionKnown = true;
+    readingScroll = false;
+    shell.toggleAttribute('data-tabs-hidden', hidden && y > protectedTop);
+  }
+  restorers.set(main, restore);
 
   function reveal(y: number) {
     shell.removeAttribute('data-tabs-hidden');
@@ -16,9 +39,11 @@ export function attachScrollTabs(main: HTMLElement, tabs: HTMLElement) {
   }
   function measure() {
     const y = main.scrollTop;
-    if (protectedTop === Infinity) previous = start = y;
+    if (!positionKnown) { previous = start = y; positionKnown = true; }
     protectedTop = 2 * track.offsetHeight;
-    shell.style.setProperty('--panel-tabs-height', tabs.offsetHeight + 'px');
+    const height = tabs.offsetHeight;
+    measurements.set(main, { protectedTop, height });
+    shell.style.setProperty('--panel-tabs-height', height + 'px');
     if (y <= protectedTop) reveal(y);
   }
   function trackScroll() {
@@ -61,6 +86,7 @@ export function attachScrollTabs(main: HTMLElement, tabs: HTMLElement) {
   return () => {
     listeners.abort();
     resize?.disconnect();
+    if (restorers.get(main) === restore) restorers.delete(main);
     shell.removeAttribute('data-tabs-hidden');
     shell.style.removeProperty('--panel-tabs-height');
   };

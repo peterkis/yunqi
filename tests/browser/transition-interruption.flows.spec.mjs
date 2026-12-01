@@ -1,39 +1,42 @@
 import { expect, loadCurrent, test, waitForAnimations } from './fixtures.mjs';
 
 test('page and theme transitions can interrupt each other without losing either action', async ({ page, motionMode }) => {
-  test.skip(motionMode !== 'full', 'This case interrupts two running native snapshots.');
+  test.skip(motionMode !== 'full', 'This case interrupts two running transition pictures.');
   await loadCurrent(page);
   await waitForAnimations(page);
   const entry = page.getByRole('link', { name: '指定时点', exact: true });
   await entry.scrollIntoViewIfNeeded();
 
-  // Dispatch the second input from the first real snapshot's ready promise. This
-  // deterministically exercises interruption even on a slow compositor.
+  // Observe the actual playing layer before the second action. Application
+  // state commits immediately; neither action waits for snapshot capture.
   async function interrupt(first, second) {
-    return page.evaluate(async ([first, second]) => {
-      const original = document.startViewTransition;
-      const seen = [];
-      document.startViewTransition = function (...args) {
-        const transition = original.apply(this, args);
-        seen.push(transition);
-        return transition;
-      };
-      try {
-        document.querySelector(first).click();
-        await seen[0].ready;
-        document.querySelector(second).click();
-        await Promise.all(seen.map(transition => transition.finished));
-        return seen.length;
-      } finally {
-        document.startViewTransition = original;
-      }
-    }, [first, second]);
+    await page.evaluate(() => {
+      window.interruptedPictures = [];
+      const seen = new WeakSet();
+      window.interruptionObserver = new MutationObserver(() => {
+        const picture = document.querySelector('[data-motion-outgoing]');
+        if (document.documentElement.dataset.motionPhase !== 'playing' || !picture || seen.has(picture)) return;
+        seen.add(picture);
+        window.interruptedPictures.push(picture.dataset.motionOutgoing);
+      });
+      window.interruptionObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion-phase'] });
+    });
+    try {
+      await page.locator(first).evaluate(node => node.click());
+      await page.waitForFunction(() => window.interruptedPictures.length === 1);
+      await page.locator(second).evaluate(node => node.click());
+      await page.waitForFunction(() => window.interruptedPictures.length === 2);
+      await waitForAnimations(page);
+      return await page.evaluate(() => window.interruptedPictures.length);
+    } finally {
+      await page.evaluate(() => window.interruptionObserver.disconnect());
+    }
   }
   const theme = '[data-theme-toggle]';
   expect(await interrupt(theme, '.current-more a[href="/yunqi/calculate"]')).toBe(2);
   await expect(page.getByRole('heading', { name: '指定时点分析' })).toBeVisible();
   await expect(page.locator(theme)).toHaveAttribute('aria-pressed', 'true');
-  expect(await interrupt('.panel-shell__drilldown button', theme)).toBe(2);
+  expect(await interrupt('.panel-shell__drilldown > .ds-panel-header > button', theme)).toBe(2);
   await expect(entry).toBeVisible();
   await expect(page.locator(theme)).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(() => page.evaluate(() => {
@@ -69,7 +72,7 @@ for (const input of ['mouse', 'keyboard']) {
 }
 
 test('a pointer held across reveal completion activates only when pressed and released on the theme button', async ({ page, motionMode }) => {
-  test.skip(motionMode !== 'full', 'This case holds the pointer across a native snapshot.');
+  test.skip(motionMode !== 'full', 'This case holds the pointer across the theme reveal.');
   await loadCurrent(page);
   const button = page.locator('[data-theme-toggle]');
   const rect = await button.boundingBox();
@@ -91,26 +94,28 @@ test('a pointer held across reveal completion activates only when pressed and re
 });
 
 test('real pointer input follows the visible link and edits the year during successive transitions', async ({ page, motionMode }) => {
-  test.skip(motionMode !== 'full', 'Samples controls midway through two native animations.');
+  test.skip(motionMode !== 'full', 'Samples controls midway through two running animations.');
   await page.setViewportSize({ width: 400, height: 640 });
   await loadCurrent(page);
   const entry = page.getByRole('link', { name: '指定时点', exact: true });
   await entry.scrollIntoViewIfNeeded();
   await waitForAnimations(page);
   await page.evaluate(() => {
-    const start = document.startViewTransition.bind(document);
-    document.startViewTransition = update => {
-      const transition = start(update);
-      window.midTransition = transition.ready.then(() => {
-        for (const animation of document.getAnimations()) {
-          if (animation.animationName === 'theme-circle-reveal' || animation.animationName?.startsWith('workbench-slide-')) {
-            animation.pause();
-            animation.currentTime = 240;
-          }
+    const seen = new WeakSet();
+    window.midTransitionCount = 0;
+    const observer = new MutationObserver(() => {
+      const picture = document.querySelector('[data-motion-outgoing]');
+      if (document.documentElement.dataset.motionPhase !== 'playing' || !picture || seen.has(picture)) return;
+      seen.add(picture);
+      for (const animation of document.getAnimations()) {
+        if (animation.animationName === 'theme-circle-reveal' || animation.animationName?.startsWith('workbench-slide-')) {
+          animation.pause();
+          animation.currentTime = 240;
         }
-      });
-      return transition;
-    };
+      }
+      window.midTransitionCount++;
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion-phase'] });
     window.presses = [];
     document.addEventListener('pointerdown', event => {
       const target = event.target.closest('input, a');
@@ -126,11 +131,11 @@ test('real pointer input follows the visible link and edits the year during succ
   }
   try {
     await page.locator('[data-theme-toggle]').click();
-    await page.evaluate(() => window.midTransition);
+    await page.waitForFunction(() => window.midTransitionCount === 1);
     await clickVisible(entry);
     const year = page.getByRole('textbox', { name: '年', exact: true });
     await expect(year).toBeVisible();
-    await page.evaluate(() => window.midTransition);
+    await page.waitForFunction(() => window.midTransitionCount === 2);
     await clickVisible(year);
     await expect(year).toBeFocused();
     await page.keyboard.type('2025');

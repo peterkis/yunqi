@@ -1,6 +1,7 @@
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { UNSAFE_NavigationContext, parsePath, useLocation, useNavigationType, type To } from 'react-router-dom';
 import { syncScrollHeader } from '../lib/scroll-header';
+import { restoreScrollTabs } from '../lib/scroll-tabs';
 import { useMotionInFlightObserver, useMotionLevel } from '../providers/MotionProvider';
 import { slideRouteDirection, slideFade, updateWithViewTransition } from './navigation-transition';
 import { getPanelRoute, navigationItems } from './routes';
@@ -15,6 +16,7 @@ interface Visit {
   readonly pathname: string;
   readonly parentKey?: string;
   readonly scrollTop: number;
+  readonly tabsHidden?: boolean;
   readonly anchor?: { readonly element: WeakRef<HTMLElement>; readonly offset: number };
   readonly session?: WeakRef<HTMLElement>;
   readonly focus?: FocusEntry;
@@ -122,6 +124,7 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
     const visit: Visit = {
       pathname: location.pathname, parentKey: visits.current.get(location.key)?.parentKey,
       scrollTop,
+      tabsHidden: main?.parentElement?.hasAttribute('data-tabs-hidden'),
       anchor: main && scrollTop > 0 && from.kind === 'segment' ? readingAnchor(main, session ?? main) : undefined,
       focus: main ? rememberFocus(main, lastFocus.current?.deref()) : undefined,
       session: session ? new WeakRef(session) : undefined,
@@ -204,6 +207,7 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
     if (!restore || (restore.session && (!savedSession || !visible(savedSession)))) {
       syncScrollHeader(main, 0);
       main.scrollTop = 0;
+      restoreScrollTabs(main, 0, false);
       (question ?? main).focus({ preventScroll: true });
       return;
     }
@@ -216,6 +220,7 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
         shellTop(main!) - restore!.anchor!.offset : restore!.scrollTop;
       syncScrollHeader(main!, top);
       main!.scrollTop = top;
+      restoreScrollTabs(main!, top, restore!.tabsHidden ?? false);
       const savedFocus = restore!.focus && findFocus(main!, restore!.focus);
       // An explicit return target can remount after its data arrives, even in a
       // retained session (for example the optional birth-time input).
@@ -239,6 +244,7 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
       if (restore!.session && !reconcileAnchor) return entry !== undefined;
       const actual = main!.scrollTop;
       syncScrollHeader(main!, actual);
+      restoreScrollTabs(main!, actual, restore!.tabsHidden ?? false);
       return entry !== undefined && (restore!.session !== undefined || Math.abs(actual - top) <= 2);
     }
     if (restoreView()) {

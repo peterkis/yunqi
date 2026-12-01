@@ -2,14 +2,17 @@ import { act, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { updateWithViewTransition } from './navigation-transition';
+import * as outgoing from '../lib/outgoing-view-transition';
 
 const original = Object.getOwnPropertyDescriptor(document, 'startViewTransition');
 afterEach(() => {
+  vi.restoreAllMocks();
   if (original) Object.defineProperty(document, 'startViewTransition', original);
   else Reflect.deleteProperty(document, 'startViewTransition');
 });
 function install(start: (callback: () => void) => unknown) {
-  Object.defineProperty(document, 'startViewTransition', { configurable: true, value: start });
+  Object.defineProperty(document, 'startViewTransition', { configurable: true, value: vi.fn() });
+  vi.spyOn(outgoing, 'startOutgoingViewTransition').mockImplementation(start as typeof outgoing.startOutgoingViewTransition);
 }
 
 describe('navigation transition guard', () => {
