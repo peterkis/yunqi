@@ -14,14 +14,17 @@ let picture: HTMLDivElement;
 let main: HTMLElement;
 let pictureMotion: ReturnType<typeof running>;
 let create: MockInstance<typeof visualModule.createOutgoingVisual>;
+let constrain: ReturnType<typeof vi.fn<(top: number, bottom: number) => void>>;
 
 beforeEach(() => {
   host = document.createElement('div'); picture = document.createElement('div'); host.append(picture);
   main = document.createElement('main'); main.className = 'panel-shell__content'; document.body.append(main);
   pictureMotion = running();
+  constrain = vi.fn<(top: number, bottom: number) => void>();
   Object.defineProperty(picture, 'getAnimations', { configurable: true, value: () => [pictureMotion] });
   Object.defineProperty(main, 'getAnimations', { configurable: true, value: () => [] });
-  create = vi.spyOn(visualModule, 'createOutgoingVisual').mockImplementation(() => ({ host, picture, mount: () => document.body.append(host) }));
+  create = vi.spyOn(visualModule, 'createOutgoingVisual').mockImplementation(() => ({ host, picture,
+    constrainReadingViewport: constrain, mount: () => document.body.append(host) }));
   document.documentElement.dataset.viewTransition = 'theme';
 });
 
@@ -60,7 +63,7 @@ describe('interruptible visual transition', () => {
     create.mockImplementation(scope => {
       expect(scope).toBe('theme');
       expect(document.documentElement).toHaveAttribute('data-view-transition', 'navigation');
-      return { host, picture, mount: () => document.body.append(host) };
+      return { host, picture, constrainReadingViewport: constrain, mount: () => document.body.append(host) };
     });
     view = startOutgoingViewTransition(() => {
       document.documentElement.dataset.viewTransition = 'theme';
@@ -96,6 +99,35 @@ describe('interruptible visual transition', () => {
     expect(document.documentElement).not.toHaveAttribute('data-motion-phase');
   });
 
+  it('keeps the current clip for its retargeting control but never revives paint dismissed by another input', async () => {
+    const button = document.createElement('button');
+    const icon = document.createElement('span'); button.append(icon); main.append(button);
+    const input = document.createElement('input'); main.append(input);
+    picture.style.clipPath = 'circle(38px at 200px 26px)';
+    view = startOutgoingViewTransition(() => {}, { scope: 'theme', retargetControl: button });
+    await view.ready;
+    for (const type of ['focusin', 'click']) icon.dispatchEvent(new Event(type, { bubbles: true }));
+    expect(host.style.opacity).toBe('');
+    expect(view.currentClipPath).toBe('circle(38px at 200px 26px)');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(host.style.opacity).toBe('0');
+    expect(view.currentClipPath).toBeUndefined();
+    button.dispatchEvent(new Event('click', { bubbles: true }));
+    expect(view.currentClipPath).toBeUndefined();
+    expect(pictureMotion.cancel).not.toHaveBeenCalled();
+    pictureMotion.resolve(); await view.finished;
+    expect(view.currentClipPath).toBeUndefined();
+  });
+
+  it('constrains the outgoing reading body only while that picture is still active', async () => {
+    view = startOutgoingViewTransition(() => {});
+    view.constrainReadingViewport?.(102, 532);
+    expect(constrain).toHaveBeenCalledWith(102, 532);
+    pictureMotion.resolve(); await view.finished;
+    view.constrainReadingViewport?.(52, 596);
+    expect(constrain).toHaveBeenCalledOnce();
+  });
+
   it('supersedes an old animation without allowing its cleanup to remove a newer phase', async () => {
     const old = startOutgoingViewTransition(() => {});
     const oldMotion = pictureMotion;
@@ -111,7 +143,8 @@ describe('interruptible visual transition', () => {
   it('cleans up if the update or insertion fails and never swallows the failure', () => {
     expect(() => startOutgoingViewTransition(() => { throw new Error('update failed'); })).toThrow('update failed');
     expect(host.isConnected).toBe(false);
-    create.mockReturnValue({ host, picture, mount() { document.body.append(host); throw new Error('mount failed'); } });
+    create.mockReturnValue({ host, picture, constrainReadingViewport: constrain,
+      mount() { document.body.append(host); throw new Error('mount failed'); } });
     expect(() => startOutgoingViewTransition(() => {})).toThrow('mount failed');
     expect(host.isConnected).toBe(false);
     expect(document.documentElement).not.toHaveAttribute('data-motion-phase');

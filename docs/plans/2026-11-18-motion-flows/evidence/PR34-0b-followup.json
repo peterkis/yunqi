@@ -1,0 +1,1660 @@
+{
+  "baseline": {
+    "commit": "0b3264692e1408aa697a2412a77b6e73810f15a2",
+    "tree": "f92292bebf93af913c047008f6c342750dfa3ef6"
+  },
+  "build": {
+    "tree": "fd9d23f3ebe698f9ddd717cf1621983cf861bfbb",
+    "dist": "D:\\Projects\\YunQi-workbench-interactions\\.artifacts\\verify-0b-review\\candidate-dist",
+    "frontendDist": "../../.artifacts/verify-0b-review/candidate-dist",
+    "cliVersion": "2.12.6",
+    "head": "0b3264692e1408aa697a2412a77b6e73810f15a2",
+    "indexTree": "fd9d23f3ebe698f9ddd717cf1621983cf861bfbb",
+    "indexSha256": "422D61FAA8FC2ED9F6757E0CE3F2E3A47DB3D431E9D8E2D92638C0F0B8F8C41C",
+    "exeSha256": "3DDC1260B45A5EA52B08240C5E6BAC53B55DF77112E1FC297161B8C18AE81657"
+  },
+  "native": {
+    "version": "158.0.4370.45",
+    "viewport": {
+      "width": 400,
+      "height": 640
+    },
+    "assets": [
+      {
+        "asset": "/assets/index-BOckS5aS.js",
+        "expected": "c380975289d5062970358c565bfa517df5f353577ae35a652861b26a63ccc3f3",
+        "actual": "c380975289d5062970358c565bfa517df5f353577ae35a652861b26a63ccc3f3"
+      },
+      {
+        "asset": "/assets/index-BMwmd4RH.css",
+        "expected": "0b33a217f847bdbc82e0f62e6645f45ebb91aaa427513d4fb8afb898cd0e89fd",
+        "actual": "0b33a217f847bdbc82e0f62e6645f45ebb91aaa427513d4fb8afb898cd0e89fd"
+      }
+    ],
+    "history": [
+      {
+        "name": "A",
+        "key": "4bv749k4",
+        "focus": "岁金太过",
+        "scope": "全年",
+        "path": "/yunqi/birth/classics"
+      },
+      {
+        "name": "new parent",
+        "key": "zwmg2dzn",
+        "focus": "岁金太过 ›",
+        "path": "/yunqi/birth"
+      },
+      {
+        "name": "B",
+        "key": "gke20hle",
+        "focus": "少阴之政·子午之纪·二之气",
+        "scope": "出生阶段",
+        "path": "/yunqi/birth/classics"
+      },
+      {
+        "name": "back parent",
+        "key": "zwmg2dzn",
+        "focus": "二之气 · 少阴之政 ›",
+        "path": "/yunqi/birth"
+      },
+      {
+        "name": "back A",
+        "key": "4bv749k4",
+        "focus": "岁金太过",
+        "scope": "全年",
+        "path": "/yunqi/birth/classics"
+      },
+      {
+        "name": "forward parent",
+        "key": "zwmg2dzn",
+        "focus": "二之气 · 少阴之政 ›",
+        "path": "/yunqi/birth"
+      },
+      {
+        "name": "forward B",
+        "key": "gke20hle",
+        "focus": "少阴之政·子午之纪·二之气",
+        "scope": "出生阶段",
+        "path": "/yunqi/birth/classics"
+      }
+    ],
+    "confirmation": {
+      "box": {
+        "x": 220,
+        "y": 338.1875,
+        "width": 96,
+        "height": 40
+      },
+      "hits": [
+        true,
+        true
+      ]
+    },
+    "pixels": {
+      "baseline": {
+        "points": [
+          [
+            10,
+            320
+          ],
+          [
+            15,
+            533
+          ],
+          [
+            200,
+            400
+          ],
+          [
+            80,
+            493
+          ]
+        ],
+        "pixels": {
+          "light": [
+            [
+              231,
+              238,
+              232
+            ],
+            [
+              236,
+              239,
+              234
+            ],
+            [
+              255,
+              255,
+              255
+            ],
+            [
+              255,
+              255,
+              255
+            ]
+          ],
+          "forward80": [
+            [
+              231,
+              238,
+              232
+            ],
+            [
+              236,
+              240,
+              234
+            ],
+            [
+              255,
+              255,
+              255
+            ],
+            [
+              255,
+              255,
+              255
+            ]
+          ],
+          "reverse10": [
+            [
+              21,
+              29,
+              24
+            ],
+            [
+              17,
+              22,
+              20
+            ],
+            [
+              32,
+              38,
+              34
+            ],
+            [
+              32,
+              38,
+              34
+            ]
+          ],
+          "light-end": [
+            [
+              231,
+              238,
+              232
+            ],
+            [
+              236,
+              239,
+              234
+            ],
+            [
+              255,
+              255,
+              255
+            ],
+            [
+              255,
+              255,
+              255
+            ]
+          ],
+          "dark": [
+            [
+              21,
+              29,
+              24
+            ],
+            [
+              17,
+              22,
+              20
+            ],
+            [
+              32,
+              38,
+              34
+            ],
+            [
+              32,
+              38,
+              34
+            ]
+          ]
+        },
+        "actionPixelDiff": {
+          "pixels": 14720,
+          "different": 12744,
+          "diffOver30": 12105
+        },
+        "reversePreservesFarField": false,
+        "actionUncovered": false,
+        "farFieldMaxChannelChange": 223
+      },
+      "candidate": {
+        "points": [
+          [
+            10,
+            320
+          ],
+          [
+            15,
+            533
+          ],
+          [
+            200,
+            400
+          ],
+          [
+            80,
+            493
+          ]
+        ],
+        "pixels": {
+          "light": [
+            [
+              231,
+              238,
+              232
+            ],
+            [
+              236,
+              239,
+              234
+            ],
+            [
+              255,
+              255,
+              255
+            ],
+            [
+              255,
+              255,
+              255
+            ]
+          ],
+          "forward80": [
+            [
+              231,
+              238,
+              232
+            ],
+            [
+              236,
+              240,
+              234
+            ],
+            [
+              255,
+              255,
+              255
+            ],
+            [
+              255,
+              255,
+              255
+            ]
+          ],
+          "reverse10": [
+            [
+              231,
+              238,
+              232
+            ],
+            [
+              236,
+              239,
+              234
+            ],
+            [
+              255,
+              255,
+              255
+            ],
+            [
+              255,
+              255,
+              255
+            ]
+          ],
+          "light-end": [
+            [
+              231,
+              238,
+              232
+            ],
+            [
+              236,
+              239,
+              234
+            ],
+            [
+              255,
+              255,
+              255
+            ],
+            [
+              255,
+              255,
+              255
+            ]
+          ],
+          "dark": [
+            [
+              21,
+              29,
+              24
+            ],
+            [
+              17,
+              22,
+              20
+            ],
+            [
+              32,
+              38,
+              34
+            ],
+            [
+              32,
+              38,
+              34
+            ]
+          ]
+        },
+        "actionPixelDiff": {
+          "pixels": 14720,
+          "different": 0,
+          "diffOver30": 0
+        },
+        "reversePreservesFarField": false,
+        "actionUncovered": true,
+        "farFieldMaxChannelChange": 1,
+        "cardInteriorsMatch": true
+      }
+    },
+    "input": [
+      {
+        "rate": 1,
+        "gap": 0,
+        "path": "/yunqi/calculate",
+        "allTrusted": true,
+        "htmlHit": false
+      },
+      {
+        "rate": 1,
+        "gap": 12,
+        "path": "/yunqi/calculate",
+        "allTrusted": true,
+        "htmlHit": false
+      },
+      {
+        "rate": 1,
+        "gap": 40,
+        "path": "/yunqi/calculate",
+        "allTrusted": true,
+        "htmlHit": false
+      },
+      {
+        "rate": 1,
+        "gap": 160,
+        "path": "/yunqi/calculate",
+        "allTrusted": true,
+        "htmlHit": false
+      },
+      {
+        "rate": 4,
+        "gap": 0,
+        "path": "/yunqi/calculate",
+        "allTrusted": true,
+        "htmlHit": false
+      },
+      {
+        "rate": 4,
+        "gap": 12,
+        "path": "/yunqi/calculate",
+        "allTrusted": true,
+        "htmlHit": false
+      },
+      {
+        "rate": 4,
+        "gap": 40,
+        "path": "/yunqi/calculate",
+        "allTrusted": true,
+        "htmlHit": false
+      },
+      {
+        "rate": 4,
+        "gap": 160,
+        "path": "/yunqi/calculate",
+        "allTrusted": true,
+        "htmlHit": false
+      }
+    ],
+    "reading": {
+      "reading": [
+        {
+          "mode": "full",
+          "before": {
+            "top": 449,
+            "inset": 52,
+            "hidden": true,
+            "hit": [
+              "阳明燥金",
+              "金运不及"
+            ]
+          },
+          "after": {
+            "top": 449,
+            "inset": 52,
+            "hidden": true,
+            "hit": [
+              "阳明燥金",
+              "金运不及"
+            ]
+          },
+          "passed": true
+        },
+        {
+          "mode": "reduced",
+          "before": {
+            "top": 455,
+            "inset": 52,
+            "hidden": true,
+            "hit": [
+              "阳明燥金",
+              "金运不及"
+            ]
+          },
+          "after": {
+            "top": 455,
+            "inset": 52,
+            "hidden": true,
+            "hit": [
+              "阳明燥金",
+              "金运不及"
+            ]
+          },
+          "passed": true
+        },
+        {
+          "mode": "off",
+          "before": {
+            "top": 455,
+            "inset": 52,
+            "hidden": true,
+            "hit": [
+              "阳明燥金",
+              "金运不及"
+            ]
+          },
+          "after": {
+            "top": 455,
+            "inset": 52,
+            "hidden": true,
+            "hit": [
+              "阳明燥金",
+              "金运不及"
+            ]
+          },
+          "passed": true
+        }
+      ],
+      "overflow": [
+        {
+          "direction": "forward",
+          "client": 400,
+          "width": 400,
+          "scrollX": 0,
+          "footerX": 0,
+          "passed": true
+        },
+        {
+          "direction": "backward",
+          "client": 400,
+          "width": 400,
+          "scrollX": 0,
+          "footerX": 0,
+          "passed": true
+        }
+      ],
+      "retry": {
+        "first": 370.7000000476837,
+        "empty": null,
+        "retried": "full",
+        "passed": true
+      },
+      "viewport": {
+        "width": 400,
+        "height": 640
+      },
+      "passed": true
+    },
+    "chain": {
+      "viewport": {
+        "width": 400,
+        "height": 640
+      },
+      "samples": [
+        {
+          "rate": 1,
+          "burn": 0,
+          "i": 0,
+          "events": [
+            {
+              "name": "navigation",
+              "ready": 56.60000002384186,
+              "end": 182.70000004768372,
+              "metrics": {
+                "n": 4,
+                "p95": 16.8,
+                "max": 66.6
+              }
+            },
+            {
+              "name": "slide-fade",
+              "ready": 436.7000000476837,
+              "end": 848.4000000953674,
+              "metrics": {
+                "n": 24,
+                "p95": 17.1,
+                "max": 17.3
+              }
+            }
+          ],
+          "whole": {
+            "n": 45,
+            "p95": 17.1,
+            "max": 66.6
+          },
+          "saved": [
+            {
+              "val": "full",
+              "t": 849.2000000476837,
+              "host": false,
+              "spring": false
+            }
+          ],
+          "acted": true,
+          "mode": "full"
+        },
+        {
+          "rate": 1,
+          "burn": 0,
+          "i": 1,
+          "events": [
+            {
+              "name": "navigation",
+              "ready": 45.10000002384186,
+              "end": 180.20000004768372,
+              "metrics": {
+                "n": 8,
+                "p95": 17,
+                "max": 17
+              }
+            },
+            {
+              "name": "slide-fade",
+              "ready": 416.60000002384186,
+              "end": 814.1000000238419,
+              "metrics": {
+                "n": 23,
+                "p95": 17,
+                "max": 17.2
+              }
+            }
+          ],
+          "whole": {
+            "n": 47,
+            "p95": 17,
+            "max": 17.2
+          },
+          "saved": [
+            {
+              "val": "full",
+              "t": 814.5,
+              "host": false,
+              "spring": false
+            }
+          ],
+          "acted": true,
+          "mode": "full"
+        },
+        {
+          "rate": 1,
+          "burn": 0,
+          "i": 2,
+          "events": [
+            {
+              "name": "navigation",
+              "ready": 46.199999928474426,
+              "end": 180.89999997615814,
+              "metrics": {
+                "n": 9,
+                "p95": 16.9,
+                "max": 17.1
+              }
+            },
+            {
+              "name": "slide-fade",
+              "ready": 416.5,
+              "end": 815.0999999046326,
+              "metrics": {
+                "n": 23,
+                "p95": 17.1,
+                "max": 17.2
+              }
+            }
+          ],
+          "whole": {
+            "n": 46,
+            "p95": 17.1,
+            "max": 33.2
+          },
+          "saved": [
+            {
+              "val": "full",
+              "t": 815.5999999046326,
+              "host": false,
+              "spring": false
+            }
+          ],
+          "acted": true,
+          "mode": "full"
+        },
+        {
+          "rate": 4,
+          "burn": 0,
+          "i": 0,
+          "events": [
+            {
+              "name": "navigation",
+              "ready": 169.5,
+              "end": 299.89999997615814,
+              "metrics": {
+                "n": 4,
+                "p95": 16.8,
+                "max": 66.6
+              }
+            },
+            {
+              "name": "slide-fade",
+              "ready": 682.6000000238419,
+              "end": 1099.7999999523163,
+              "metrics": {
+                "n": 24,
+                "p95": 16.8,
+                "max": 16.8
+              }
+            }
+          ],
+          "whole": {
+            "n": 44,
+            "p95": 16.8,
+            "max": 183.4
+          },
+          "saved": [
+            {
+              "val": "frame-in-flight",
+              "t": 1103,
+              "host": false,
+              "spring": false
+            }
+          ],
+          "acted": true,
+          "mode": "reduced"
+        },
+        {
+          "rate": 4,
+          "burn": 0,
+          "i": 1,
+          "events": [
+            {
+              "name": "navigation",
+              "ready": 140.89999997615814,
+              "end": 282,
+              "metrics": {
+                "n": 5,
+                "p95": 16.7,
+                "max": 66.7
+              }
+            },
+            {
+              "name": "slide-fade",
+              "ready": 683.7999999523163,
+              "end": 1098.1999999284744,
+              "metrics": {
+                "n": 24,
+                "p95": 16.8,
+                "max": 16.9
+              }
+            }
+          ],
+          "whole": {
+            "n": 43,
+            "p95": 16.9,
+            "max": 216
+          },
+          "saved": [
+            {
+              "val": "frame-in-flight",
+              "t": 1101.5999999046326,
+              "host": false,
+              "spring": false
+            }
+          ],
+          "acted": true,
+          "mode": "reduced"
+        },
+        {
+          "rate": 4,
+          "burn": 0,
+          "i": 2,
+          "events": [
+            {
+              "name": "navigation",
+              "ready": 165.89999997615814,
+              "end": 322.8000000715256,
+              "metrics": {
+                "n": 4,
+                "p95": 33.4,
+                "max": 50.1
+              }
+            },
+            {
+              "name": "slide-fade",
+              "ready": 686.3000000715256,
+              "end": 1115.6000000238419,
+              "metrics": {
+                "n": 25,
+                "p95": 16.8,
+                "max": 16.9
+              }
+            }
+          ],
+          "whole": {
+            "n": 44,
+            "p95": 33.2,
+            "max": 183.4
+          },
+          "saved": [
+            {
+              "val": "frame-in-flight",
+              "t": 1118.3999999761581,
+              "host": false,
+              "spring": false
+            }
+          ],
+          "acted": true,
+          "mode": "reduced"
+        },
+        {
+          "rate": 1,
+          "burn": 28,
+          "i": 0,
+          "events": [
+            {
+              "name": "navigation",
+              "ready": 44.5,
+              "end": 234.20000004768372,
+              "metrics": {
+                "n": 5,
+                "p95": 33.5,
+                "max": 49.5
+              }
+            },
+            {
+              "name": "slide-fade",
+              "ready": 418.10000002384186,
+              "end": 863.3999999761581,
+              "metrics": {
+                "n": 14,
+                "p95": 33.5,
+                "max": 33.5
+              }
+            }
+          ],
+          "whole": {
+            "n": 26,
+            "p95": 33.5,
+            "max": 66.6
+          },
+          "saved": [
+            {
+              "val": "frame-in-flight",
+              "t": 863.7000000476837,
+              "host": false,
+              "spring": false
+            }
+          ],
+          "acted": true,
+          "mode": "reduced"
+        },
+        {
+          "rate": 1,
+          "burn": 28,
+          "i": 1,
+          "events": [
+            {
+              "name": "navigation",
+              "ready": 48.700000047683716,
+              "end": 212,
+              "metrics": {
+                "n": 4,
+                "p95": 33.4,
+                "max": 33.4
+              }
+            },
+            {
+              "name": "slide-fade",
+              "ready": 424.7000000476837,
+              "end": 873.5,
+              "metrics": {
+                "n": 14,
+                "p95": 33.5,
+                "max": 33.5
+              }
+            }
+          ],
+          "whole": {
+            "n": 26,
+            "p95": 33.5,
+            "max": 66.9
+          },
+          "saved": [
+            {
+              "val": "frame-in-flight",
+              "t": 873.8999999761581,
+              "host": false,
+              "spring": false
+            }
+          ],
+          "acted": true,
+          "mode": "reduced"
+        },
+        {
+          "rate": 1,
+          "burn": 28,
+          "i": 2,
+          "events": [
+            {
+              "name": "navigation",
+              "ready": 44.799999952316284,
+              "end": 235.29999995231628,
+              "metrics": {
+                "n": 5,
+                "p95": 33.4,
+                "max": 49.9
+              }
+            },
+            {
+              "name": "slide-fade",
+              "ready": 418.7000000476837,
+              "end": 863.6000000238419,
+              "metrics": {
+                "n": 14,
+                "p95": 33.5,
+                "max": 33.6
+              }
+            }
+          ],
+          "whole": {
+            "n": 26,
+            "p95": 33.6,
+            "max": 66.6
+          },
+          "saved": [
+            {
+              "val": "frame-in-flight",
+              "t": 864,
+              "host": false,
+              "spring": false
+            }
+          ],
+          "acted": true,
+          "mode": "reduced"
+        }
+      ]
+    }
+  },
+  "validation": {
+    "build": {
+      "passed": true,
+      "productionSourceUnchangedAfterCandidateBuild": true
+    },
+    "workbench": {
+      "passed": true,
+      "files": 97,
+      "tests": 889,
+      "coverage": {
+        "statements": 91.54,
+        "branches": 88.64,
+        "functions": 93.15,
+        "lines": 93.8
+      },
+      "typecheck": true
+    },
+    "governance": {
+      "time": 12,
+      "workbench": 320,
+      "projectGuidance": 15,
+      "passed": true
+    },
+    "browser": {
+      "passed": true,
+      "stats": {
+        "startTime": "2026-12-01T09:30:15.737Z",
+        "duration": 663090.954,
+        "expected": 139,
+        "skipped": 48,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "byProject": {
+        "flows-chromium": {
+          "expected": 57
+        },
+        "flows-reduced-chromium": {
+          "expected": 35,
+          "skipped": 22
+        },
+        "flows-off-chromium": {
+          "expected": 35,
+          "skipped": 22
+        },
+        "motion-capability-chromium": {
+          "expected": 12,
+          "skipped": 4
+        }
+      },
+      "browserVersion": "149.0.7827.0",
+      "workers": 1,
+      "retries": 0,
+      "environment": {
+        "fixedNowEpochMilliseconds": 1705759642000,
+        "expectedLocalTime": "2024-01-20T22:07:22+08:00",
+        "service": "real local Fastify + tyme4ts",
+        "frontend": "Vite same-origin proxy",
+        "browserChannel": "explicit-executable",
+        "browserExecutable": "/tmp/chromium",
+        "cleanupPassed": true,
+        "baseURL": "http://127.0.0.1:42341",
+        "serviceURL": "http://127.0.0.1:43559",
+        "cleanupErrors": []
+      },
+      "source": ".artifacts/verify-0b-review/linux-final/browser-final/results.json"
+    }
+  },
+  "performance": {
+    "endpoint": "synchronous button activation to playing-state readiness followed by first requestAnimationFrame callback",
+    "viewport": {
+      "width": 400,
+      "height": 640
+    },
+    "cpuThrottlingRate": 4,
+    "pairsPerScenario": 6,
+    "order": "alternating AB/BA",
+    "caveat": "Separate rounds and hosts; do not pool samples or claim overall speedup. clone instrumentation off still retains the same phase observer, shadow capture and first-rAF endpoint.",
+    "linux": {
+      "browser": "149.0.7827.0",
+      "viewport": {
+        "width": 400,
+        "height": 640
+      },
+      "cpu": 4,
+      "artifacts": {
+        "baseline": {
+          "index-Bqg85HC5.js": "dcfa40a8ea722c22f543c0be0d06090c5423d70148f532b9e8519e9709938883",
+          "index-CPg9HNCW.css": "850c4de32051cfeefeb3b0f88d1d41a9769da8414aaa56dbe3d42238093cacf0"
+        },
+        "candidate": {
+          "index-BMwmd4RH.css": "0b33a217f847bdbc82e0f62e6645f45ebb91aaa427513d4fb8afb898cd0e89fd",
+          "index-BOckS5aS.js": "c380975289d5062970358c565bfa517df5f353577ae35a652861b26a63ccc3f3"
+        }
+      },
+      "errors": [],
+      "summary": {
+        "fresh-current": {
+          "baseline": {
+            "nativeCloneMs": {
+              "median": 12.150000000372529,
+              "min": 7.400000002235174,
+              "max": 26.199999999254942
+            },
+            "sync": {
+              "median": 70.05000000074506,
+              "min": 56.900000002235174,
+              "max": 301.5999999977648
+            },
+            "ready": {
+              "median": 70.14999999850988,
+              "min": 57.400000002235174,
+              "max": 304
+            },
+            "firstRaf": {
+              "median": 85.34999999962747,
+              "min": 71.60000000149012,
+              "max": 329.5
+            }
+          },
+          "candidate": {
+            "nativeCloneMs": {
+              "median": 10.849999999627471,
+              "min": 6.199999999254942,
+              "max": 17
+            },
+            "sync": {
+              "median": 157.65000000037253,
+              "min": 66.59999999776483,
+              "max": 256.19999999925494
+            },
+            "ready": {
+              "median": 157.75000000186265,
+              "min": 66.69999999925494,
+              "max": 273.6000000014901
+            },
+            "firstRaf": {
+              "median": 178.85000000149012,
+              "min": 80,
+              "max": 325.5
+            }
+          },
+          "candidateFasterFirstRaf": 2
+        },
+        "retained-calculate": {
+          "baseline": {
+            "nativeCloneMs": {
+              "median": 13.449999999254942,
+              "min": 5.5,
+              "max": 16.00000000372529
+            },
+            "sync": {
+              "median": 61.15000000037253,
+              "min": 41.099999997764826,
+              "max": 81.09999999776483
+            },
+            "ready": {
+              "median": 61.15000000037253,
+              "min": 41.19999999925494,
+              "max": 82.39999999850988
+            },
+            "firstRaf": {
+              "median": 74.30000000074506,
+              "min": 54.899999998509884,
+              "max": 99.19999999925494
+            }
+          },
+          "candidate": {
+            "nativeCloneMs": {
+              "median": 2.75,
+              "min": 1.9000000022351742,
+              "max": 12.400000002235174
+            },
+            "sync": {
+              "median": 43.5,
+              "min": 40.5,
+              "max": 80
+            },
+            "ready": {
+              "median": 43.5,
+              "min": 40.5,
+              "max": 80
+            },
+            "firstRaf": {
+              "median": 55.44999999925494,
+              "min": 51.100000001490116,
+              "max": 115.69999999925494
+            }
+          },
+          "candidateFasterFirstRaf": 4
+        },
+        "birth-classics-return": {
+          "baseline": {
+            "nativeCloneMs": {
+              "median": 6.099999999627471,
+              "min": 4.800000000745058,
+              "max": 18.800000000745058
+            },
+            "sync": {
+              "median": 106.04999999888241,
+              "min": 88.5,
+              "max": 166.79999999701977
+            },
+            "ready": {
+              "median": 106.54999999888241,
+              "min": 89.10000000149012,
+              "max": 167
+            },
+            "firstRaf": {
+              "median": 162.75,
+              "min": 115.60000000149012,
+              "max": 249.80000000074506
+            }
+          },
+          "candidate": {
+            "nativeCloneMs": {
+              "median": 3.2999999970197678,
+              "min": 2.100000001490116,
+              "max": 16.799999997019768
+            },
+            "sync": {
+              "median": 112.94999999925494,
+              "min": 95.89999999850988,
+              "max": 621.2999999970198
+            },
+            "ready": {
+              "median": 114.75,
+              "min": 96,
+              "max": 625.5999999977648
+            },
+            "firstRaf": {
+              "median": 166.49999999813735,
+              "min": 133.09999999776483,
+              "max": 914.5
+            }
+          },
+          "candidateFasterFirstRaf": 4
+        },
+        "current-to-birth": {
+          "baseline": {
+            "nativeCloneMs": {
+              "median": 5.5,
+              "min": 4.100000001490116,
+              "max": 8.100000001490116
+            },
+            "sync": {
+              "median": 107.40000000037253,
+              "min": 95.60000000149012,
+              "max": 117.10000000149012
+            },
+            "ready": {
+              "median": 107.90000000037253,
+              "min": 97.10000000149012,
+              "max": 117.69999999925494
+            },
+            "firstRaf": {
+              "median": 124.75,
+              "min": 116.60000000149012,
+              "max": 134.40000000223517
+            }
+          },
+          "candidate": {
+            "nativeCloneMs": {
+              "median": 3.800000000745058,
+              "min": 3,
+              "max": 9.900000002235174
+            },
+            "sync": {
+              "median": 126.25000000186265,
+              "min": 89.79999999701977,
+              "max": 306.9000000022352
+            },
+            "ready": {
+              "median": 127.10000000149012,
+              "min": 90.39999999850988,
+              "max": 307.9000000022352
+            },
+            "firstRaf": {
+              "median": 149.10000000149012,
+              "min": 110.59999999776483,
+              "max": 336.80000000074506
+            }
+          },
+          "candidateFasterFirstRaf": 1
+        }
+      },
+      "samples": 48,
+      "source": "/tmp/yq-0b/retained-paired-production-2/observations.json"
+    },
+    "windows": [
+      {
+        "run": "run-hj6qmL",
+        "cloneInstrumentation": true,
+        "cpu": 4,
+        "samples": 48,
+        "browser": "156.0.8078.4",
+        "errors": [],
+        "artifacts": {
+          "baseline": {
+            "index-Bqg85HC5.js": "dcfa40a8ea722c22f543c0be0d06090c5423d70148f532b9e8519e9709938883",
+            "index-CPg9HNCW.css": "850c4de32051cfeefeb3b0f88d1d41a9769da8414aaa56dbe3d42238093cacf0"
+          },
+          "candidate": {
+            "index-BMwmd4RH.css": "0b33a217f847bdbc82e0f62e6645f45ebb91aaa427513d4fb8afb898cd0e89fd",
+            "index-BOckS5aS.js": "c380975289d5062970358c565bfa517df5f353577ae35a652861b26a63ccc3f3"
+          }
+        },
+        "summary": {
+          "fresh-current": {
+            "baseline": {
+              "nativeCloneMs": {
+                "median": 6.449999988079071,
+                "min": 2,
+                "max": 12.199999809265137
+              },
+              "sync": {
+                "median": 96.79999995231628,
+                "min": 68.5,
+                "max": 121.69999992847443
+              },
+              "ready": {
+                "median": 96.94999998807907,
+                "min": 69.20000004768372,
+                "max": 122.09999990463257
+              },
+              "firstRaf": {
+                "median": 124.40000003576279,
+                "min": 85,
+                "max": 148.59999990463257
+              }
+            },
+            "candidate": {
+              "nativeCloneMs": {
+                "median": 5.949999988079071,
+                "min": 2.399999976158142,
+                "max": 11.799999952316284
+              },
+              "sync": {
+                "median": 95.80000001192093,
+                "min": 78.09999990463257,
+                "max": 167.30000007152557
+              },
+              "ready": {
+                "median": 96.19999998807907,
+                "min": 78.59999990463257,
+                "max": 167.5
+              },
+              "firstRaf": {
+                "median": 120.75,
+                "min": 91.79999995231628,
+                "max": 196.89999997615814
+              }
+            },
+            "candidateFasterFirstRaf": 2
+          },
+          "retained-calculate": {
+            "baseline": {
+              "nativeCloneMs": {
+                "median": 9.049999952316284,
+                "min": 5.5,
+                "max": 17
+              },
+              "sync": {
+                "median": 66.04999995231628,
+                "min": 40.199999928474426,
+                "max": 113.79999995231628
+              },
+              "ready": {
+                "median": 66.25,
+                "min": 40.39999997615814,
+                "max": 115.5
+              },
+              "firstRaf": {
+                "median": 79.49999994039536,
+                "min": 54.5,
+                "max": 138
+              }
+            },
+            "candidate": {
+              "nativeCloneMs": {
+                "median": 4.050000071525574,
+                "min": 1.399999976158142,
+                "max": 5.300000071525574
+              },
+              "sync": {
+                "median": 61.44999998807907,
+                "min": 46.60000002384186,
+                "max": 67.39999997615814
+              },
+              "ready": {
+                "median": 61.64999997615814,
+                "min": 46.89999997615814,
+                "max": 67.89999997615814
+              },
+              "firstRaf": {
+                "median": 76.04999995231628,
+                "min": 64.70000004768372,
+                "max": 105.19999992847443
+              }
+            },
+            "candidateFasterFirstRaf": 2
+          },
+          "birth-classics-return": {
+            "baseline": {
+              "nativeCloneMs": {
+                "median": 5.899999976158142,
+                "min": 4.299999952316284,
+                "max": 8.200000047683716
+              },
+              "sync": {
+                "median": 110.80000007152557,
+                "min": 88.80000007152557,
+                "max": 163.70000004768372
+              },
+              "ready": {
+                "median": 111.40000003576279,
+                "min": 89.20000004768372,
+                "max": 165.39999997615814
+              },
+              "firstRaf": {
+                "median": 160.75000005960464,
+                "min": 128.10000002384186,
+                "max": 230.70000004768372
+              }
+            },
+            "candidate": {
+              "nativeCloneMs": {
+                "median": 2.199999988079071,
+                "min": 1,
+                "max": 3.5999999046325684
+              },
+              "sync": {
+                "median": 129.19999998807907,
+                "min": 117.89999997615814,
+                "max": 213.59999990463257
+              },
+              "ready": {
+                "median": 129.69999998807907,
+                "min": 118.39999997615814,
+                "max": 214.29999995231628
+              },
+              "firstRaf": {
+                "median": 190,
+                "min": 166.10000002384186,
+                "max": 296.2999999523163
+              }
+            },
+            "candidateFasterFirstRaf": 2
+          },
+          "current-to-birth": {
+            "baseline": {
+              "nativeCloneMs": {
+                "median": 5.949999928474426,
+                "min": 3.1999999284744263,
+                "max": 7.799999952316284
+              },
+              "sync": {
+                "median": 135.25,
+                "min": 114.80000007152557,
+                "max": 200.89999997615814
+              },
+              "ready": {
+                "median": 135.89999997615814,
+                "min": 115.20000004768372,
+                "max": 201.60000002384186
+              },
+              "firstRaf": {
+                "median": 163.14999997615814,
+                "min": 141.20000004768372,
+                "max": 237.29999995231628
+              }
+            },
+            "candidate": {
+              "nativeCloneMs": {
+                "median": 3.400000035762787,
+                "min": 2.700000047683716,
+                "max": 7
+              },
+              "sync": {
+                "median": 130.80000007152557,
+                "min": 122.29999995231628,
+                "max": 146.40000009536743
+              },
+              "ready": {
+                "median": 131.35000002384186,
+                "min": 122.70000004768372,
+                "max": 147
+              },
+              "firstRaf": {
+                "median": 156.94999998807907,
+                "min": 148.90000009536743,
+                "max": 173.40000009536743
+              }
+            },
+            "candidateFasterFirstRaf": 3
+          }
+        },
+        "viewport": {
+          "width": 400,
+          "height": 640
+        },
+        "source": ".artifacts/verify-0b-review/retained-paired-windows/run-hj6qmL/observations.json"
+      },
+      {
+        "run": "run-OR0C7x",
+        "cloneInstrumentation": false,
+        "cpu": 4,
+        "samples": 48,
+        "browser": "156.0.8078.4",
+        "errors": [],
+        "artifacts": {
+          "baseline": {
+            "index-Bqg85HC5.js": "dcfa40a8ea722c22f543c0be0d06090c5423d70148f532b9e8519e9709938883",
+            "index-CPg9HNCW.css": "850c4de32051cfeefeb3b0f88d1d41a9769da8414aaa56dbe3d42238093cacf0"
+          },
+          "candidate": {
+            "index-BMwmd4RH.css": "0b33a217f847bdbc82e0f62e6645f45ebb91aaa427513d4fb8afb898cd0e89fd",
+            "index-BOckS5aS.js": "c380975289d5062970358c565bfa517df5f353577ae35a652861b26a63ccc3f3"
+          }
+        },
+        "summary": {
+          "fresh-current": {
+            "baseline": {
+              "nativeCloneMs": null,
+              "sync": {
+                "median": 89.24999994039536,
+                "min": 51.299999952316284,
+                "max": 137.5
+              },
+              "ready": {
+                "median": 89.69999998807907,
+                "min": 51.5,
+                "max": 138.29999995231628
+              },
+              "firstRaf": {
+                "median": 115.04999995231628,
+                "min": 64.5,
+                "max": 190.79999995231628
+              }
+            },
+            "candidate": {
+              "nativeCloneMs": null,
+              "sync": {
+                "median": 76.55000001192093,
+                "min": 62.89999997615814,
+                "max": 112.80000007152557
+              },
+              "ready": {
+                "median": 76.75,
+                "min": 63.200000047683716,
+                "max": 113
+              },
+              "firstRaf": {
+                "median": 92.54999995231628,
+                "min": 75,
+                "max": 142.90000009536743
+              }
+            },
+            "candidateFasterFirstRaf": 2
+          },
+          "retained-calculate": {
+            "baseline": {
+              "nativeCloneMs": null,
+              "sync": {
+                "median": 67.19999998807907,
+                "min": 60.200000047683716,
+                "max": 102.10000002384186
+              },
+              "ready": {
+                "median": 67.45000004768372,
+                "min": 60.5,
+                "max": 102.30000007152557
+              },
+              "firstRaf": {
+                "median": 85.30000001192093,
+                "min": 77.39999997615814,
+                "max": 126.80000007152557
+              }
+            },
+            "candidate": {
+              "nativeCloneMs": null,
+              "sync": {
+                "median": 55.80000001192093,
+                "min": 51.09999990463257,
+                "max": 77.70000004768372
+              },
+              "ready": {
+                "median": 56.14999997615814,
+                "min": 51.39999997615814,
+                "max": 77.89999997615814
+              },
+              "firstRaf": {
+                "median": 77.64999997615814,
+                "min": 69.60000002384186,
+                "max": 94.5
+              }
+            },
+            "candidateFasterFirstRaf": 6
+          },
+          "birth-classics-return": {
+            "baseline": {
+              "nativeCloneMs": null,
+              "sync": {
+                "median": 142.49999994039536,
+                "min": 107.20000004768372,
+                "max": 181.10000002384186
+              },
+              "ready": {
+                "median": 143.39999997615814,
+                "min": 107.40000009536743,
+                "max": 182
+              },
+              "firstRaf": {
+                "median": 210.79999995231628,
+                "min": 153.40000009536743,
+                "max": 254.29999995231628
+              }
+            },
+            "candidate": {
+              "nativeCloneMs": null,
+              "sync": {
+                "median": 137.69999998807907,
+                "min": 115.39999997615814,
+                "max": 176.39999997615814
+              },
+              "ready": {
+                "median": 138.39999997615814,
+                "min": 116,
+                "max": 177.89999997615814
+              },
+              "firstRaf": {
+                "median": 207.64999997615814,
+                "min": 166.29999995231628,
+                "max": 252.89999997615814
+              }
+            },
+            "candidateFasterFirstRaf": 4
+          },
+          "current-to-birth": {
+            "baseline": {
+              "nativeCloneMs": null,
+              "sync": {
+                "median": 162.94999998807907,
+                "min": 132.29999995231628,
+                "max": 227
+              },
+              "ready": {
+                "median": 164.05000001192093,
+                "min": 132.89999997615814,
+                "max": 228.5
+              },
+              "firstRaf": {
+                "median": 199.8499999642372,
+                "min": 163.59999990463257,
+                "max": 264.39999997615814
+              }
+            },
+            "candidate": {
+              "nativeCloneMs": null,
+              "sync": {
+                "median": 171.55000007152557,
+                "min": 145,
+                "max": 188.79999995231628
+              },
+              "ready": {
+                "median": 171.94999998807907,
+                "min": 145.5,
+                "max": 189.19999992847443
+              },
+              "firstRaf": {
+                "median": 204.85000002384186,
+                "min": 171.90000009536743,
+                "max": 231.89999997615814
+              }
+            },
+            "candidateFasterFirstRaf": 3
+          }
+        },
+        "viewport": {
+          "width": 400,
+          "height": 640
+        },
+        "source": ".artifacts/verify-0b-review/retained-paired-windows/run-OR0C7x/observations.json"
+      }
+    ]
+  },
+  "legacy": {
+    "passed": true,
+    "versions": [
+      {
+        "version": "117.0.5938.149",
+        "passed": true,
+        "errors": [],
+        "capabilities": {
+          "native": true,
+          "activeSelector": false,
+          "motion": "full"
+        },
+        "reversal": {
+          "forward": {
+            "clip": "path(evenodd, \"M 0 0 H 400 V 640 H 0 Z M 304.956 26 A 35.044 35.044 0 1 0 375.044 26 A 35.044 35.044 0 1 0 304.956 26 Z\")",
+            "duration": 600,
+            "radius": 35.044
+          },
+          "reverse": {
+            "clip": "circle(18.9776px at 340px 26px)",
+            "duration": 29.958459770309815,
+            "radius": 18.9776
+          },
+          "unchanged": true,
+          "passed": true
+        }
+      },
+      {
+        "version": "124.0.6367.207",
+        "passed": true,
+        "errors": [],
+        "capabilities": {
+          "native": true,
+          "activeSelector": true,
+          "motion": "full"
+        },
+        "reversal": {
+          "forward": {
+            "clip": "path(evenodd, \"M 0 0 H 400 V 640 H 0 Z M 304.956 26 A 35.044 35.044 0 1 0 375.044 26 A 35.044 35.044 0 1 0 304.956 26 Z\")",
+            "duration": 600,
+            "radius": 35.044
+          },
+          "reverse": {
+            "clip": "circle(18.9776px at 340px 26px)",
+            "duration": 29.958459770309815,
+            "radius": 18.9776
+          },
+          "unchanged": true,
+          "passed": true
+        }
+      }
+    ]
+  }
+}

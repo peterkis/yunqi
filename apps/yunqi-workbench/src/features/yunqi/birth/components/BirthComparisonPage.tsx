@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
-import { Link, useMatch, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { Button } from '../../../../components/design/Button';
 import { InlineText } from '../../../../components/design/InlineText';
 import type { ConstitutionSessionProgress } from '../../../constitution/components/ConstitutionForm';
@@ -18,6 +18,12 @@ import { BirthRelationOverview } from './BirthRelationOverview';
 import { BirthComparisonTable } from './BirthComparisonTable';
 import { BIRTH_NOTICE, BirthClassicsView, type BirthPassageAnchor } from './BirthClassicsView';
 
+interface BirthReadingVisit {
+  readonly anchor?: BirthPassageAnchor;
+  readonly scope?: BirthPassageAnchor['scope'];
+  readonly opener?: WeakRef<HTMLAnchorElement>;
+}
+
 export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDiscardAssessment }: {
   readonly comparison: ReturnType<typeof useBirthComparison>;
   readonly linkedProgress?: ConstitutionSessionProgress;
@@ -33,6 +39,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
   }
   const { result, isPending: pending } = comparison;
   const reading = useMatch('/yunqi/birth/classics') !== null;
+  const location = useLocation();
   const navigate = useNavigate();
   const readingLink = useRef<HTMLAnchorElement>(null);
   const wasReading = useRef(false);
@@ -40,6 +47,11 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
   const [revealResult, setRevealResult] = useState(false);
   const readingOpener = useRef<HTMLAnchorElement | null>(null);
   const [anchor, setAnchor] = useState<BirthPassageAnchor>();
+  // History keys identify UI visits only. Selections stay in this birth
+  // session's memory and are discarded with its response, never serialized.
+  const readingVisits = useRef(new Map<string, BirthReadingVisit>());
+  const readingVisit = readingVisits.current.get(location.key);
+  const readingAnchor = readingVisit ? readingVisit.anchor : anchor;
   const [impact, setImpact] = useState<'clear' | { request: BirthSubmission; reference?: string }>();
   const completed = linkedProgress?.completed ?? 0;
   const assessmentLabel = linkedProgress?.reviewing ? '继续核对作答' : linkedProgress?.hasResult ? '查看本次测评结果'
@@ -73,6 +85,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
     setCleared(true);
   }
   function clearSession() {
+    readingVisits.current.clear();
     setGuides({}); setAnchor(undefined); readingOpener.current = null; setLeaving(false);
     comparison.reset(); onDiscardAssessment(); setEditor(undefined); setSubmitted(undefined);
     setEntryVersion(version => version + 1);
@@ -132,6 +145,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
     setComparisonDateChanged(false);
     const onSuccess = () => {
       sheetOpener.current = null;
+      readingVisits.current.clear();
       setGuides({}); setAnchor(undefined); readingOpener.current = null;
       setSubmitted(request);
       setRevealResult(true);
@@ -144,6 +158,15 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
     };
     comparison.submit(request, callbacks);
   }
+  useLayoutEffect(() => {
+    if (!reading || !result) return;
+    let visit = readingVisits.current.get(location.key);
+    if (!visit) {
+      visit = { anchor, opener: readingOpener.current ? new WeakRef(readingOpener.current) : undefined };
+      readingVisits.current.set(location.key, visit);
+    }
+    readingOpener.current = visit.opener?.deref() ?? null;
+  }, [location.key, reading, result, anchor]);
   useEffect(() => {
     if (wasReading.current && !reading && visible) (readingOpener.current ?? readingLink.current)?.focus({ preventScroll: true });
     wasReading.current = reading;
@@ -231,7 +254,8 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
           </section>
         ) : null}
       </div>
-      {reading && (result ? <BirthClassicsView viewModel={result} anchor={anchor} /> : (
+      {reading && (result ? <BirthClassicsView key={location.key} viewModel={result} anchor={readingAnchor} initialScope={readingVisit?.scope}
+        onScopeChange={scope => readingVisits.current.set(location.key, { ...readingVisits.current.get(location.key), scope })} /> : (
         <section className="birth-classics" aria-label="先天原文与释义">
           <p className="birth-note">本页尚无出生对照，请先填写出生资料。</p>
           <Button variant="secondary" onClick={() => navigate('/yunqi/birth')}>返回出生输入</Button>

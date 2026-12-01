@@ -3,6 +3,7 @@
 // and loaded: no resource requests or per-node computed-style walk are needed.
 const sheets = new WeakMap<CSSStyleSheet, CSSStyleSheet>();
 const SCROLLERS = 'main, [data-panel-scroll], .birth-entry--sheet, textarea, select';
+const HIDDEN_SESSION = '.retained-session[hidden]';
 
 function snapshotStyles() {
   return [...document.styleSheets].map(source => {
@@ -27,11 +28,40 @@ function counterpart(source: Element, copy: Element, node: Element): Element {
   return indexes.reverse().reduce((parent, index) => parent.children[index], copy);
 }
 
+function copyVisibleSessions(source: HTMLElement): HTMLElement {
+  const hidden = new Set(source.querySelectorAll(HIDDEN_SESSION));
+  const paths = new Set<Node>();
+  for (const session of hidden) {
+    for (let parent = session.parentNode; parent; parent = parent.parentNode) {
+      if (paths.has(parent)) break;
+      paths.add(parent);
+      if (parent === source) break;
+    }
+  }
+  function copy(node: Node): Node {
+    // Empty shells preserve sibling positions and ancestor selectors. Only
+    // paths leading to an omitted body need JavaScript traversal; complete
+    // visible branches still use the browser's native deep clone.
+    if (node instanceof Element && hidden.has(node)) return node.cloneNode(false);
+    if (!paths.has(node)) return node.cloneNode(true);
+    const mirror = node.cloneNode(false);
+    for (const child of node.childNodes) mirror.appendChild(copy(child));
+    return mirror;
+  }
+  return copy(source) as HTMLElement;
+}
+
 export function createOutgoingVisual(scope: string) {
   const source = document.querySelector<HTMLElement>('.theme-root');
   if (!source) throw new Error('No workbench surface to decorate');
   const styles = snapshotStyles();
-  const copy = source.cloneNode(true) as HTMLElement;
+  // Read the old pane once while the source layout is stable. Its decorative
+  // counterpart must fit the next reading viewport, even when fixed actions
+  // make that viewport shorter; the independent route title stays outside it.
+  const reading = scope === 'theme' ? null : source.querySelector<HTMLElement>('.panel-shell__content');
+  const readingBounds = reading?.getBoundingClientRect();
+  const copy = copyVisibleSessions(source);
+  const readingCopy = reading ? counterpart(source, copy, reading) as HTMLElement : undefined;
   const host = document.createElement('div');
   host.dataset.motionOutgoing = scope;
   host.inert = true;
@@ -60,6 +90,7 @@ export function createOutgoingVisual(scope: string) {
     .filter(node => !node.closest('[hidden], details:not([open])'))
     .map(node => ({ node: counterpart(source, copy, node) as HTMLElement, top: node.scrollTop, left: node.scrollLeft }));
   for (const field of source.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select')) {
+    if (field.closest(HIDDEN_SESSION)) continue;
     const mirror = counterpart(source, copy, field) as typeof field;
     mirror.value = field.value;
     if (field instanceof HTMLInputElement && mirror instanceof HTMLInputElement) {
@@ -68,13 +99,14 @@ export function createOutgoingVisual(scope: string) {
     }
   }
   for (const canvas of source.querySelectorAll('canvas')) {
+    if (canvas.closest(HIDDEN_SESSION)) continue;
     const mirror = counterpart(source, copy, canvas) as HTMLCanvasElement;
     mirror.getContext('2d')?.drawImage(canvas, 0, 0);
   }
   // The inert copy cannot itself match :focus-visible. Preserve the one
   // currently focused control's ring while the live control keeps its focus.
   const focused = document.activeElement;
-  if (focused instanceof HTMLElement && source.contains(focused)) {
+  if (focused instanceof HTMLElement && source.contains(focused) && !focused.closest(HIDDEN_SESSION)) {
     const mirror = counterpart(source, copy, focused) as HTMLElement;
     const computed = getComputedStyle(focused);
     for (const property of ['outline', 'outline-offset', 'box-shadow']) {
@@ -86,7 +118,7 @@ export function createOutgoingVisual(scope: string) {
   let frozenId = 0;
   for (const animation of document.getAnimations()) {
     const effect = animation.effect;
-    if (!(effect instanceof KeyframeEffect) || !(effect.target instanceof Element) || !source.contains(effect.target)) continue;
+    if (!(effect instanceof KeyframeEffect) || !(effect.target instanceof Element) || !source.contains(effect.target) || effect.target.closest(HIDDEN_SESSION)) continue;
     const mirror = counterpart(source, copy, effect.target) as HTMLElement | SVGElement;
     const pseudo = effect.pseudoElement;
     const computed = getComputedStyle(effect.target, pseudo);
@@ -126,7 +158,10 @@ export function createOutgoingVisual(scope: string) {
     }
   }
 
-  return { host, picture, mount() {
+  return { host, picture, constrainReadingViewport(top: number, bottom: number) {
+    if (!readingCopy || !readingBounds) return;
+    readingCopy.style.clipPath = `inset(${Math.max(0, top - readingBounds.top)}px 0 ${Math.max(0, readingBounds.bottom - bottom)}px 0)`;
+  }, mount() {
     document.body.append(host);
     // Writes are batched after attaching the fully styled tree; only known
     // scrolling regions are restored, including nested classics readers.

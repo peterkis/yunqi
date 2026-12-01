@@ -32,6 +32,16 @@ export function updateWithViewTransition(
     probe = hooks?.onStart?.();
     const transition = startOutgoingViewTransition(commit, { scope: hooks?.scope });
     observeTransitionPlayback(transition, probe);
+    void transition.ready.then(() => {
+      if (!transition.constrainReadingViewport) return;
+      const main = document.getElementById('workbench-content');
+      if (!main) return;
+      // Fixed actions can appear on either a tab switch or a slide return.
+      // Constrain the old body, not the separately fading navigation title.
+      const bounds = main.getBoundingClientRect();
+      const covered = Number.parseFloat(getComputedStyle(main).scrollPaddingBlockStart) || 0;
+      transition.constrainReadingViewport(bounds.top + covered, bounds.bottom);
+    }, () => {});
     void transition.updateCallbackDone.catch(() => { if (!committed) commit(); });
     return transition;
   } catch {
@@ -55,7 +65,6 @@ export function slideFade(update: () => void, level: MotionLevel, direction: 'fo
   const request = ++slideRequest;
   const animate = level === 'full' && typeof document.startViewTransition === 'function' &&
     !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  const main = animate ? document.getElementById('workbench-content') : null;
   const finish = () => {
     if (request !== slideRequest) return;
     const scope = html.dataset.viewTransition;
@@ -71,14 +80,5 @@ export function slideFade(update: () => void, level: MotionLevel, direction: 'fo
     update();
   }, animate ? 'full' : 'off', { ...hooks, scope: 'slide-fade' });
   if (!transition) { finish(); return; }
-  void transition.ready.then(() => {
-    if (request !== slideRequest || html.dataset.viewTransition !== 'slide-fade' || !main) return;
-    // Clip the fixed viewport host at the incoming chrome edge. A local,
-    // non-inherited clip avoids invalidating both page trees after ready.
-    const incomingTop = main.getBoundingClientRect().top;
-    const covered = Number.parseFloat(getComputedStyle(main).scrollPaddingBlockStart) || 0;
-    const picture = document.querySelector<HTMLElement>('[data-motion-outgoing="slide-fade"]');
-    if (picture) picture.style.clipPath = `inset(${Math.max(0, incomingTop + covered)}px 0 0)`;
-  }, () => {});
   void transition.finished.then(finish, finish);
 }

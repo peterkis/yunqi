@@ -18,8 +18,17 @@ function Reading({ value }: { readonly value: BirthReadingViewModel }) {
 
 /** Shared reading cards and compact range navigation follow prototype board ②.
  * The birth scope is supplied by the mapper, never inferred from today's stage. */
-export function BirthClassicsView({ viewModel, anchor }: { readonly viewModel: BirthPageViewModel; readonly anchor?: BirthPassageAnchor }) {
-  const [scope, setScope] = useState<'annual' | 'period'>(anchor?.scope ?? (viewModel.comparison.birthPrecision === 'year' ? 'annual' : 'period'));
+export function BirthClassicsView({ viewModel, anchor, initialScope, onScopeChange }: {
+  readonly viewModel: BirthPageViewModel;
+  readonly anchor?: BirthPassageAnchor;
+  readonly initialScope?: BirthPassageAnchor['scope'];
+  readonly onScopeChange?: (scope: BirthPassageAnchor['scope']) => void;
+}) {
+  const [scope, setScope] = useState(initialScope ?? anchor?.scope ?? (viewModel.comparison.birthPrecision === 'year' ? 'annual' : 'period'));
+  function changeScope(next: BirthPassageAnchor['scope']) {
+    setScope(next);
+    onScopeChange?.(next);
+  }
   const selectedPassage = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const card = selectedPassage.current;
@@ -33,8 +42,8 @@ export function BirthClassicsView({ viewModel, anchor }: { readonly viewModel: B
       <h2 className="visually-hidden">先天原文与释义</h2>
       <nav ref={trackRef} className="birth-reading-nav motion-segments" aria-label="出生原文范围">
         <span className="motion-segment-indicator" aria-hidden="true" />
-        <button type="button" aria-pressed={scope === 'annual'} onClick={() => setScope('annual')}>全年</button>
-        <button type="button" disabled={viewModel.comparison.birthPrecision === 'year'} aria-pressed={scope === 'period'} onClick={() => setScope('period')}>出生阶段</button>
+        <button type="button" aria-pressed={scope === 'annual'} onClick={() => changeScope('annual')}>全年</button>
+        <button type="button" disabled={viewModel.comparison.birthPrecision === 'year'} aria-pressed={scope === 'period'} onClick={() => changeScope('period')}>出生阶段</button>
       </nav>
       <div className="birth-classics__readings" data-panel-scroll="" role="region" aria-label="出生原文阅读区" tabIndex={0}>
       {viewModel.candidates.map((candidate, index) => {

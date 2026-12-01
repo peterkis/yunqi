@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { updateWithViewTransition } from './navigation-transition';
+import { slideFade, updateWithViewTransition } from './navigation-transition';
 import * as outgoing from '../lib/outgoing-view-transition';
 
 const original = Object.getOwnPropertyDescriptor(document, 'startViewTransition');
@@ -9,6 +9,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   if (original) Object.defineProperty(document, 'startViewTransition', original);
   else Reflect.deleteProperty(document, 'startViewTransition');
+  delete document.documentElement.dataset.viewTransition;
+  delete document.documentElement.dataset.navigationDirection;
 });
 function install(start: (callback: () => void) => unknown) {
   Object.defineProperty(document, 'startViewTransition', { configurable: true, value: vi.fn() });
@@ -16,6 +18,30 @@ function install(start: (callback: () => void) => unknown) {
 }
 
 describe('navigation transition guard', () => {
+  it.each(['navigation', 'slide-fade'])('constrains the old reading pane to both incoming boundaries after %s commits', async scope => {
+    const main = document.createElement('main');
+    main.id = 'workbench-content';
+    main.style.scrollPaddingBlockStart = '82px';
+    document.body.append(main);
+    const measure = vi.spyOn(main, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ y: 20, width: 400, height: 512 }));
+    let ready!: () => void;
+    const constrainReadingViewport = vi.fn();
+    install(callback => {
+      callback();
+      return { ready: new Promise<void>(resolve => { ready = resolve; }), updateCallbackDone: Promise.resolve(),
+        finished: new Promise<void>(() => {}), constrainReadingViewport };
+    });
+    try {
+      if (scope === 'navigation') updateWithViewTransition(vi.fn(), 'full');
+      else slideFade(vi.fn(), 'full', 'backward');
+      expect(constrainReadingViewport).not.toHaveBeenCalled();
+      expect(measure).not.toHaveBeenCalled();
+      ready(); await Promise.resolve();
+      expect(constrainReadingViewport).toHaveBeenCalledExactlyOnceWith(102, 532);
+      expect(measure).toHaveBeenCalledOnce();
+    } finally { main.remove(); }
+  });
+
   it('commits before playback and hands the actual finish signal to the probe only at ready', async () => {
     const calls: string[] = [];
     let ready!: () => void;

@@ -453,7 +453,7 @@
 }
 .birth-impact__close:hover { background: var(--surface-sunken); }
 .birth-impact__actions { display: flex; gap: var(--space-2); justify-content: flex-end; margin-top: auto; }
-.birth-impact__actions .ds-button { height: 30px; min-height: 30px; padding-block: 0; }
+.birth-impact__actions .ds-button { height: var(--control-height); min-height: var(--control-height); padding-block: 0; }
 .birth-impact__actions .ds-button--primary { min-width: 88px; border-radius: 7px; }
 .birth-impact__actions .ds-button--text { color: var(--ink-primary); }
 [data-motion=full] .birth-impact[open] { transition: --birth-modal-amount 320ms var(--motion-ease-out-cubic); }

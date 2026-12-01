@@ -34,6 +34,96 @@ afterEach(() => {
 });
 
 describe('paint-only outgoing copy', () => {
+  it.each(['navigation', 'slide-fade'])('clips only the old reading body to the incoming viewport for %s', scope => {
+    source.innerHTML = '<div class="panel-shell" data-header-glass><div class="panel-shell__drilldown"><div class="ds-panel-header__text">Old title</div></div><main class="panel-shell__content">Old long body</main></div>';
+    const main = source.querySelector('main')!;
+    const measure = vi.spyOn(main, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ y: 20, width: 400, height: 576 }));
+    const visual = createOutgoingVisual(scope); visual.mount();
+    // Incoming fixed actions start below y=532. Both its top chrome at 102
+    // and the shorter bottom limit must cut the old y=20..596 reading pane.
+    visual.constrainReadingViewport(102, 532);
+    const mirror = shadow.querySelector<HTMLElement>('main')!;
+    expect(mirror.style.clipPath).toBe('inset(82px 0 64px 0)');
+    expect(shadow.querySelector<HTMLElement>('.ds-panel-header__text')!.style.clipPath).toBe('');
+    if (scope === 'navigation') expect(shadow.querySelector<HTMLElement>('.ds-panel-header__text')!.style.visibility).toBe('visible');
+    expect(measure).toHaveBeenCalledOnce();
+    visual.constrainReadingViewport(0, 800);
+    expect(mirror.style.clipPath).toBe('inset(0px 0 0px 0)');
+    expect(measure).toHaveBeenCalledOnce();
+    expect(main.style.clipPath).toBe('');
+  });
+
+  it('does not measure or constrain a whole-theme picture as a route viewport', () => {
+    source.innerHTML = '<main class="panel-shell__content">Theme</main>';
+    const measure = vi.spyOn(source.querySelector('main')!, 'getBoundingClientRect');
+    const visual = createOutgoingVisual('theme'); visual.mount();
+    visual.constrainReadingViewport(102, 532);
+    expect(measure).not.toHaveBeenCalled();
+    expect(shadow.querySelector<HTMLElement>('main')!.style.clipPath).toBe('');
+  });
+
+  it('does not deep-copy hidden retained bodies and keeps the visible sibling mapping and shells intact', () => {
+    source.innerHTML = `<main id="workbench-content" class="panel-shell__content">
+      <section id="first" class="retained-session" hidden inert><input value="private draft"><div><p>inactive body</p></div></section>
+      before visible <section id="live" class="retained-session"><article><input id="visible-year" value="1980"><textarea>draft</textarea><select><option>a</option><option>b</option></select><canvas></canvas><div data-panel-scroll>reading</div></article></section>
+      <section id="last" class="retained-session" hidden inert><div class="retained-session" hidden><p>nested hidden body</p></div></section>
+    </main>`;
+    const year = source.querySelector<HTMLInputElement>('#visible-year')!;
+    year.value = '2025'; year.focus();
+    source.querySelector<HTMLTextAreaElement>('#live textarea')!.value = 'edited';
+    source.querySelector<HTMLSelectElement>('#live select')!.value = 'b';
+    source.querySelector<HTMLElement>('#live [data-panel-scroll]')!.scrollTop = 87;
+    const drawImage = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+    const original = Node.prototype.cloneNode;
+    const hiddenCopies: Element[] = [];
+    const deepClones: Node[] = [];
+    vi.spyOn(Node.prototype, 'cloneNode').mockImplementation(function (this: Node, deep?: boolean) {
+      if (deep && this instanceof Element) {
+        deepClones.push(this);
+        hiddenCopies.push(...this.querySelectorAll('.retained-session[hidden] *'));
+        if (this.closest('.retained-session[hidden]')) hiddenCopies.push(this);
+      }
+      return original.call(this, deep);
+    });
+    const visual = createOutgoingVisual('theme'); visual.mount();
+    expect(hiddenCopies).toEqual([]);
+    // Keep the browser's native deep clone for visible branches instead of a
+    // JavaScript visit for every text, SVG and element in the foreground.
+    expect(deepClones).toContain(source.querySelector('#live'));
+    const shells = [...shadow.querySelectorAll<HTMLElement>('main > .retained-session')];
+    expect(shells.map(node => node.id)).toEqual(['first', 'live', 'last']);
+    expect(shells[0]).toHaveAttribute('hidden'); expect(shells[0]).toHaveAttribute('inert');
+    expect(shells[0]!.childNodes).toHaveLength(0); expect(shells[2]!.childNodes).toHaveLength(0);
+    expect(shadow.querySelector<HTMLInputElement>('#visible-year')!.value).toBe('2025');
+    expect(shadow.querySelector('textarea')!.value).toBe('edited');
+    expect(shadow.querySelector('select')!.value).toBe('b');
+    expect(drawImage).toHaveBeenCalledExactlyOnceWith(source.querySelector('#live canvas'), 0, 0);
+    expect(shadow.querySelector<HTMLElement>('[data-panel-scroll]')!.scrollTop).toBe(87);
+    expect(source.querySelector('#first input')).toHaveValue('private draft');
+    expect(source.querySelector('#last p')).toHaveTextContent('nested hidden body');
+    expect(document.activeElement).toBe(year);
+  });
+
+  it('does not read omitted input, canvas, focus or animation state inside hidden retained ancestors', () => {
+    source.innerHTML = '<main class="panel-shell__content"><section class="retained-session" hidden><div class="retained-session"><input><canvas></canvas><span>moving</span></div></section><p>visible body</p></main>';
+    const input = source.querySelector('input')!;
+    input.focus();
+    Object.defineProperty(input, 'value', { get() { throw new Error('hidden field state read'); } });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => { throw new Error('hidden canvas state read'); });
+    vi.stubGlobal('getComputedStyle', vi.fn(() => { throw new Error('hidden focus or animation measured'); }));
+    class Effect {
+      constructor(readonly target: Element, readonly pseudoElement: string | null = null) {}
+      getKeyframes() { throw new Error('hidden animation state read'); }
+    }
+    vi.stubGlobal('KeyframeEffect', Effect);
+    Object.defineProperty(document, 'getAnimations', { configurable: true, value: () => [{ effect: new Effect(source.querySelector('span')!) }] });
+    expect(() => { const visual = createOutgoingVisual('navigation'); visual.mount(); }).not.toThrow();
+    expect(shadow.querySelector('.retained-session')!.childNodes).toHaveLength(0);
+    expect(shadow.querySelector('p')).toHaveTextContent('visible body');
+    expect(document.activeElement).toBe(input);
+  });
+
   it('isolates duplicate IDs and forms, retains values and scroll positions, and leaves live focus in place', () => {
     source.innerHTML = `<main id="workbench-content" class="panel-shell__content"><input id="year" value="1980"><input type="checkbox"><textarea>draft</textarea><select><option>a</option><option>b</option></select><section data-panel-scroll><p>reading</p></section></main>`;
     const year = source.querySelector('input')!;

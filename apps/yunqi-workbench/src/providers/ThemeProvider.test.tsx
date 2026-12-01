@@ -147,6 +147,40 @@ describe('atomic theme switching', () => {
     expect(document.documentElement).not.toHaveAttribute('data-theme-reveal');
   });
 
+  it.each([
+    ['path(evenodd, "M 0 0 H 400 V 640 H 0 Z M 268 26 A 38 38 0 1 0 344 26 A 38 38 0 1 0 268 26 Z")', 38],
+    ['circle(212.5px at 306px 26px)', 212.5],
+  ])('starts a reversal at the eased radius of the visible picture: %s', async (clip, radius) => {
+    const { start, skipTransition, root } = mount('full');
+    const button = screen.getByRole('button');
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue({ left: 290, top: 10, width: 32, height: 32 } as DOMRect);
+    start.mockImplementationOnce(callback => {
+      callback();
+      return { ready: Promise.resolve(), updateCallbackDone: Promise.resolve(), finished: new Promise<void>(() => {}),
+        currentClipPath: clip, skipTransition };
+    });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(root).toHaveAttribute('data-theme', 'light');
+    expect(start.mock.calls[1][1]?.retargetControl).toBe(button);
+    expect(start.mock.calls[1][1]?.variables).toMatchObject({
+      '--theme-circle-from': `circle(${radius}px at 306px 26px)`,
+      '--theme-circle-to': 'circle(0px at 306px 26px)',
+    });
+    expect(Number.parseFloat(start.mock.calls[1][1]!.variables!['--theme-circle-duration'])).toBeCloseTo(
+      600 * radius / Math.hypot(Math.max(306, innerWidth - 306), Math.max(26, innerHeight - 26)), 8);
+    expect(skipTransition).toHaveBeenCalledOnce();
+  });
+
+  it('starts a full reveal when an earlier interaction has already exposed the committed palette', () => {
+    const { start } = mount('full');
+    const button = screen.getByRole('button');
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(start.mock.calls[1][1]?.variables?.['--theme-circle-duration']).toBe('600ms');
+    expect(start.mock.calls[1][1]?.variables?.['--theme-circle-from']).toBe(`circle(${Math.hypot(innerWidth, innerHeight)}px at 0px 0px)`);
+  });
+
   it('keeps the latest intent when consecutive inputs precede the snapshot callback', async () => {
     const { root, start, skipTransition } = mount('full');
     let late!: () => void;

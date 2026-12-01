@@ -15,6 +15,7 @@ import { flushSync } from 'react-dom';
 
 type Theme = 'light' | 'dark';
 const FRAME_FALLBACK_MS = 16;
+const REVEAL_DURATION_MS = 600;
 
 interface ThemeContextValue {
   readonly theme: Theme;
@@ -36,13 +37,24 @@ function outsideCircle(x: number, y: number, radius: number) {
   return `path(evenodd, "${viewport} ${hole}")`;
 }
 
+function revealedRadius(clip: string | undefined): number | undefined {
+  // The browser interpolates our two-arc path/circle. Read that actual painted
+  // radius, including the CSS easing, rather than restarting from the palette
+  // that React has already committed beneath the decorative picture.
+  const value = clip?.startsWith('circle(')
+    ? clip.match(/^circle\(([-.\d]+)px/)
+    : clip?.match(/[Aa]\s*([-.\d]+)/);
+  const radius = value ? Number(value[1]) : NaN;
+  return Number.isFinite(radius) && radius >= 0 ? radius : undefined;
+}
+
 export function ThemeProvider({ children }: ThemeProviderProps) {
   const motion = useMotionLevel();
   const observeInFlight = useMotionInFlightObserver();
   const [theme, setTheme] = useState<Theme>('light');
   const rootRef = useRef<HTMLDivElement>(null);
   const requested = useRef<{ theme: Theme }>({ theme: 'light' });
-  const reveal = useRef<OutgoingViewTransition | undefined>(undefined);
+  const reveal = useRef<{ transition: OutgoingViewTransition; x: number; y: number } | undefined>(undefined);
   const frame = useRef<number | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -59,7 +71,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   useEffect(() => () => {
     cancelCleanup();
     if (reveal.current) {
-      reveal.current.skipTransition();
+      reveal.current.transition.skipTransition();
       clearReveal();
     }
   }, []);
@@ -75,10 +87,8 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
         const next: Theme = requested.current.theme === 'light' ? 'dark' : 'light';
         const request = { theme: next };
         requested.current = request;
-        if (reveal.current) {
-          reveal.current.skipTransition();
-          clearReveal();
-        }
+        const previous = reveal.current;
+        const stopReveal = () => { previous?.transition.skipTransition(); clearReveal(); };
         const commit = (prepare?: () => void) => {
           // A superseded activation or unmounted provider must not commit late.
           if (rootRef.current !== root || requested.current !== request) return;
@@ -97,32 +107,41 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
             }, FRAME_FALLBACK_MS);
           }
         };
-        if (root.dataset.theme === next) return;
+        if (root.dataset.theme === next) { stopReveal(); return; }
         if (motion !== 'full' || !document.startViewTransition ||
             window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+          stopReveal();
           commit();
           return;
         }
 
-        const box = button.getBoundingClientRect();
-        const x = box.left + box.width / 2;
-        const y = box.top + box.height / 2;
+        const currentRadius = revealedRadius(previous?.transition.currentClipPath);
+        const box = currentRadius === undefined ? button.getBoundingClientRect() : undefined;
+        const x = box ? box.left + box.width / 2 : previous!.x;
+        const y = box ? box.top + box.height / 2 : previous!.y;
         const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+        const from = currentRadius ?? (next === 'dark' ? 0 : radius);
+        const to = next === 'dark' ? radius : 0;
+        const duration = REVEAL_DURATION_MS * Math.min(1, Math.abs(to - from) / radius);
         const html = document.documentElement;
         const circle = (size: number) => `circle(${size}px at ${x}px ${y}px)`;
+        // Join the next interval before the helper finishes the old one, so
+        // Automatic samples the whole connected sequence of actual motion.
         const probe = observeInFlight?.();
         try {
+          previous?.transition.skipTransition();
           const transition = startOutgoingViewTransition(() => commit(() => {
             html.dataset.viewTransition = 'theme';
             html.dataset.themeReveal = next;
-          }), { scope: 'theme', variables: {
-            '--theme-circle-from': next === 'dark' ? outsideCircle(x, y, 0) : circle(radius),
-            '--theme-circle-to': next === 'dark' ? outsideCircle(x, y, radius) : circle(0),
+          }), { scope: 'theme', retargetControl: button, variables: {
+            '--theme-circle-from': next === 'dark' ? outsideCircle(x, y, from) : circle(from),
+            '--theme-circle-to': next === 'dark' ? outsideCircle(x, y, to) : circle(to),
+            '--theme-circle-duration': `${duration}ms`,
           } });
           observeTransitionPlayback(transition, probe);
-          reveal.current = transition;
+          reveal.current = { transition, x, y };
           // Navigation may supersede a screenshot. Its own scope must survive this cleanup.
-          const release = () => { if (reveal.current === transition) clearReveal(); };
+          const release = () => { if (reveal.current?.transition === transition) clearReveal(); };
           void transition.finished.then(release, release);
         } catch {
           probe?.cancel();

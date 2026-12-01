@@ -4,6 +4,10 @@ export interface OutgoingViewTransition {
   readonly ready: Promise<void>;
   readonly updateCallbackDone: Promise<void>;
   readonly finished: Promise<void>;
+  // Only paint that is still visible can seed an interrupted reveal. An input
+  // may already have dismissed it to expose the live control's feedback.
+  readonly currentClipPath?: string;
+  constrainReadingViewport?(top: number, bottom: number): void;
   skipTransition(): void;
 }
 
@@ -17,6 +21,7 @@ let active: OutgoingViewTransition | undefined;
 export function startOutgoingViewTransition(update: () => void, options?: {
   readonly scope?: string;
   readonly variables?: Readonly<Record<string, string>>;
+  readonly retargetControl?: HTMLElement;
 }): OutgoingViewTransition {
   active?.skipTransition();
   const html = document.documentElement;
@@ -27,7 +32,13 @@ export function startOutgoingViewTransition(update: () => void, options?: {
   let rejectReady!: (reason: unknown) => void;
   const animations: Animation[] = [];
   const pictureAnimations: Animation[] = [];
-  const dismissPicture = () => { visual.host.style.opacity = '0'; };
+  const dismissPicture = (event: Event) => {
+    // A repeat activation will replace this picture with the complementary
+    // clip. Keep its current boundary until that synchronous replacement.
+    if ((event.type === 'click' || event.type === 'focusin') && event.target instanceof Node &&
+        options?.retargetControl?.contains(event.target)) return;
+    visual.host.style.opacity = '0';
+  };
   const inputEvents = ['click', 'input', 'focusin', 'wheel'] as const;
   const ready = new Promise<void>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
   const finished = new Promise<void>(resolve => { resolveFinished = resolve; });
@@ -47,6 +58,13 @@ export function startOutgoingViewTransition(update: () => void, options?: {
     ready,
     updateCallbackDone: Promise.resolve(),
     finished,
+    get currentClipPath() {
+      return !stopped && active === transition && visual.host.style.opacity !== '0'
+        ? getComputedStyle(visual.picture).clipPath : undefined;
+    },
+    constrainReadingViewport(top, bottom) {
+      if (!stopped) visual.constrainReadingViewport(top, bottom);
+    },
     skipTransition() {
       rejectReady(new Error('Decorative transition skipped'));
       for (const animation of animations) animation.cancel();
