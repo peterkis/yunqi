@@ -37,7 +37,7 @@ export function getPanelRoute(pathname: string, state?: unknown): PanelRouteView
   if (pathname === '/') return { id: '/yunqi/current', kind: 'segment', title: '当下运气' };
   const drilldown = drilldownRoutes.find((item) => matchPath(item.path, pathname));
   if (drilldown) {
-    if ((drilldown.id === 'calculate' || drilldown.id === 'inquiry') && state && typeof state === 'object' && 'fromAnnualYear' in state && typeof state.fromAnnualYear === 'number') {
+    if (drilldown.id === 'calculate' && state && typeof state === 'object' && 'fromAnnualYear' in state && typeof state.fromAnnualYear === 'number') {
       const origin = parseYearParam(String(state.fromAnnualYear));
       if (origin.ok) return { ...drilldown, kind: 'drilldown', backTo: `/yunqi/year/${origin.year}`, backState: { annualStep: annualStepFrom(state) } };
     }

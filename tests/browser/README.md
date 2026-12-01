@@ -350,3 +350,12 @@ successful hosted GitHub Actions run.
 Implementation references: [Playwright global setup and teardown](https://playwright.dev/docs/test-global-setup-teardown),
 [Playwright accessibility testing](https://playwright.dev/docs/accessibility-testing),
 and [axe Playwright integration](https://github.com/dequelabs/axe-core-npm/tree/develop/packages/playwright).
+
+`birth-cross-session` extends the history checks across cleared and replaced
+birth submissions. It opens a fresh excerpt before revisiting an invalidated
+history key, then verifies the default reading scope, independent Forward
+restoration, and the generic return focus. Initial and replacement comparisons
+also finish while their tab is hidden; twelve consecutive rAF samples check
+that the first revisit is fully opaque and does not remount a closing editor.
+All four paths run in full, reduced, and off motion modes at 400×640, using
+real Service responses and the existing URL/storage/network checks.

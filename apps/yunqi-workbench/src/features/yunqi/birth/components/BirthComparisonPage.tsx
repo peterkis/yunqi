@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
-import { Link, useLocation, useMatch, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useMatch, useNavigate, useNavigationType } from 'react-router-dom';
 import { Button } from '../../../../components/design/Button';
 import { InlineText } from '../../../../components/design/InlineText';
 import type { ConstitutionSessionProgress } from '../../../constitution/components/ConstitutionForm';
@@ -40,18 +40,27 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
   const { result, isPending: pending } = comparison;
   const reading = useMatch('/yunqi/birth/classics') !== null;
   const location = useLocation();
+  const navigationType = useNavigationType();
   const navigate = useNavigate();
   const readingLink = useRef<HTMLAnchorElement>(null);
   const wasReading = useRef(false);
   const resultSummary = useRef<HTMLParagraphElement>(null);
   const [revealResult, setRevealResult] = useState(false);
+  const resultVisible = useRef(visible && !reading);
   const readingOpener = useRef<HTMLAnchorElement | null>(null);
-  const [anchor, setAnchor] = useState<BirthPassageAnchor>();
+  const pendingReadingVisit = useRef<BirthReadingVisit | undefined>(undefined);
   // History keys identify UI visits only. Selections stay in this birth
   // session's memory and are discarded with its response, never serialized.
   const readingVisits = useRef(new Map<string, BirthReadingVisit>());
-  const readingVisit = readingVisits.current.get(location.key);
-  const readingAnchor = readingVisit ? readingVisit.anchor : anchor;
+  const [readingVersion, setReadingVersion] = useState(0);
+  // Only the explicit opening click can seed a new PUSH. A missing POP entry
+  // belongs to an invalidated session and starts with the default reading scope.
+  const readingVisit = readingVisits.current.get(location.key) ??
+    (navigationType === 'PUSH' ? pendingReadingVisit.current : undefined);
+  function openReading(event: MouseEvent<HTMLAnchorElement>, anchor?: BirthPassageAnchor) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    pendingReadingVisit.current = { anchor, opener: new WeakRef(event.currentTarget) };
+  }
   const [impact, setImpact] = useState<'clear' | { request: BirthSubmission; reference?: string }>();
   const completed = linkedProgress?.completed ?? 0;
   const assessmentLabel = linkedProgress?.reviewing ? '继续核对作答' : linkedProgress?.hasResult ? '查看本次测评结果'
@@ -62,7 +71,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
   const [leaving, setLeaving] = useState(false);
   const finishExit = useCallback(() => setLeaving(false), []);
   function closeEditor() {
-    setLeaving(editing && visible && !reading);
+    setLeaving(editing && resultVisible.current);
     setEditor(undefined);
   }
   const showForm = !result || editing;
@@ -86,7 +95,8 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
   }
   function clearSession() {
     readingVisits.current.clear();
-    setGuides({}); setAnchor(undefined); readingOpener.current = null; setLeaving(false);
+    setReadingVersion(version => version + 1);
+    setGuides({}); pendingReadingVisit.current = undefined; readingOpener.current = null; setLeaving(false);
     comparison.reset(); onDiscardAssessment(); setEditor(undefined); setSubmitted(undefined);
     setEntryVersion(version => version + 1);
     clearDraft();
@@ -108,11 +118,14 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
     if (!editor || pending) return;
     setDraft(editor.original); closeEditor(); setCleared(false); setComparisonDateChanged(false); comparison.resetStatus();
   }
-  useEffect(() => {
-    if (!visible || reading) {
+  useLayoutEffect(() => {
+    // Async completion uses the latest committed visibility, not the state
+    // captured when the request began in the input page or edit sheet.
+    resultVisible.current = visible && !reading;
+    if (!resultVisible.current) {
       setImpact(undefined);
-      // Returning to a retained result must capture fully legible content.
       setRevealResult(false);
+      setLeaving(false);
     }
   }, [visible, reading]);
   useEffect(() => { if (!visible && editing && !pending) cancelEdit(); }, [visible, editing, pending]);
@@ -146,9 +159,11 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
     const onSuccess = () => {
       sheetOpener.current = null;
       readingVisits.current.clear();
-      setGuides({}); setAnchor(undefined); readingOpener.current = null;
+      // A response can arrive while an old history entry is still mounted.
+      setReadingVersion(version => version + 1);
+      setGuides({}); pendingReadingVisit.current = undefined; readingOpener.current = null;
       setSubmitted(request);
-      setRevealResult(true);
+      setRevealResult(resultVisible.current);
       onDiscardAssessment();
       closeEditor();
     };
@@ -162,11 +177,12 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
     if (!reading || !result) return;
     let visit = readingVisits.current.get(location.key);
     if (!visit) {
-      visit = { anchor, opener: readingOpener.current ? new WeakRef(readingOpener.current) : undefined };
+      visit = readingVisit ?? {};
       readingVisits.current.set(location.key, visit);
     }
+    pendingReadingVisit.current = undefined;
     readingOpener.current = visit.opener?.deref() ?? null;
-  }, [location.key, reading, result, anchor]);
+  }, [location.key, reading, result, readingVisit]);
   useEffect(() => {
     if (wasReading.current && !reading && visible) (readingOpener.current ?? readingLink.current)?.focus({ preventScroll: true });
     wasReading.current = reading;
@@ -225,15 +241,13 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
             </div>
             {result.comparison.birthPrecision === 'year' && <Button variant="secondary" data-birth-complete="" onClick={event => openEditor(event, 'complete')}>补全生日后查看所处气与所处运</Button>}
             <section className="birth-excerpts" aria-label="先天原文线索">
-              <header className="birth-excerpts__header"><h3 className="birth-label">先天原文线索</h3><Link ref={readingLink} to="/yunqi/birth/classics" onClick={event => { setAnchor(undefined); readingOpener.current = event.currentTarget; }}>全部原文<svg className="birth-link-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg></Link></header>
+              <header className="birth-excerpts__header"><h3 className="birth-label">先天原文线索</h3><Link ref={readingLink} to="/yunqi/birth/classics" onClick={event => openReading(event)}>全部原文<svg className="birth-link-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg></Link></header>
               {result.candidates.map((candidate, index) => <div className="birth-excerpts__candidate" key={`${candidate.from.localTime}-${index}`}>
                 {result.comparison.ambiguous ? <h4 className="birth-label">{candidate.label}</h4> : null}
                 {candidate.excerpts.map((passage) => <div className="birth-excerpt reading-excerpt jade-card" data-element={passage.element} key={passage.id}>
                   <Link to="/yunqi/birth/classics" className="ds-quote-block__label birth-passage-link" data-return-focus={`birth-passage-${index}-${passage.id}`}
-                    aria-label={`读原文 · ${candidate.label} · ${passage.label}`} onClick={event => {
-                      readingOpener.current = event.currentTarget;
-                      setAnchor({ candidate: index, passage: passage.id, scope: passage.scope });
-                    }}>{passage.label}<span aria-hidden="true"> ›</span></Link>
+                    aria-label={`读原文 · ${candidate.label} · ${passage.label}`} onClick={event => openReading(event,
+                      { candidate: index, passage: passage.id, scope: passage.scope })}>{passage.label}<span aria-hidden="true"> ›</span></Link>
                   <QuoteBlock compact quote={passage.excerpt} source={passage.source} />
                 </div>)}
                 {candidate.excerpts.length === 0 ? <p className="birth-note">此范围暂未收录已核对原文。</p> : null}
@@ -254,7 +268,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
           </section>
         ) : null}
       </div>
-      {reading && (result ? <BirthClassicsView key={location.key} viewModel={result} anchor={readingAnchor} initialScope={readingVisit?.scope}
+      {reading && (result ? <BirthClassicsView key={`${readingVersion}:${location.key}`} viewModel={result} anchor={readingVisit?.anchor} initialScope={readingVisit?.scope}
         onScopeChange={scope => readingVisits.current.set(location.key, { ...readingVisits.current.get(location.key), scope })} /> : (
         <section className="birth-classics" aria-label="先天原文与释义">
           <p className="birth-note">本页尚无出生对照，请先填写出生资料。</p>

@@ -50,6 +50,35 @@ function returnButton() {
 }
 
 describe('birth classics history', () => {
+
+  it.each(['clear', 'replace'] as const)('does not lend a new session excerpt to an old history entry after %s', async action => {
+    const { user, client, back, forward } = setup();
+    await submit(user);
+    await user.click(excerpts().getByRole('link', { name: /读原文.*出生阶段原文 B/ }));
+    await user.click(returnButton());
+    if (action === 'clear') {
+      await user.click(summary().getByRole('button', { name: '清空本次资料' }));
+      const dialog = within(screen.getByRole('alertdialog', { name: '清空本次资料？' }));
+      await user.click(dialog.getByRole('button', { name: '确认清空' }));
+    } else {
+      await user.click(summary().getByRole('button', { name: '修改' }));
+    }
+    await submit(user, '1991-06-01');
+    await user.click(excerpts().getByRole('link', { name: /读原文.*年度原文 A/ }));
+    expect(readings().getByRole('heading', { name: '年度原文 A' })).toHaveFocus();
+    await user.click(back);
+    await user.click(back);
+    const restored = readings();
+    expect(restored.getByRole('button', { name: '出生阶段' })).toHaveAttribute('aria-pressed', 'true');
+    expect(restored.getByRole('heading', { name: '出生阶段原文 B' })).toBeVisible();
+    expect(restored.queryByRole('heading', { name: '年度原文 A' })).not.toBeInTheDocument();
+    await user.click(forward);
+    await user.click(forward);
+    expect(readings().getByRole('button', { name: '全年' })).toHaveAttribute('aria-pressed', 'true');
+    expect(readings().getByRole('heading', { name: '年度原文 A' })).toHaveFocus();
+    expect(client.compareBirth).toHaveBeenCalledTimes(2);
+  });
+
   it('restores A and B independently after page return pushes a new parent entry', async () => {
     const { user, client, back, forward } = setup();
     await submit(user);
