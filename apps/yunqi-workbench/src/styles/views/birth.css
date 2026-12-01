@@ -440,7 +440,7 @@
 .birth-impact[open] { --birth-modal-amount: 1; display: grid; place-items: center; }
 .birth-impact::backdrop { background: transparent; }
 .birth-impact__window {
-  position: relative; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-2);
+  position: relative; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-1);
   width: min(280px, 100%); min-height: 140px; padding: 16px 24px 14px;
   background: var(--surface-card); border-radius: 12px; box-shadow: 0 8px 24px rgb(18 20 28 / .25);
   opacity: var(--birth-modal-amount); transform: scale(calc(.9 + .1 * var(--birth-modal-amount)));

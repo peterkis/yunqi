@@ -90,12 +90,14 @@ for (const action of ['clear', 'replace']) {
     const confirm = dialog.getByRole('button', { name: action === 'clear' ? '确认清空' : '确认替换', exact: true });
     await expect(dialog.getByRole('button', { name: '取消', exact: true })).toBeFocused();
     await waitForAnimations(page);
+    const modalBounds = await dialog.locator('.birth-impact__window').boundingBox();
     const bounds = await confirm.evaluate(button => {
       const box = button.getBoundingClientRect();
       const x = box.x + box.width / 2, y = box.y + box.height / 2;
       return { ...box.toJSON(), x, y, hits: [-19, 19].map(offset => document.elementFromPoint(x, y + offset) === button) };
     });
-    await testInfo.attach(`birth-${action}-hit-area`, { body: JSON.stringify(bounds, null, 2), contentType: 'application/json' });
+    await testInfo.attach(`birth-${action}-hit-area`, { body: JSON.stringify({ ...bounds, modal: modalBounds }, null, 2), contentType: 'application/json' });
+    expect.soft(modalBounds, 'The 40px target stays within the centred 280×140 reference window').toEqual({ x: 60, y: 250, width: 280, height: 140 });
     expect.soft(bounds.height, 'Primary confirmation target follows the 40px control minimum').toBeGreaterThanOrEqual(40);
     expect(bounds.hits, 'Both edges of the minimum target belong to the confirmation button').toEqual([true, true]);
     // Use the real pointer at the lower edge, not locator.click() at its centre.
