@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { test, expect, loadCurrent, screenshot } from './fixtures.mjs';
-import { expectMotionDurations, expectTransitionDuration, expectImmediateFocusRing } from './motion-helpers.mjs';
+import { expectControlTransitions, expectMotionDurations, expectTransitionDuration, expectImmediateFocusRing, foundationControlTransitions } from './motion-helpers.mjs';
 import { expectTextContrast } from './visual-assertions.mjs';
 
 const disclosureDurations = level => level === 'full' ? Array(3).fill('0.18s') : [level === 'reduced' ? '0.12s' : '0s'];
@@ -64,7 +64,7 @@ for (const theme of ['light', 'dark']) {
       if (selector === '.current-more__chevron') {
         const level = await page.locator('.theme-root').getAttribute('data-motion');
         await expect(page.locator(selector).first()).toHaveCSS('transition-duration', level === 'full' ? '0.18s' : '0s');
-      } else await expectTransitionDuration(page, page.locator(selector).first(), 'fast');
+      } else await expectControlTransitions(page, page.locator(selector).first(), null);
     }
     const disclosure = page.locator('.current-all-stages');
     await disclosure.locator('summary').first().click();
@@ -128,10 +128,9 @@ for (const theme of ['light', 'dark']) {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto('/src/test/design-foundations.html');
     if (theme === 'dark') await page.getByRole('button', { name: '切换至深色主题' }).click();
-    const selectors = ['.ds-segmented-nav__link', '.ds-segmented-control > button', '.ds-scale-option', '.ds-scale-option__key'];
-    for (const selector of selectors) {
+    for (const [selector, fullOnlyProperty] of foundationControlTransitions) {
       const target = page.locator(selector).first();
-      await expectTransitionDuration(page, target, 'fast');
+      await expectControlTransitions(page, target, fullOnlyProperty);
       if (selector !== '.ds-scale-option__key') await expectImmediateFocusRing(page, target);
     }
     const summary = page.locator('.ds-quote-block__summary');
@@ -149,7 +148,9 @@ for (const theme of ['light', 'dark']) {
     await expect(fullQuote).toBeHidden();
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', motionMode === 'off' ? 'off' : 'reduced');
-    for (const selector of selectors) await expectTransitionDuration(page, page.locator(selector).first(), 'fast');
+    for (const [selector, fullOnlyProperty] of foundationControlTransitions) {
+      await expectControlTransitions(page, page.locator(selector).first(), fullOnlyProperty);
+    }
     await expectMotionDurations(page);
     await expect(summary).toHaveCSS('transition-duration', '0s');
     if (await page.evaluate(() => CSS.supports('interpolate-size', 'allow-keywords'))) {

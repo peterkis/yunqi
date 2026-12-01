@@ -50,20 +50,35 @@ export async function observeOffAction(page, trigger, ready) {
   }, { trigger, ready });
 }
 
-export async function expectTransitionDuration(page, target, token = 'base', pressFeedback = false) {
+export async function expectTransitionDuration(page, target) {
   const level = await page.locator('.theme-root').getAttribute('data-motion');
-  const milliseconds = level === 'off' ? 0 : level === 'reduced' || token === 'fast' ? 120 : 180;
-  if (pressFeedback && level !== 'off') {
-    const properties = ['opacity', 'color', 'background-color', 'border-color', ...(level === 'full' ? ['transform'] : [])];
-    await expect.poll(() => target.evaluate(element => {
-      const style = getComputedStyle(element);
-      return { properties: style.transitionProperty.split(',').map(value => value.trim()),
-        durations: style.transitionDuration.split(',').map(value => Number.parseFloat(value) * 1000) };
-    })).toEqual({ properties, durations: [milliseconds, ...properties.slice(1).map(() => 120)] });
-  } else {
-    await expect.poll(() => target.evaluate(element => getComputedStyle(element).transitionDuration.split(',').map(value => Number.parseFloat(value) * 1000)))
-      .toEqual(Array(level === 'off' ? 1 : token === 'fast' ? level === 'full' ? 4 : 3 : 1).fill(milliseconds));
-  }
+  await expect(target).toHaveCSS('transition-duration', { full: '0.18s', reduced: '0.12s', off: '0s' }[level]);
+}
+
+// Segment labels keep three color transitions; their sibling indicator owns the spring.
+// Scale-option buttons also press, while their key badges animate their shadow.
+export const foundationControlTransitions = [
+  ['.ds-segmented-nav__link', null],
+  ['.ds-segmented-control > button', null],
+  ['.ds-scale-option', 'transform'],
+  ['.ds-scale-option__key', 'box-shadow'],
+];
+
+export async function expectControlTransitions(page, target, fullOnlyProperty) {
+  const level = await page.locator('.theme-root').getAttribute('data-motion');
+  const properties = ['background-color', 'border-color', 'color'];
+  if (level === 'full' && fullOnlyProperty) properties.push(fullOnlyProperty);
+  const expectedProperties = level === 'off' ? ['none'] : properties.sort();
+  await expect.poll(() => target.evaluate(element => {
+    const style = getComputedStyle(element);
+    return {
+      properties: style.transitionProperty.split(',').map(value => value.trim()).sort(),
+      durations: style.transitionDuration.split(',').map(value => value.trim()),
+    };
+  })).toEqual({
+    properties: expectedProperties,
+    durations: expectedProperties.map(() => level === 'off' ? '0s' : '0.12s'),
+  });
 }
 
 export async function expectMotionDurations(page, testInfo, name = 'motion-durations') {

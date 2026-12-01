@@ -1,4 +1,4 @@
-import { expectTransitionDuration } from './motion-helpers.mjs';
+import { expectControlTransitions, foundationControlTransitions } from './motion-helpers.mjs';
 import { readFileSync } from 'node:fs';
 import { test, expect, settle, screenshot, scanAccessibility, waitForAnimations } from './fixtures.mjs';
 
@@ -106,8 +106,8 @@ for (const theme of ['light', 'dark']) {
     await expect(quoteCard.getByText('文献线索，非个体发病预测。', { exact: true })).toHaveCount(1);
     await expect(quoteCard.locator('.ds-quote-block > :last-child')).toHaveText('文献线索，非个体发病预测。');
     await expect(quoteCard.locator('.ds-quote-block__notice')).toHaveCSS('font-size', '12px');
-    for (const selector of ['.ds-segmented-nav__link', '.ds-segmented-control > button', '.ds-scale-option', '.ds-scale-option__key']) {
-      await expectTransitionDuration(page, page.locator(selector).first(), 'fast');
+    for (const [selector, fullOnlyProperty] of foundationControlTransitions) {
+      await expectControlTransitions(page, page.locator(selector).first(), fullOnlyProperty);
     }
     await expect(page.locator('.ds-scale-option__key.num').first()).toHaveCSS('font-variant-numeric', 'tabular-nums');
     if (await page.evaluate(() => CSS.supports('text-spacing-trim', 'trim-start'))) {
