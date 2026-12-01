@@ -130,6 +130,13 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
 
   useEffect(() => cancelAdvance, []);
   useLayoutEffect(() => {
+    // A failed birth replacement can reveal the same question without a route change.
+    const heading = headingRef.current;
+    if (visible && heading && document.activeElement === heading.closest('main')) {
+      heading.focus({ preventScroll: true });
+    }
+  }, [visible]);
+  useLayoutEffect(() => {
     if (!visible) return;
     if (keepFocus.current) keepFocus.current = false;
     else if (sex !== '' && (!assessment || editing)) {

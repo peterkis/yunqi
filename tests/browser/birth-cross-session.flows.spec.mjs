@@ -80,6 +80,86 @@ for (const action of ['clear', 'replace']) {
   });
 }
 
+for (const action of ['clear', 'replace']) {
+  test(`birth ${action} cannot restore an old opener when both profiles share the excerpt`, async ({ page }) => {
+    await page.goto('/yunqi/birth');
+    await compareBirth(page, '1990-05-12');
+    const excerpt = page.getByRole('link', { name: /^读原文 · .* · 二之气 · 少阴之政$/ });
+    const back = page.getByRole('button', { name: '返回', exact: true });
+    await excerpt.click();
+    await back.click();
+    await expect(excerpt).toBeFocused();
+    if (action === 'clear') {
+      await page.getByRole('button', { name: '清空本次资料', exact: true }).click();
+      await page.getByRole('button', { name: '确认清空', exact: true }).click();
+    } else {
+      await page.getByRole('button', { name: '修改', exact: true }).click();
+    }
+    await compareBirth(page, '1990-05-13');
+    await excerpt.click();
+    await page.goBack();
+    await expect(excerpt).toBeFocused();
+    await page.goBack();
+    await expect(page.getByRole('region', { name: '先天原文与释义', exact: true })).toBeVisible();
+    if (action === 'clear') await back.click();
+    else await page.goBack();
+    await expect(page.getByRole('link', { name: '全部原文', exact: true })).toBeFocused();
+  });
+}
+
+for (const outcome of ['success', 'failure']) {
+  test(`pending birth replacement pauses the linked questionnaire until ${outcome}`, async ({ page, diagnostics }) => {
+    await page.goto('/yunqi/birth');
+    await compareBirth(page, '1990-05-12');
+    await page.getByRole('button', { name: '开始体质测评', exact: true }).click();
+    const male = page.getByRole('radio', { name: '男性量表', exact: true });
+    const choices = page.locator('.constitution-question-screen:visible').getByRole('radio');
+    await male.click();
+    await expect(choices.first()).toBeVisible();
+    if (outcome === 'failure') {
+      await choices.first().click();
+      await expect(page.locator('.constitution-position:visible')).toHaveText(/1\s*\/\s*26/);
+      diagnostics.allowHttpFailure('/api/v1/yunqi/learning/birth-comparison', 503);
+    }
+    await page.getByRole('link', { name: '先天对照', exact: true }).click();
+    await page.getByRole('button', { name: '修改', exact: true }).click();
+    await fillBirthDate(page, '1991-06-01');
+    const held = Promise.withResolvers();
+    const arrived = Promise.withResolvers();
+    await page.route('**/learning/birth-comparison', async route => {
+      arrived.resolve();
+      await held.promise;
+      if (outcome === 'success') await route.continue();
+      else await route.fulfill({ status: 503, json: {} });
+    }, { times: 1 });
+    try {
+      await page.getByRole('button', { name: '确认并对照', exact: true }).click();
+      if (outcome === 'failure') await page.getByRole('button', { name: '确认替换', exact: true }).click();
+      await arrived.promise;
+      await page.goBack();
+      await expect(page).toHaveURL(/\/yunqi\/constitution(?:\?motion=off)?$/);
+      await expect(choices).toHaveCount(0);
+      await expect(page.getByRole('status').filter({ hasText: '正在替换出生资料' })).toBeVisible();
+      await page.keyboard.press('3');
+      held.resolve();
+      if (outcome === 'success') {
+        await expect(male).toBeVisible();
+        await page.getByRole('link', { name: '先天对照', exact: true }).click();
+        await expect(page.getByRole('group', { name: '出生资料摘要' })).toContainText('1991-06-01');
+      } else {
+        const progress = page.locator('.constitution-position:visible');
+        await expect(progress).toHaveText(/1\s*\/\s*26/);
+        await page.keyboard.press('3');
+        await expect(progress).toHaveText(/2\s*\/\s*26/);
+        await page.getByRole('link', { name: '先天对照', exact: true }).click();
+        await expect(page.getByRole('group', { name: '出生资料摘要' })).toContainText('1990-05-12');
+      }
+    } finally {
+      held.resolve();
+    }
+  });
+}
+
 for (const operation of ['initial', 'replacement']) {
   test(`birth ${operation} result completed in a hidden tab is fully opaque on its first revisit`, async ({ page, diagnostics }, testInfo) => {
     await page.goto('/yunqi/constitution');

@@ -43,7 +43,9 @@ export function AppRoutes() {
         linkedProgress={linkedProgress} onDiscardAssessment={discardAssessment} />
     </RetainedSession>
     <RetainedSession active={constitutionActive && !assessment}><ConstitutionPage /></RetainedSession>
-    {assessment && <RetainedSession key={answerSession} active={constitutionActive}>
+    {assessment && constitutionActive && birth.isPending &&
+      <p role="status" className="birth-note">正在替换出生资料，关联量表暂时无法作答。</p>}
+    {assessment && <RetainedSession key={answerSession} active={constitutionActive && !birth.isPending}>
       <BirthAssessmentSession comparison={assessment} onProgressChange={setLinkedProgress} />
     </RetainedSession>}
     <Routes>

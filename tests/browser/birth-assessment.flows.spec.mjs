@@ -244,8 +244,9 @@ test('birth overlay motion keeps the modal centred and the edit sheet follows th
   const modal = page.getByRole('alertdialog', { name: '清空本次资料？' });
   await expect(modal.getByRole('button', { name: '取消' })).toBeFocused();
   await expect(modal).toHaveCSS('background-color', 'rgba(18, 20, 28, 0.42)');
-  const box = await modal.locator('.birth-impact__window').boundingBox();
-  expect(box).toEqual({ x: 60, y: 250, width: 280, height: 140 });
+  // The scrim can round to its final alpha while the window is still scaling.
+  await expect.poll(() => modal.locator('.birth-impact__window').boundingBox())
+    .toEqual({ x: 60, y: 250, width: 280, height: 140 });
   await modal.getByRole('button', { name: '关闭确认框' }).click();
   await expect(clear).toBeFocused();
   await expect(page.getByRole('table').first()).toBeVisible();

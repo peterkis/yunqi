@@ -240,12 +240,13 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
               ))}
             </div>
             {result.comparison.birthPrecision === 'year' && <Button variant="secondary" data-birth-complete="" onClick={event => openEditor(event, 'complete')}>补全生日后查看所处气与所处运</Button>}
-            <section className="birth-excerpts" aria-label="先天原文线索">
+            {/* Return focus follows the actual link for the lifetime of this birth session. */}
+            <section key={readingVersion} className="birth-excerpts" aria-label="先天原文线索">
               <header className="birth-excerpts__header"><h3 className="birth-label">先天原文线索</h3><Link ref={readingLink} to="/yunqi/birth/classics" onClick={event => openReading(event)}>全部原文<svg className="birth-link-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg></Link></header>
               {result.candidates.map((candidate, index) => <div className="birth-excerpts__candidate" key={`${candidate.from.localTime}-${index}`}>
                 {result.comparison.ambiguous ? <h4 className="birth-label">{candidate.label}</h4> : null}
                 {candidate.excerpts.map((passage) => <div className="birth-excerpt reading-excerpt jade-card" data-element={passage.element} key={passage.id}>
-                  <Link to="/yunqi/birth/classics" className="ds-quote-block__label birth-passage-link" data-return-focus={`birth-passage-${index}-${passage.id}`}
+                  <Link to="/yunqi/birth/classics" className="ds-quote-block__label birth-passage-link"
                     aria-label={`读原文 · ${candidate.label} · ${passage.label}`} onClick={event => openReading(event,
                       { candidate: index, passage: passage.id, scope: passage.scope })}>{passage.label}<span aria-hidden="true"> ›</span></Link>
                   <QuoteBlock compact quote={passage.excerpt} source={passage.source} />
