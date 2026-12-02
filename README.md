@@ -1,8 +1,8 @@
 # 运气通 · TCM YunQi Lab
 
-运气通是面向院内医生的五运六气学习与计算工具，可查看全年和当前阶段的运气、对照出生时令、阅读经典原文，以及完成体质量表。Windows x64 桌面版 **0.2.3** 可离线使用。规则、历法与评分已从 Node.js / Fastify 伴随进程迁入 **Tauri 2 主程序中的 Rust 引擎**。React 工作台继续使用同一份界面与版本化业务契约。
+运气通是面向院内医生的五运六气学习与计算工具，可查看全年和当前阶段的运气、对照出生时令、阅读经典原文，以及完成体质量表。Windows x64 桌面版 **0.2.4** 可离线使用。规则、历法与评分已从 Node.js / Fastify 伴随进程迁入 **Tauri 2 主程序中的 Rust 引擎**。React 工作台继续使用同一份界面与版本化业务契约。
 
-[Windows 安装与试用](desktop/README.md) · [0.2.3 安装包与校验值](docs/windows-0.2.3-fonts.md) · [新旧桌面实测](docs/windows-node-rust-comparison.md) · [项目协作指引](AGENTS.md)
+[Windows 安装与试用](desktop/README.md) · [0.2.4 安装包与校验值](docs/windows-0.2.4-runtime.md) · [新旧桌面实测](docs/windows-node-rust-comparison.md) · [项目协作指引](AGENTS.md)
 
 ## 运行方式与技术栈
 
@@ -16,7 +16,7 @@ Rust 历法依赖固定为 `tyme4rs 1.5.1`，原实现使用同一作者的 `tym
 
 ## Windows 安装与构建
 
-首次离线安装或需要补装 WebView2 时，使用完整包 `运气通_0.2.3_x64-setup.exe`（303.57 MiB）。终端已有 WebView2 145 或更高版本时，可使用 `运气通_0.2.3_x64-upgrade.exe`（22.95 MiB）。两个交付包包含相同的桌面程序，完整包另含微软 WebView2 x64 离线安装器。程序按当前 Windows 用户安装，安装后从开始菜单启动“运气通”。[本版发布记录与 SHA-256](docs/windows-0.2.3-fonts.md)
+首次离线安装或需要补装 WebView2 时，使用完整包 `运气通_0.2.4_x64-setup.exe`，随包提供 WebView2 Runtime 158.0.4370.45 x64 离线安装器。桌面兼容下限为 WebView2 147（147.0.0.0）；已有符合要求的运行时则复用。升级包不携带运行时，仅可用于符合下限的终端。程序按当前 Windows 用户安装，安装后从开始菜单启动“运气通”。[本版发布记录与 SHA-256](docs/windows-0.2.4-runtime.md)
 
 从源码构建完整离线包，需要 Windows x64、MSVC C++ 工具链、Windows SDK、Rust、Node.js、pnpm 10.32.1 和 PowerShell 7。在仓库根目录运行：
 
@@ -28,7 +28,7 @@ Rust 历法依赖固定为 `tyme4rs 1.5.1`，原实现使用同一作者的 `tym
 
 ## 迁移带来的变化
 
-**当前发布包对照。** 在同一台 Windows 电脑上，以 400×1020 展开窗口运行原 Node/Fastify 桌面版 0.1.10 和当前 Rust 版 0.2.3。两版均使用普通 Release，各启动 3 次、交替测量，未连接 DevTools 或 CDP。展开 40 秒后，全进程树私有工作集中位数从 **193.91 MiB 降至 118.94 MiB**，减少 **74.97 MiB（38.66%）**。这项比较包含移除 sidecar、WebView2 管理与字体加载等历次变化。旧版有一轮在 40 秒快照中未观察到 Node 子进程，该观测值保留在中位数中。旧桌面程序来自独立的 0.1.10 桌面工作树，业务差分则使用原仓库固定提交。逐轮数据及限制见[新旧桌面实测](docs/windows-node-rust-comparison.md)。
+**0.2.3 发布包历史对照。** 在同一台 Windows 电脑上，以 400×1020 展开窗口运行原 Node/Fastify 桌面版 0.1.10 和 Rust 版 0.2.3。两版均使用普通 Release，各启动 3 次、交替测量，未连接 DevTools 或 CDP。展开 40 秒后，全进程树私有工作集中位数从 **193.91 MiB 降至 118.94 MiB**，减少 **74.97 MiB（38.66%）**。这项比较包含移除 sidecar、WebView2 管理与字体加载等历次变化。旧版有一轮在 40 秒快照中未观察到 Node 子进程，该观测值保留在中位数中。旧桌面程序来自独立的 0.1.10 桌面工作树，业务差分则使用原仓库固定提交。逐轮数据及限制见[新旧桌面实测](docs/windows-node-rust-comparison.md)。
 
 **初次移植对照。** 0.1.10 与首次 Rust 移植版 0.2.0 曾在同一台 Windows 11 / WebView2 158 电脑上交替测试，每版启动 3 次。以下数值来自此次独立实验，首页就绪要求已渲染且实际年度查询成功返回。
 

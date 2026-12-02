@@ -1,6 +1,6 @@
 {
   "productName": "运气通",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "identifier": "cn.yunqi.offlinepilot",
   "build": {
     "frontendDist": "../../apps/yunqi-workbench/dist"

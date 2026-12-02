@@ -1,6 +1,6 @@
 [package]
 name = "yunqi-sidebar"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2021"
 description = "运气通 Windows 离线侧栏"
 license = "LicenseRef-Proprietary"
