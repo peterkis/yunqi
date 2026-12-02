@@ -73,7 +73,7 @@ export function CurrentYunQiPage({ viewModel, learning }: CurrentYunQiPageProps)
           <StageTimeline kind="movement" steps={learning.movements} currentStepIndex={movement.index} />
         </details></li>
 
-        <li><Link className="current-more__row" to={`/yunqi/year/${summary.year}`}>年度详情<MoreRowChevron /></Link></li>
+        <li><Link className="current-more__row" to={`/yunqi/year/${summary.year}`} state={{ annualStep: currentStep.index }}>年度详情<MoreRowChevron /></Link></li>
         <li><Link className="current-more__row" to="/yunqi/calculate">指定时点<MoreRowChevron /></Link></li>
 
         <li><details className="current-disclosure current-technical">

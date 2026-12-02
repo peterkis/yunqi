@@ -1,34 +1,64 @@
 import { act, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { updateWithViewTransition } from './navigation-transition';
+import { slideFade, updateWithViewTransition } from './navigation-transition';
+import * as outgoing from '../lib/outgoing-view-transition';
 
 const original = Object.getOwnPropertyDescriptor(document, 'startViewTransition');
 afterEach(() => {
+  vi.restoreAllMocks();
   if (original) Object.defineProperty(document, 'startViewTransition', original);
   else Reflect.deleteProperty(document, 'startViewTransition');
+  delete document.documentElement.dataset.viewTransition;
+  delete document.documentElement.dataset.navigationDirection;
 });
 function install(start: (callback: () => void) => unknown) {
-  Object.defineProperty(document, 'startViewTransition', { configurable: true, value: start });
+  Object.defineProperty(document, 'startViewTransition', { configurable: true, value: vi.fn() });
+  vi.spyOn(outgoing, 'startOutgoingViewTransition').mockImplementation(start as typeof outgoing.startOutgoingViewTransition);
 }
 
 describe('navigation transition guard', () => {
-  it('starts the in-flight probe before the snapshot and arms it only at ready without reading finished', async () => {
+  it.each(['navigation', 'slide-fade'])('constrains the old reading pane to both incoming boundaries after %s commits', async scope => {
+    const main = document.createElement('main');
+    main.id = 'workbench-content';
+    main.style.scrollPaddingBlockStart = '82px';
+    document.body.append(main);
+    const measure = vi.spyOn(main, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ y: 20, width: 400, height: 512 }));
+    let ready!: () => void;
+    const constrainReadingViewport = vi.fn();
+    install(callback => {
+      callback();
+      return { ready: new Promise<void>(resolve => { ready = resolve; }), updateCallbackDone: Promise.resolve(),
+        finished: new Promise<void>(() => {}), constrainReadingViewport };
+    });
+    try {
+      if (scope === 'navigation') updateWithViewTransition(vi.fn(), 'full');
+      else slideFade(vi.fn(), 'full', 'backward');
+      expect(constrainReadingViewport).not.toHaveBeenCalled();
+      expect(measure).not.toHaveBeenCalled();
+      ready(); await Promise.resolve();
+      expect(constrainReadingViewport).toHaveBeenCalledExactlyOnceWith(102, 532);
+      expect(measure).toHaveBeenCalledOnce();
+    } finally { main.remove(); }
+  });
+
+  it('commits before playback and hands the actual finish signal to the probe only at ready', async () => {
     const calls: string[] = [];
     let ready!: () => void;
+    const finished = new Promise<void>(() => {});
     const probe = { markActive: vi.fn(() => calls.push('active')), cancel: vi.fn() };
     const onStart = vi.fn(() => { calls.push('probe'); return probe; });
     install(callback => {
       calls.push('snapshot'); callback();
       return { ready: new Promise<void>(resolve => { ready = resolve; }), updateCallbackDone: Promise.resolve(),
-        get finished() { throw new Error('must not read finished'); } };
+        get finished() { calls.push('playback'); return finished; } };
     });
     updateWithViewTransition(() => calls.push('commit'), 'full', { onStart });
     // The commit alone does not start the countdown: preparation may outlast it.
     expect(calls).toEqual(['probe', 'snapshot', 'commit']);
     ready(); await Promise.resolve();
-    expect(calls).toEqual(['probe', 'snapshot', 'commit', 'active']);
-    expect(probe.markActive).toHaveBeenCalledOnce();
+    expect(calls).toEqual(['probe', 'snapshot', 'commit', 'playback', 'active']);
+    expect(probe.markActive).toHaveBeenCalledExactlyOnceWith(finished);
     expect(onStart).toHaveBeenCalledOnce(); expect(probe.cancel).not.toHaveBeenCalled();
   });
 

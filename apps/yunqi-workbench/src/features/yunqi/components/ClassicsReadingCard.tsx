@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, type Ref } from 'react';
 import { InlineText } from '../../../components/design/InlineText';
 import { SourceCitation } from '../../../components/design/SourceCitation';
 import type { ClassicsCardViewModel } from '../presentation/map-classics';
@@ -10,11 +10,11 @@ function OriginalText({ children }: { readonly children: string }) {
   </blockquote>;
 }
 
-export function ClassicsReadingCard({ reading }: { readonly reading: ClassicsCardViewModel }) {
+export function ClassicsReadingCard({ reading, headingRef }: { readonly reading: ClassicsCardViewModel; readonly headingRef?: Ref<HTMLHeadingElement> }) {
   const id = useId();
   return <article className={`classics-card${reading.isCurrent ? ' classics-card--current' : ''}`} aria-labelledby={`${id}-heading`}>
     <header className="classics-card__header">
-      <h3 id={`${id}-heading`}><InlineText>{reading.heading}</InlineText></h3>
+      <h3 ref={headingRef} tabIndex={headingRef ? -1 : undefined} id={`${id}-heading`}><InlineText>{reading.heading}</InlineText></h3>
       <span className={`classics-card__badge${reading.isCurrent ? ' classics-card__badge--current' : ''}`}>
         {reading.isCurrent ? <span className="classics-card__dot" aria-hidden="true" /> : null}
         {reading.badge}

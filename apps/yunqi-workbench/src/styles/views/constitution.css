@@ -163,6 +163,7 @@
   inset: calc(-1 * var(--constitution-hairline));
   z-index: -1;
   overflow: hidden;
+  container-type: size;
   border-radius: inherit;
   pointer-events: none;
   color: var(--accent);
@@ -170,23 +171,28 @@
     color-mix(in srgb, currentColor 16%, transparent),
     color-mix(in srgb, currentColor 6%, transparent) 48%, transparent);
 }
-.constitution-edition-art[data-edition="female"] { color: var(--element-earth); }
+.constitution-edition-art[data-edition="female"] {
+  color: var(--element-earth);
+  /* Venus is narrower and its cross sits lower within the shared viewBox. */
+  --edition-hover-scale: 4.25;
+  --edition-hover-y: 20cqh;
+}
 .constitution-edition-art svg {
   position: absolute;
-  inset-block-start: calc(-1 * var(--space-1));
-  inset-inline-end: var(--space-0_5);
-  width: min(44%, calc(3 * var(--space-6)));
-  height: auto;
-  max-height: 44%;
+  left: 79%;
+  top: 18%;
+  width: 40cqmax;
+  height: 40cqmax;
+  translate: -50% -50%;
   opacity: .13;
 }
 /* MotionProvider resolves system preferences and the explicit app setting. */
 @media (hover: hover) and (pointer: fine) {
   [data-motion="full"] .constitution-edition-art svg {
-    transition: transform var(--motion-slow) var(--ease-standard);
+    transition: transform var(--motion-emphasis) var(--ease-standard);
   }
   [data-motion="full"] .constitution-sex button:hover .constitution-edition-art svg {
-    transform: translate(calc(-1 * var(--space-1)), var(--space-0_5)) scale(1.1);
+    transform: translate(-29cqw, var(--edition-hover-y, 32cqh)) scale(var(--edition-hover-scale, 3.5));
   }
 }
 @media (prefers-contrast: more), (forced-colors: active) {
@@ -239,15 +245,21 @@
 }
 .constitution-sex-confirmation {
   position: absolute; z-index: var(--z-popover); inset-inline: 0; top: calc(100% + var(--space-1));
-  display: flex; align-items: center; gap: var(--space-1_5); box-sizing: border-box;
+  align-items: center; gap: var(--space-1_5); box-sizing: border-box;
   padding: var(--space-1_5) var(--space-2) var(--space-1_5) var(--space-3);
   border: var(--constitution-hairline) solid color-mix(in srgb, var(--confirm-hud-text) 12%, transparent);
   border-radius: var(--radius-full); background: var(--confirm-hud-surface); color: var(--confirm-hud-text);
   box-shadow: var(--shadow-float), var(--shadow-pill); transform-origin: 36% top;
   font-size: var(--ts-body);
 }
-.constitution-sex-confirmation[hidden] { display: none; pointer-events: none; }
-.constitution-context:has(.constitution-sex-confirmation) { overflow: visible; }
+.constitution-sex-confirmation[popover] {
+  position: fixed; position-anchor: --constitution-progress; inset: auto; margin: 0; width: auto;
+  top: calc(anchor(bottom) + var(--space-1)); left: anchor(left); right: anchor(right);
+}
+.constitution-sex-confirmation:popover-open { display: flex; }
+.constitution-sex-confirmation:not([popover],[hidden]) { display: flex; }
+.constitution-context:has(.constitution-sex-confirmation:not([popover])) { overflow: visible; }
+.constitution-sex-confirmation[popover]:not(:popover-open) { pointer-events: none; }
 .constitution-sex-confirmation p {
   display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 0;
   margin: 0; font-variant-numeric: tabular-nums;
@@ -270,8 +282,11 @@
 .constitution-sex-confirmation__confirm:hover { filter: brightness(.94); }
 @container workbench (width < 360px) {
   .constitution-sex-confirmation {
-    inset-inline: calc(-1 * var(--space-2)); gap: var(--space-1); padding-inline: var(--space-2);
-    font-size: var(--ts-small);
+    gap: var(--space-1); padding-inline: var(--space-2); font-size: var(--ts-small);
+  }
+  .constitution-sex-confirmation:not([popover]) { inset-inline: calc(-1 * var(--space-2)); }
+  .constitution-sex-confirmation[popover] {
+    left: calc(anchor(left) - var(--space-2)); right: calc(anchor(right) - var(--space-2));
   }
   .constitution-sex-confirmation p { gap: var(--space-1_5); }
 }
@@ -281,7 +296,7 @@
 }
 .constitution-meta,
 .constitution-session-footer { margin: 0; color: var(--ink-tertiary); font-size: var(--ts-small); line-height: var(--type-caption-line); }
-.constitution-progress-header { position: relative; display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); color: var(--ink-tertiary); font-size: var(--ts-small); }
+.constitution-progress-header { anchor-name: --constitution-progress; anchor-scope: --constitution-progress; position: relative; display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); color: var(--ink-tertiary); font-size: var(--ts-small); }
 .constitution-position { flex: none; font-variant-numeric: tabular-nums; }
 .constitution-position b { color: var(--ink-primary); font-size: var(--ts-body); font-weight: var(--type-body-strong-weight); }
 .constitution-dimensions { padding: var(--space-2_5) var(--space-3) var(--space-3); border-top: var(--constitution-hairline) solid var(--border-subtle); }
@@ -293,6 +308,12 @@
 .constitution-dimension-track { width: 100%; height: calc(var(--space-0_5) + var(--constitution-hairline)); overflow: hidden; border-radius: var(--space-0_5); background: var(--surface-sunken); }
 .constitution-dimension-track > span { display: block; width: var(--constitution-progress); height: 100%; background: var(--accent); }
 .constitution-question-header { padding: var(--space-4_5) var(--space-4_5) var(--space-4); border-radius: var(--radius-lg); background: var(--accent); color: var(--accent-on); }
+.constitution-question-screen, .constitution-prompt-slot { scroll-margin-block: var(--space-2); }
+.constitution-prompt-slot { display: grid; grid-template-columns: minmax(0, 1fr); }
+.constitution-prompt-slot > * { grid-area: 1 / 1; align-self: start; }
+.constitution-prompt-slot > [data-prompt] { visibility: hidden; pointer-events: none; user-select: none; }
+.constitution-prompt-slot > [data-prompt]::before { content: attr(data-prompt); }
+.constitution-prompt-slot > [data-prompt],
 .constitution-question-title { margin: 0; color: var(--accent-on); font-family: var(--font-serif); font-size: var(--ts-title); font-weight: var(--ts-title-weight); line-height: var(--type-question-line); }
 .constitution-question-header .constitution-meta { margin-top: var(--space-1_5); color: var(--accent-on); opacity: .85; }
 .constitution-question-shortcuts { display: block; white-space: nowrap; }
@@ -440,10 +461,12 @@
 .constitution-chart-header h4, .constitution-reference-card > h4 {
   font-size: var(--ts-body); color: var(--ink-primary); font-weight: var(--type-title-weight); letter-spacing: normal;
 }
-.constitution-chart-plot {
+.constitution-score-card {
   --constitution-chart-label: calc(var(--control-height) + var(--space-3));
   --constitution-chart-score: var(--input-height);
   --constitution-chart-gap: var(--space-2_5);
+}
+.constitution-chart-plot {
   position: relative;
   isolation: isolate;
   margin-top: var(--space-2);
@@ -519,3 +542,29 @@
 /* These headings receive focus to announce a question or result. */
 :is(.constitution-question-title, .constitution-result-title)[tabindex="-1"]:focus { outline: none; }
 .birth-constitution { margin-top: var(--space-3); }
+
+.constitution-question-number { display: block; margin-block-end: var(--space-1); font-size: var(--ts-small); font-variant-numeric: tabular-nums; }
+.constitution-dimension-toggle {
+  display: inline-flex; align-items: center; gap: var(--space-0_5); min-height: var(--segment-height);
+  padding: 0 var(--space-1) 0 0; border: 0; color: var(--accent); font: inherit; background: transparent;
+}
+.constitution-dimension-toggle svg { width: var(--ts-small); height: var(--ts-small); }
+.constitution-dimension-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.constitution-balanced { margin-top: var(--space-2); padding-top: var(--space-2); border-top: var(--constitution-hairline) solid var(--border-subtle); }
+.constitution-balanced .constitution-bar-track::after {
+  content: ''; position: absolute; inset-inline-start: 60%; inset-block: calc(-1 * var(--space-1));
+  border-inline-start: var(--constitution-hairline) dashed var(--data-tick);
+}
+.constitution-balanced .constitution-meta { margin: var(--space-1) 0 var(--space-1_5); }
+.constitution-correction-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.constitution-answer-list { margin: 0; padding: 0 var(--space-3); list-style: none; border-radius: var(--radius-lg); background: var(--surface-card); }
+.constitution-answer-list li + li { border-top: var(--constitution-hairline) solid var(--border-subtle); }
+.constitution-answer-list button {
+  display: grid; align-items: center; grid-template-columns: max-content minmax(0, 1fr) max-content var(--space-4);
+  width: 100%; min-height: var(--option-height); gap: var(--space-2); padding: var(--space-2) 0;
+  background: transparent; border: 0; text-align: start; color: var(--ink-primary); font: inherit;
+}
+.constitution-answer-list button:hover { background: var(--surface-sunken); }
+.constitution-answer-list strong { color: var(--accent); font-size: var(--ts-small); }
+.constitution-answer-list .num { color: var(--ink-secondary); font-size: var(--ts-small); }
+.constitution-answer-list svg { width: var(--space-4); height: var(--space-4); color: var(--ink-secondary); }

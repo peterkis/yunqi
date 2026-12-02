@@ -18,7 +18,7 @@ async function submitBirth(user: ReturnType<typeof userEvent.setup>) {
 }
 
 async function openAssessment(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: '同时测评体质' }));
+  await user.click(screen.getByRole('button', { name: '开始体质测评' }));
   expect(screen.getByRole('link', { name: '体质量表' })).toHaveAttribute('aria-current', 'page');
   return screen.findByRole('form', { name: '中医体质量表' });
 }
@@ -104,7 +104,7 @@ describe('birth comparison assessment session', () => {
     const end = screen.getByRole('button', { name: '结束并销毁' });
     if (activation === 'keyboard') {
       // Chromium covers summary traversal; jsdom starts at the first action.
-      screen.getByRole('button', { name: '返回修改' }).focus();
+      screen.getByRole('button', { name: '核对作答' }).focus();
       await user.tab();
       expect(end).toHaveFocus();
       await user.keyboard('{Enter}');
@@ -126,7 +126,7 @@ describe('birth comparison assessment session', () => {
     expect(client.assessConstitution).toHaveBeenCalledOnce();
   });
 
-  it.each(['date', 'time', 'known-time', 'clear', 'resubmit'] as const)('discards the answer session after %s changes the comparison', async (action) => {
+  it.each(['date', 'time', 'known-time', 'clear'] as const)('discards the answer session after %s changes the comparison', async (action) => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const client = createClientStub({ compareBirth: vi.fn().mockResolvedValue({ ...createBirthComparisonDto(), birthPrecision: 'time' }) });
     render(<AppRoutes />, { wrapper: createTestWrapper(client, '/yunqi/birth') });
@@ -152,10 +152,13 @@ describe('birth comparison assessment session', () => {
     if (action === 'time') fireEvent.change(screen.getByLabelText('出生时刻', { exact: true }), { target: { value: '09:31' } });
     if (action === 'known-time') await user.click(screen.getByRole('button', { name: '时刻不详' }));
     if (action === 'clear') await user.click(screen.getByRole('button', { name: '清空本次资料' }));
-    if (action === 'resubmit') await user.click(screen.getByRole('button', { name: '确认并对照' }));
-    expect(screen.queryByRole('form', { name: '中医体质量表' })).not.toBeInTheDocument();
-    if (action !== 'resubmit') {
-      if (action === 'clear') await fillBirthDate('1991-06-13');
+    else await user.click(screen.getByRole('button', { name: '确认并对照' }));
+    const warning = screen.getByRole('alertdialog');
+    expect(warning).toHaveAccessibleDescription(/关联量表已答的 1 题/);
+    expect(within(warning).getByRole('button', { name: '取消' })).toHaveFocus();
+    await user.click(within(warning).getByRole('button', { name: action === 'clear' ? '确认清空' : '确认替换' }));
+    if (action === 'clear') {
+      await fillBirthDate('1991-06-13');
       await user.click(screen.getByRole('button', { name: '确认并对照' }));
     }
     await screen.findByRole('region', { name: '出生与当前运气对照结果' });
@@ -166,7 +169,34 @@ describe('birth comparison assessment session', () => {
     expect(client.assessConstitution).not.toHaveBeenCalled();
   });
 
-  it.each(['edit-birth', 'end', 'clear', 'resubmit'] as const)('does not revive a previous score after %s ends its local session', async (action) => {
+  it('protects a finished questionnaire on cancellation and reuses the session for unchanged birth data', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const client = createClientStub();
+    render(<AppRoutes />, { wrapper: createTestWrapper(client, '/yunqi/birth') });
+    await submitBirth(user);
+    await completeAssessment(user, await openAssessment(user));
+    const scored = await screen.findByRole('region', { name: '体质测评结果' });
+    await user.click(screen.getByRole('link', { name: '先天对照' }));
+    const clear = screen.getByRole('button', { name: '清空本次资料' });
+    await user.click(clear);
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('已答的 8 题');
+    await user.keyboard('{Escape}');
+    expect(clear).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: '修改' }));
+    await fillBirthDate('1990-05-13');
+    await user.click(screen.getByRole('button', { name: '确认并对照' }));
+    await user.click(screen.getByRole('button', { name: '取消' }));
+    expect(screen.getByRole('dialog', { name: '修改出生信息' })).toBeVisible();
+    expect(screen.getByRole('textbox', { name: '日' })).toHaveValue('13');
+    await fillBirthDate('1990-05-12');
+    await user.click(screen.getByRole('button', { name: '确认并对照' }));
+    expect(client.compareBirth).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole('button', { name: '查看本次测评结果' }));
+    expect(scored).toBeVisible();
+    expect(client.assessConstitution).toHaveBeenCalledOnce();
+  });
+
+  it.each(['edit-birth', 'end', 'clear'] as const)('does not revive a previous score after %s ends its local session', async (action) => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     let resolveScore!: (value: ReturnType<typeof createAssessmentDto>) => void;
     const client = createClientStub({ assessConstitution: vi.fn(() => new Promise<ReturnType<typeof createAssessmentDto>>((resolve) => { resolveScore = resolve; })) });
@@ -176,10 +206,9 @@ describe('birth comparison assessment session', () => {
     await waitFor(() => expect(client.assessConstitution).toHaveBeenCalledOnce());
     expect(screen.getByRole('status')).toHaveTextContent('正在按量表规则计分');
     if (action !== 'end') await user.click(screen.getByRole('link', { name: '先天对照' }));
-    if (action === 'edit-birth' || action === 'resubmit') {
+    if (action === 'edit-birth') {
       await user.click(screen.getByRole('button', { name: '修改' }));
       expect(screen.getByRole('textbox', { name: '年' })).toHaveValue('1990');
-      if (action === 'resubmit') await fillBirthDate('1990-05-12');
     }
     if (action === 'edit-birth') await fillBirthDate('1992-08-09');
     if (action === 'end') {
@@ -188,11 +217,15 @@ describe('birth comparison assessment session', () => {
       expect(screen.getByRole('radio', { name: '男性量表' })).toHaveFocus();
       await user.click(screen.getByRole('link', { name: '先天对照' }));
     }
-    if (action === 'clear') await user.click(screen.getByRole('button', { name: '清空本次资料' }));
-    if (action === 'resubmit') await user.click(screen.getByRole('button', { name: '确认并对照' }));
-    expect(screen.queryByRole('form', { name: '中医体质量表' })).not.toBeInTheDocument();
-    if (action === 'clear') await fillBirthDate('1993-05-14');
-    if (action === 'clear' || action === 'edit-birth') await user.click(screen.getByRole('button', { name: '确认并对照' }));
+    if (action === 'clear') {
+      await user.click(screen.getByRole('button', { name: '清空本次资料' }));
+      await user.click(screen.getByRole('button', { name: '确认清空' }));
+      await fillBirthDate('1993-05-14');
+      await user.click(screen.getByRole('button', { name: '确认并对照' }));
+    } else if (action === 'edit-birth') {
+      await user.click(screen.getByRole('button', { name: '确认并对照' }));
+      await user.click(screen.getByRole('button', { name: '确认替换' }));
+    }
     await screen.findByRole('region', { name: '出生与当前运气对照结果' });
     const fresh = await openAssessment(user);
     await act(async () => { resolveScore(createAssessmentDto()); });
@@ -206,7 +239,7 @@ describe('birth comparison assessment session', () => {
     const client = createClientStub({ getConstitutionQuestionnaire: vi.fn().mockRejectedValueOnce(new Error('private questionnaire error')).mockResolvedValueOnce(createQuestionnaireDto()) });
     render(<AppRoutes />, { wrapper: createTestWrapper(client, '/yunqi/birth') });
     const comparison = await submitBirth(user);
-    await user.click(screen.getByRole('button', { name: '同时测评体质' }));
+    await user.click(screen.getByRole('button', { name: '开始体质测评' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('体质量表加载失败');
     expect(comparison).not.toBeVisible();
     expect(screen.queryByText(/private questionnaire/)).not.toBeInTheDocument();
@@ -224,14 +257,14 @@ describe('birth comparison assessment session', () => {
     await submitBirth(user);
     await completeAssessment(user, await openAssessment(user));
     const result = await screen.findByRole('region', { name: '体质测评结果' });
-    expect(screen.getByRole('button', { name: '返回修改' }).closest('.panel-shell__actions')).not.toBeNull();
+    expect(screen.getByRole('button', { name: '核对作答' }).closest('.panel-shell__actions')).not.toBeNull();
     await user.click(screen.getByRole('button', { name: '返回' }));
     await user.click(screen.getByRole('link', { name: '先天对照' }));
     await user.click(screen.getByRole('button', { name: '修改' }));
     expect(result).not.toBeVisible();
     expect(screen.getByRole('button', { name: '确认并对照' }).closest('form')).not.toBeNull();
     expect(screen.queryByRole('button', { name: '结束并销毁' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '返回修改' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '核对作答' })).not.toBeInTheDocument();
     expect(document.querySelectorAll('.ds-button--primary')).toHaveLength(1);
     expect(screen.getByRole('navigation', { name: '工作台导航' })).toBeVisible();
   });
@@ -241,17 +274,18 @@ describe('birth comparison assessment session', () => {
     const client = createClientStub({ getConstitutionQuestionnaire: vi.fn(() => new Promise<ReturnType<typeof createQuestionnaireDto>>((_, fail) => { reject = fail; })) });
     render(<AppRoutes />, { wrapper: createTestWrapper(client, '/yunqi/birth') });
     await submitBirth(user);
-    await user.click(screen.getByRole('button', { name: '同时测评体质' }));
+    await user.click(screen.getByRole('button', { name: '开始体质测评' }));
     expect(await screen.findByRole('status')).toHaveTextContent('正在加载体质量表');
     expect(screen.queryByRole('button', { name: '结束并销毁' })).not.toBeInTheDocument();
     expect(document.querySelector('footer.constitution-session-footer')).toBeVisible();
     await user.click(screen.getByRole('link', { name: '先天对照' }));
     expect(screen.getByRole('region', { name: '出生与当前运气对照结果' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: '清空本次资料' }));
+    await user.click(screen.getByRole('button', { name: '确认清空' }));
     await act(async () => { reject(new Error('private questionnaire failure')); });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await submitBirth(user);
-    await user.click(screen.getByRole('button', { name: '同时测评体质' }));
+    await user.click(screen.getByRole('button', { name: '开始体质测评' }));
     await act(async () => { reject(new Error('private questionnaire failure')); });
     expect(await screen.findByRole('alert')).toHaveTextContent('体质量表加载失败');
     expect(screen.queryByRole('button', { name: '结束并销毁' })).not.toBeInTheDocument();
@@ -259,6 +293,7 @@ describe('birth comparison assessment session', () => {
     await user.click(screen.getByRole('link', { name: '先天对照' }));
     expect(screen.getByRole('region', { name: '出生与当前运气对照结果' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: '清空本次资料' }));
+    await user.click(screen.getByRole('button', { name: '确认清空' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -278,13 +313,14 @@ describe('birth comparison assessment session', () => {
     // cache stale explicitly, then exercise the real reopening/refetch path.
     await user.click(screen.getByRole('link', { name: '先天对照' }));
     await queryClient.invalidateQueries({ queryKey: ['constitution', 'questionnaire'], refetchType: 'none' });
-    await user.click(screen.getByRole('button', { name: '同时测评体质' }));
+    await user.click(screen.getByRole('button', { name: '开始体质测评' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('体质量表加载失败');
     expect(screen.queryByRole('button', { name: '结束并销毁' })).not.toBeInTheDocument();
     expect(document.querySelector('footer.constitution-session-footer')).toBeVisible();
     await user.click(screen.getByRole('link', { name: '先天对照' }));
     expect(screen.getByRole('region', { name: '出生与当前运气对照结果' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: '清空本次资料' }));
+    await user.click(screen.getByRole('button', { name: '确认清空' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 

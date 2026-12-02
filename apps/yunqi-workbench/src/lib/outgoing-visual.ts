@@ -1,0 +1,212 @@
+import { pruneClosedDisclosureBodies } from './outgoing-closed-disclosures';
+import { boundOutgoingLayout } from './outgoing-layout';
+import { freezeNativeDisclosures } from './outgoing-native-disclosure';
+
+// A short-lived paint-only copy. Its closed shadow tree isolates IDs, form
+// controls and DOM queries from the live React tree. Shared local styles and
+// bounded reading branches keep preparation limited to the visible picture.
+const sheets = new WeakMap<CSSStyleSheet, CSSStyleSheet>();
+const SCROLLERS = 'main, [data-panel-scroll], .birth-entry--sheet, textarea, select';
+const HIDDEN_SESSION = '.retained-session[hidden]';
+
+function snapshotStyles() {
+  return [...document.styleSheets].map(source => {
+    let copy = sheets.get(source);
+    if (!copy) {
+      copy = new CSSStyleSheet();
+      copy.replaceSync([...source.cssRules].map(rule => rule.cssText).join('\n'));
+      sheets.set(source, copy);
+    }
+    return copy;
+  });
+}
+
+// Prepare the same cache used by the synchronous interaction path. Request
+// optional idle work after load and an initial frame; an earlier interaction
+// or a browser without idle callbacks still prepares styles on demand.
+export function prepareOutgoingStylesOnIdle(): () => void {
+  if (typeof window.requestIdleCallback !== 'function'
+    || typeof window.requestAnimationFrame !== 'function'
+    || typeof CSSStyleSheet.prototype.replaceSync !== 'function') return () => {};
+  let stopped = false;
+  let frame: number | undefined;
+  let idle: number | undefined;
+  const afterLoad = () => {
+    frame = window.requestAnimationFrame(() => {
+      if (stopped) return;
+      idle = window.requestIdleCallback(() => {
+        if (stopped || document.hidden) return;
+        try { snapshotStyles(); } catch { /* Optional preparation cannot interrupt the live page. */ }
+      });
+    });
+  };
+  if (document.readyState === 'complete') afterLoad();
+  else window.addEventListener('load', afterLoad, { once: true });
+  return () => {
+    stopped = true;
+    window.removeEventListener('load', afterLoad);
+    if (frame !== undefined) window.cancelAnimationFrame(frame);
+    if (idle !== undefined) window.cancelIdleCallback(idle);
+  };
+}
+
+function counterpart(source: Element, copy: Element, node: Element): Element {
+  if (node === source) return copy;
+  const indexes: number[] = [];
+  for (let child = node; child !== source;) {
+    const parent = child.parentElement!;
+    indexes.push([...parent.children].indexOf(child));
+    child = parent;
+  }
+  return indexes.reverse().reduce((parent, index) => parent.children[index], copy);
+}
+
+function copyVisibleSessions(source: HTMLElement): HTMLElement {
+  const hidden = new Set(source.querySelectorAll(HIDDEN_SESSION));
+  const paths = new Set<Node>();
+  for (const session of hidden) {
+    for (let parent = session.parentNode; parent; parent = parent.parentNode) {
+      if (paths.has(parent)) break;
+      paths.add(parent);
+      if (parent === source) break;
+    }
+  }
+  function copy(node: Node): Node {
+    // Empty shells preserve sibling positions and ancestor selectors. Only
+    // paths leading to an omitted body need JavaScript traversal; complete
+    // visible branches still use the browser's native deep clone.
+    if (node instanceof Element && hidden.has(node)) return node.cloneNode(false);
+    if (!paths.has(node)) return node.cloneNode(true);
+    const mirror = node.cloneNode(false);
+    for (const child of node.childNodes) mirror.appendChild(copy(child));
+    return mirror;
+  }
+  return copy(source) as HTMLElement;
+}
+
+export function createOutgoingVisual(scope: string) {
+  const source = document.querySelector<HTMLElement>('.theme-root');
+  if (!source) throw new Error('No workbench surface to decorate');
+  const styles = snapshotStyles();
+  // Read the old pane once while the source layout is stable. Its decorative
+  // counterpart must fit the next reading viewport, even when fixed actions
+  // make that viewport shorter; the independent route title stays outside it.
+  const reading = scope === 'theme' ? null : source.querySelector<HTMLElement>('.panel-shell__content');
+  const readingBounds = reading?.getBoundingClientRect();
+  const copy = copyVisibleSessions(source);
+  const readingCopy = reading ? counterpart(source, copy, reading) as HTMLElement : undefined;
+  const host = document.createElement('div');
+  host.dataset.motionOutgoing = scope;
+  host.inert = true;
+  host.setAttribute('aria-hidden', 'true');
+  const picture = document.createElement('div');
+  picture.dataset.motionPicture = '';
+  const shadow = picture.attachShadow({ mode: 'closed' });
+  const frozen = new CSSStyleSheet();
+  frozen.replaceSync('*, *::before, *::after { animation: none !important; transition: none !important; pointer-events: none !important; } *::details-content { animation: none !important; transition: none !important; pointer-events: none !important; }');
+  shadow.adoptedStyleSheets = [...styles, frozen];
+
+  // Keep the ancestor selectors (including the Windows shell) and layout, but
+  // never clone siblings, scripts, event listeners or React component owners.
+  let branch: Element = copy;
+  for (let parent = source.parentElement; parent; parent = parent.parentElement) {
+    const wrapper = parent.cloneNode(false) as HTMLElement;
+    wrapper.removeAttribute('data-motion-phase');
+    wrapper.removeAttribute('data-view-transition');
+    wrapper.append(branch);
+    branch = wrapper;
+  }
+  shadow.append(branch);
+  host.append(picture);
+
+  const skipped = boundOutgoingLayout(source, node => counterpart(source, copy, node) as HTMLElement);
+  const scrollers = [...source.querySelectorAll<HTMLElement>(SCROLLERS)]
+    .filter(node => !node.closest('[hidden], details:not([open])') &&
+      ![...skipped].some(ancestor => ancestor.contains(node)))
+    .map(node => ({ node: counterpart(source, copy, node) as HTMLElement, top: node.scrollTop, left: node.scrollLeft }));
+  for (const field of source.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select')) {
+    if (field.closest(HIDDEN_SESSION)) continue;
+    const mirror = counterpart(source, copy, field) as typeof field;
+    mirror.value = field.value;
+    if (field instanceof HTMLInputElement && mirror instanceof HTMLInputElement) {
+      mirror.checked = field.checked;
+      mirror.indeterminate = field.indeterminate;
+    }
+  }
+  for (const canvas of source.querySelectorAll('canvas')) {
+    if (canvas.closest(HIDDEN_SESSION)) continue;
+    const mirror = counterpart(source, copy, canvas) as HTMLCanvasElement;
+    mirror.getContext('2d')?.drawImage(canvas, 0, 0);
+  }
+  // The inert copy cannot itself match :focus-visible. Preserve the one
+  // currently focused control's ring while the live control keeps its focus.
+  const focused = document.activeElement;
+  if (focused instanceof HTMLElement && source.contains(focused) && !focused.closest(HIDDEN_SESSION)) {
+    const mirror = counterpart(source, copy, focused) as HTMLElement;
+    const computed = getComputedStyle(focused);
+    for (const property of ['outline', 'outline-offset', 'box-shadow']) {
+      mirror.style.setProperty(property, computed.getPropertyValue(property), 'important');
+    }
+  }
+  // Freeze animated properties only for elements with motion in flight;
+  // the remaining copy continues to use the shared stylesheet cache.
+  let frozenId = 0;
+  for (const animation of document.getAnimations()) {
+    const effect = animation.effect;
+    if (!(effect instanceof KeyframeEffect) || !(effect.target instanceof Element) || !source.contains(effect.target) || effect.target.closest(HIDDEN_SESSION)) continue;
+    const mirror = counterpart(source, copy, effect.target) as HTMLElement | SVGElement;
+    const pseudo = effect.pseudoElement;
+    const computed = getComputedStyle(effect.target, pseudo);
+    const properties = new Map<string, string>();
+    for (const frame of effect.getKeyframes()) {
+      for (const property of Object.keys(frame)) {
+        if (['offset', 'computedOffset', 'easing', 'composite'].includes(property)) continue;
+        const cssProperty = property.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`);
+        properties.set(cssProperty, computed.getPropertyValue(cssProperty));
+      }
+    }
+    if (pseudo) {
+      // For example the outgoing year lives in ::before while its replacement
+      // is still transparent. Freezing the host alone would erase that text.
+      const id = mirror.getAttribute('data-motion-frozen') ?? String(frozenId++);
+      mirror.setAttribute('data-motion-frozen', id);
+      const declarations = [...properties].map(([property, value]) => `${property}:${value}!important`).join(';');
+      frozen.insertRule(`[data-motion-frozen="${id}"]${pseudo}{${declarations}}`, frozen.cssRules.length);
+    } else {
+      for (const [property, value] of properties) mirror.style.setProperty(property, value, 'important');
+    }
+  }
+
+  freezeNativeDisclosures(source, node => counterpart(source, copy, node), frozen);
+
+  if (scope !== 'theme') {
+    (branch as HTMLElement).style.visibility = 'hidden';
+    copy.style.visibility = 'hidden';
+    const main = copy.querySelector<HTMLElement>('.panel-shell__content');
+    if (main) {
+      main.style.visibility = 'visible';
+      if (scope === 'navigation' && main.closest('.panel-shell[data-header-glass]')) {
+        main.style.clipPath = 'inset(var(--panel-covered-top, 0px) 0 0)';
+      }
+    }
+    if (scope === 'navigation') {
+      const title = copy.querySelector<HTMLElement>('.panel-shell__drilldown .ds-panel-header__text');
+      if (title) title.style.visibility = 'visible';
+    }
+  }
+
+  pruneClosedDisclosureBodies(source, node => counterpart(source, copy, node));
+
+  return { host, picture, constrainReadingViewport(top: number, bottom: number) {
+    if (!readingCopy || !readingBounds) return;
+    readingCopy.style.clipPath = `inset(${Math.max(0, top - readingBounds.top)}px 0 ${Math.max(0, readingBounds.bottom - bottom)}px 0)`;
+  }, mount() {
+    document.body.append(host);
+    // Writes are batched after attaching the fully styled tree; only known
+    // scrolling regions are restored, including nested classics readers.
+    for (const { node, top, left } of scrollers) {
+      node.scrollTop = top;
+      node.scrollLeft = left;
+    }
+  } };
+}

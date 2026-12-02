@@ -4,10 +4,13 @@ import { Moon, Sun } from 'lucide-react';
 import { getPanelRoute, navigationItems } from '../../app/routes';
 import { PanelNavigation } from '../../app/PanelNavigation';
 import { BackToTop } from './BackToTop';
+import { attachScrollHeader } from '../../lib/scroll-header';
+import { attachScrollTabs } from '../../lib/scroll-tabs';
+import { attachDisclosureScroll } from '../../lib/disclosure-scroll';
 import type { PanelSummaryViewModel } from '../../features/yunqi/presentation/panel-summary';
 import { useTheme } from '../../providers/ThemeProvider';
 import { useMotionLevel, useMotionPreference } from '../../providers/MotionProvider';
-import { animateMotion, motionMilliseconds } from '../../lib/motion';
+import { motionMilliseconds } from '../../lib/motion';
 import { Button } from '../design/Button';
 import type { SetNotchFrame } from '../../lib/notch-geometry';
 import { NotchIsland } from './NotchIsland';
@@ -38,23 +41,11 @@ export function PanelShell(props: PanelShellProps) {
 }
 
 function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotchFrame, onTitleDrag, onResizeHeight, pin, updates }: PanelShellProps) {
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   const navigate = useNavigate();
-  const route = getPanelRoute(pathname);
+  const route = getPanelRoute(pathname, state);
   const { theme, toggleTheme } = useTheme();
   const level = useMotionLevel();
-  const themeIcon = useRef<SVGSVGElement>(null);
-  const previousTheme = useRef(theme);
-  useLayoutEffect(() => {
-    if (previousTheme.current === theme) return;
-    previousTheme.current = theme;
-    if (level !== 'full') return;
-    const animation = animateMotion(themeIcon.current, level, [
-      { opacity: 0.6, transform: 'rotate(-20deg) scale(0.85)' },
-      { opacity: 1, transform: 'rotate(0deg) scale(1)' },
-    ], '--motion-base', '--ease-standard');
-    return () => animation?.cancel();
-  }, [theme, level]);
   const manualStandard = useMotionPreference() === 'full';
   const [phase, setPhase] = useState<'expanded' | 'collapsing' | 'collapsed' | 'notch-exit' | 'expanding'>('expanded');
   const collapsed = phase === 'collapsed' || phase === 'notch-exit';
@@ -64,10 +55,28 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
   const title = view?.drilldown?.title ?? route.title;
   const viewActions = view?.actions ?? actions;
   const mainRef = useRef<HTMLElement>(null);
+  const navigationRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
   const collapseRef = useRef<HTMLButtonElement>(null);
   const expandRef = useRef<HTMLButtonElement>(null);
   const wasCollapsed = useRef(false);
   const [hostError, setHostError] = useState(false);
+
+  useLayoutEffect(() => {
+    const main = mainRef.current;
+    if (phase !== 'expanded' || !main || !navigationRef.current) return;
+    return attachScrollHeader(main, navigationRef.current);
+  }, [phase]);
+
+  useLayoutEffect(() => {
+    if (phase === 'expanded' && mainRef.current && tabsRef.current) {
+      return attachScrollTabs(mainRef.current, tabsRef.current);
+    }
+  }, [phase, pathname]);
+
+  useLayoutEffect(() => {
+    if (mainRef.current && phase === 'expanded') return attachDisclosureScroll(mainRef.current, level);
+  }, [level, phase, pathname]);
 
   useLayoutEffect(() => {
     const main = mainRef.current;
@@ -119,6 +128,15 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
     wasCollapsed.current = collapsed;
   }, [collapsed]);
 
+  const secondaryHeader = view?.drilldown
+    ? <section className="panel-shell__drilldown" aria-label="页面导航">
+        <PanelHeader variant="drilldown" title={view.drilldown.toolbarActions ? '' : view.drilldown.title}
+          actions={view.drilldown.toolbarActions} onBack={view.drilldown.onBack} />
+      </section>
+    : route.kind === 'drilldown' && <section className="panel-shell__drilldown" aria-label="页面导航">
+        <PanelHeader variant="drilldown" title={route.title} subtitle={route.subtitle} onBack={() => navigate(route.backTo, { state: route.backState })} />
+      </section>;
+
   return (
     <PanelSummaryContext.Provider value={setSummary}>
     <PanelViewContext.Provider value={setView}>
@@ -130,24 +148,23 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
         <div className="panel-shell jade-surface" id="yunqi-panel" data-route={route.id} ref={shellRef} hidden={collapsed}>
           <a className="panel-shell__skip-link" href="#workbench-content" onClick={() => mainRef.current?.focus()}>跳至主要内容</a>
           <PanelHeader title="运气通" status="测试版 · 待接入HIS" onTitleDrag={onTitleDrag} actions={<>
-            <Button variant="icon" data-theme-toggle="" aria-label={`切换至${theme === 'light' ? '深色' : '浅色'}主题`} onClick={toggleTheme}>
-              {theme === 'light' ? <Moon ref={themeIcon} aria-hidden="true" /> : <Sun ref={themeIcon} aria-hidden="true" />}
+            <Button variant="icon" data-theme-toggle="" aria-label={`切换至${theme === 'light' ? '深色' : '浅色'}主题`} aria-pressed={theme === 'dark'} onClick={toggleTheme}>
+              {theme === 'light' ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}
             </Button>
             {pin && <WindowPinButton pin={pin} />}
             <Button ref={collapseRef} variant="icon" aria-label="收起为贴顶刘海" aria-expanded={!collapsed} aria-controls="yunqi-panel" onClick={collapse}>
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10" /></svg>
             </Button>
           </>} />
-          <div className="panel-shell__navigation">
-            {route.kind === 'segment' && <SegmentedNav segments={navigationItems} label="工作台导航" />}
-            {view?.drilldown
-              ? <section className="panel-shell__drilldown" aria-label="页面导航">
-                  <PanelHeader variant="drilldown" title={view.drilldown.toolbarActions ? '' : view.drilldown.title}
-                    actions={view.drilldown.toolbarActions} onBack={view.drilldown.onBack} />
-                </section>
-              : route.kind === 'drilldown' && <section className="panel-shell__drilldown" aria-label="页面导航">
-                  <PanelHeader variant="drilldown" title={route.title} subtitle={route.subtitle} onBack={() => navigate(route.backTo)} />
-                </section>}
+          <div className="panel-shell__navigation" ref={navigationRef}>
+            {route.kind === 'segment'
+              ? <div className="panel-shell__nav-surface">
+                  <div ref={tabsRef} className="panel-shell__tabs">
+                    <SegmentedNav segments={navigationItems} label="工作台导航" />
+                  </div>
+                  {secondaryHeader}
+                </div>
+              : secondaryHeader}
           </div>
           <main className="panel-shell__content" id="workbench-content" ref={mainRef} tabIndex={0} aria-label={title}>{children}</main>
           {viewActions && <div className="panel-shell__actions">{viewActions}</div>}

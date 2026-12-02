@@ -3,20 +3,30 @@ import { useState } from 'react';
 import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PanelShell } from '../components/layout/PanelShell';
+import { startOutgoingViewTransition } from '../lib/outgoing-view-transition';
 import { MotionProvider } from '../providers/MotionProvider';
 import { ThemeProvider } from '../providers/ThemeProvider';
+
+vi.mock('../lib/outgoing-view-transition', () => ({
+  startOutgoingViewTransition: vi.fn(), skipActiveOutgoingViewTransition: vi.fn(),
+}));
 
 const originalTransition = Object.getOwnPropertyDescriptor(document, 'startViewTransition');
 let showEntry: () => void;
 let initiallyVisible = true;
 const snapshots: { old: string; next: string; direction?: string }[] = [];
-const start = vi.fn((callback: () => void) => {
+const start = vi.mocked(startOutgoingViewTransition);
+function completedTransition() {
+  return { ready: Promise.resolve(), updateCallbackDone: Promise.resolve(),
+    finished: Promise.resolve(), skipTransition: vi.fn() };
+}
+function commitTransition(callback: () => void) {
   const old = screen.getByRole('main').textContent!;
   const direction = document.documentElement.dataset.navigationDirection;
   callback();
   snapshots.push({ old, next: screen.getByRole('main').textContent!, direction });
-  return { ready: Promise.resolve(), updateCallbackDone: Promise.resolve() };
-});
+  return completedTransition();
+}
 
 function Current() {
   const [visible, setVisible] = useState(initiallyVisible);
@@ -33,7 +43,9 @@ function Reader() {
   return <><p>原文内容</p><button onClick={() => { void navigate(-1); }}>历史返回</button></>;
 }
 function LocationProbe() {
-  return <output aria-label="测试路径">{useLocation().pathname}</output>;
+  const navigate = useNavigate();
+  return <><output aria-label="测试路径">{useLocation().pathname}</output>
+    <button onClick={() => navigate(-1)}>测试浏览器后退</button></>;
 }
 function mount(initialEntry = '/yunqi/current') {
   return render(<MemoryRouter initialEntries={[initialEntry]} useTransitions={false}>
@@ -48,10 +60,11 @@ function mount(initialEntry = '/yunqi/current') {
 }
 
 beforeEach(() => {
-  initiallyVisible = true; snapshots.length = 0; start.mockClear();
+  initiallyVisible = true; snapshots.length = 0; start.mockReset().mockImplementation(commitTransition);
   localStorage.clear(); sessionStorage.setItem('yunqi-motion-frame-rate', 'full');
+  sessionStorage.setItem('yunqi-motion-frame-in-flight', 'full');
   vi.stubGlobal('CSS', { supports: () => true });
-  Object.defineProperty(document, 'startViewTransition', { configurable: true, value: start });
+  Object.defineProperty(document, 'startViewTransition', { configurable: true, value: vi.fn() });
 });
 afterEach(() => {
   vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.clear();
@@ -62,31 +75,23 @@ afterEach(() => {
 });
 
 describe('panel router navigation', () => {
-  it('commits the route and heading in the next snapshot frame without waiting for animation readiness or completion', async () => {
-    vi.useFakeTimers();
-    try {
-      start.mockImplementationOnce(callback => ({
+  it('commits the route, heading and focus synchronously while animation readiness and completion remain pending', () => {
+    start.mockImplementationOnce(callback => {
+      callback();
+      return {
         ready: new Promise<void>(() => {}),
-        updateCallbackDone: new Promise<void>(resolve => {
-          requestAnimationFrame(() => { callback(); resolve(); });
-        }),
-        get finished() { throw new Error('must not wait for animation completion'); },
-      }));
-      mount();
-      fireEvent.click(screen.getByRole('link', { name: '原文入口' }));
-      expect(screen.getByLabelText('测试路径')).toHaveTextContent(/^\/yunqi\/current$/);
-      expect(screen.queryByRole('heading', { name: '原文与释义' })).not.toBeInTheDocument();
-
-      await act(async () => { vi.advanceTimersToNextFrame(); });
-
-      expect(screen.getByLabelText('测试路径')).toHaveTextContent(/^\/yunqi\/current\/classics$/);
-      expect(screen.getByRole('heading', { name: '原文与释义' })).toBeVisible();
-      expect(screen.getByText('原文内容')).toBeVisible();
-      expect(screen.getByRole('main')).toHaveFocus();
-      expect(start).toHaveBeenCalledOnce();
-    } finally {
-      vi.useRealTimers();
-    }
+        updateCallbackDone: Promise.resolve(),
+        finished: new Promise<void>(() => {}),
+        skipTransition: vi.fn(),
+      };
+    });
+    mount();
+    fireEvent.click(screen.getByRole('link', { name: '原文入口' }));
+    expect(screen.getByLabelText('测试路径')).toHaveTextContent(/^\/yunqi\/current\/classics$/);
+    expect(screen.getByRole('heading', { name: '原文与释义' })).toBeVisible();
+    expect(screen.getByText('原文内容')).toBeVisible();
+    expect(screen.getByRole('main')).toHaveFocus();
+    expect(start).toHaveBeenCalledOnce();
   });
 
   it.each(['throw', 'skip', 'callback-rejection'])('commits navigation exactly once after transition %s, including a late callback', async failure => {
@@ -94,10 +99,12 @@ describe('panel router navigation', () => {
     start.mockImplementationOnce(callback => {
       lateCallback = callback;
       if (failure === 'throw') throw new Error('snapshot unavailable');
+      if (failure === 'skip') callback();
       return {
+        ...completedTransition(),
         ready: Promise.reject(new Error('transition skipped')),
         updateCallbackDone: failure === 'skip'
-          ? Promise.resolve().then(callback)
+          ? Promise.resolve()
           : Promise.reject(new Error('callback not attempted')),
       };
     });
@@ -185,11 +192,35 @@ describe('panel router navigation', () => {
     entry.focus(); screen.getByRole('main').scrollTop = 188;
     fireEvent.click(entry);
     initiallyVisible = false;
-    fireEvent.click(screen.getByRole('button', { name: '返回' }));
+    const back = screen.getByRole('button', { name: '返回' });
+    back.focus();
+    fireEvent.click(back);
     expect(screen.getByRole('main')).toHaveFocus();
     await act(async () => { showEntry(); });
     await waitFor(() => expect(screen.getByRole('link', { name: '原文入口' })).toHaveFocus());
     expect(screen.getByRole('main').scrollTop).toBe(188);
+  });
+
+  it('preserves synchronous navigation and history when obsolete callbacks and animation completions arrive late', async () => {
+    const callbacks: (() => void)[] = [];
+    const finishes: (() => void)[] = [];
+    start.mockImplementation(callback => {
+      callbacks.push(callback);
+      callback();
+      return { ...completedTransition(), finished: new Promise<void>(resolve => { finishes.push(resolve); }) };
+    });
+    mount();
+    fireEvent.click(screen.getByRole('link', { name: '体质量表' }));
+    expect(screen.getByLabelText('测试路径')).toHaveTextContent(/^\/yunqi\/constitution$/);
+    fireEvent.click(screen.getByRole('link', { name: '先天对照' }));
+    expect(screen.getByLabelText('测试路径')).toHaveTextContent(/^\/yunqi\/birth$/);
+    await act(async () => { callbacks[1](); callbacks[0](); finishes[0](); });
+    expect(screen.getByLabelText('测试路径')).toHaveTextContent(/^\/yunqi\/birth$/);
+    fireEvent.click(screen.getByRole('link', { name: '体质量表' }));
+    fireEvent.click(screen.getByRole('button', { name: '测试浏览器后退' }));
+    await act(async () => { callbacks[2](); finishes[2](); finishes[1](); });
+    expect(screen.getByLabelText('测试路径')).toHaveTextContent(/^\/yunqi\/birth$/);
+    expect(screen.getByRole('main')).toHaveFocus();
   });
 
   it('uses main as the direct-visit return target and never writes navigation state to storage', () => {

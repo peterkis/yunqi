@@ -1,6 +1,94 @@
 import { test, expect, loadCurrent, settle, screenshot, expectPanelLayout, waitForAnimations } from './fixtures.mjs';
 import { expectMoreRows } from './consistency-helpers.mjs';
 
+test('annual year picker opens seven full rows, preserves cancelled choices and commits native keyboard selection', async ({ page, motionMode }) => {
+  await page.goto('/yunqi/year/2050');
+  const field = page.getByRole('combobox', { name: '分析年份' });
+  const value = page.locator('.drilldown-year-selector__value');
+  await expect(field).toHaveValue('2050');
+  await field.click();
+  await expect.poll(() => field.evaluate(node => node.matches(':open'))).toBe(true);
+  const metrics = await field.evaluate(node => {
+    const picker = getComputedStyle(node, '::picker(select)');
+    const fieldBox = node.getBoundingClientRect();
+    return {
+      width: fieldBox.width, height: fieldBox.height, listWidth: parseFloat(picker.width),
+      listHeight: parseFloat(picker.height), rowHeight: node.options[1].getBoundingClientRect().height,
+      timing: picker.transitionDuration.split(',')[0].trim(),
+    };
+  });
+  expect(metrics).toMatchObject({ width: 260, height: 38, listWidth: 260, listHeight: 190, rowHeight: 26 });
+  expect(metrics.timing).toBe(motionMode === 'full' ? '0.25s' : '0s');
+  await expect.poll(() => field.evaluate(node => {
+    return Array.from(node.options).filter(option => {
+      const row = option.getBoundingClientRect();
+      const x = (row.left + row.right) / 2;
+      return [row.top + 1, row.bottom - 1].every(y => option.contains(document.elementFromPoint(x, y)));
+    }).length;
+  })).toBe(7);
+  await page.keyboard.press('End');
+  await page.keyboard.press('Escape');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('2050');
+  await field.press('Space');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect(field).toHaveValue('2100');
+  await expect(value).toHaveText('2100');
+  await expect(page).toHaveURL(/\/yunqi\/year\/2100/);
+  await expect(field).toBeFocused();
+  await field.click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(field).toHaveValue('1900');
+  await field.click();
+  await page.keyboard.type('2027');
+  await page.keyboard.press('Enter');
+  await expect(field).toHaveValue('2027');
+  await expect(value).toHaveText('2027');
+  await field.click();
+  const next = field.getByRole('option', { name: '2028', exact: true });
+  await next.hover();
+  await expect(next).not.toHaveCSS('background-color',
+    await field.getByRole('option', { name: '2026', exact: true }).evaluate(node => getComputedStyle(node).backgroundColor));
+  await next.click();
+  await expect(field).toHaveValue('2028');
+  await expect(value).toHaveText('2028');
+  const closeDuration = await field.evaluate(node => getComputedStyle(node, '::picker(select)').transitionDuration.split(',')[0].trim());
+  expect(closeDuration).toBe(motionMode === 'full' ? '0.15s' : '0s');
+  await field.click();
+  await page.getByRole('heading', { name: '选择运气年' }).click();
+  await expect.poll(() => field.evaluate(node => node.matches(':open'))).toBe(false);
+  await expect(field).toHaveValue('2028');
+});
+
+test('year selection remains usable when the engine rejects a decorative animation', async ({ page, motionMode }) => {
+  await page.addInitScript(() => {
+    const original = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      if (this.closest('.drilldown-year-selector__value')) throw new DOMException('Unsupported effect', 'NotSupportedError');
+      return original.apply(this, args);
+    };
+  });
+  await page.goto('/yunqi/year/2024');
+  const field = page.getByRole('combobox', { name: '分析年份' });
+  await field.selectOption('2025');
+  await expect(field).toHaveValue('2025');
+  const label = page.locator('.drilldown-year-selector__value');
+  await expect(label).toHaveText('2025');
+  await expect(page).toHaveURL(/\/yunqi\/year\/2025/);
+  const timing = await label.evaluate(node => {
+    const old = getComputedStyle(node, '::before');
+    const next = getComputedStyle(node.firstElementChild);
+    return [old.animationDuration, next.animationDelay, next.animationDuration];
+  });
+  expect(timing).toEqual(motionMode === 'full' ? ['0.1s', '0.12s', '0.1s'] : ['0s', '0s', '0s']);
+  await page.getByRole('button', { name: '下一年' }).click();
+  await expect(field).toHaveValue('2026');
+  await expect(label).toHaveText('2026');
+});
+
 test('current-year shortcut and adjacent-year controls retain URL, bounds and history', async ({ page, diagnostics }) => {
   const currentResponse = page.waitForResponse(response => response.url().endsWith('/learning/current'));
   await page.goto('/yunqi/year');
@@ -84,6 +172,37 @@ test('panel stage selection keeps six single-column choices above nearby detail 
   const detail = page.getByRole('region', { name: '已选择：三之气', exact: true });
   await expect(detail).toBeVisible();
   await waitForAnimations(page);
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 400]) {
+    await page.setViewportSize({ width, height: 860 });
+    const rows = await page.locator('.drilldown-stage-selector__option').evaluateAll(options =>
+      options.map(option => {
+        const textBounds = node => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return range.getBoundingClientRect();
+        };
+        const name = textBounds(option.querySelector('strong'));
+        const [start, end] = [...option.querySelectorAll('time')].map(textBounds);
+        const row = option.getBoundingClientRect();
+        return {
+          label: option.querySelector('strong').textContent,
+          lineOffset: end.top - start.top,
+          nameGap: start.left - name.right,
+          timeGap: end.left - start.right,
+          rightInset: Math.min(row.right, document.documentElement.clientWidth) - end.right,
+        };
+      }),
+    );
+    expect(rows).toHaveLength(6);
+    for (const row of rows) {
+      const context = `${width}px ${row.label}`;
+      expect(Math.abs(row.lineOffset), `${context} boundaries share a line`).toBeLessThan(1);
+      expect(row.nameGap, `${context} label does not overlap its range`).toBeGreaterThan(0);
+      expect(row.timeGap, `${context} has room for its range arrow`).toBeGreaterThan(0);
+      expect(row.rightInset, `${context} end time fits inside its visible row`).toBeGreaterThan(0);
+    }
+  }
   const selector = await page.locator('.drilldown-stage-selector__options').boundingBox();
   const detailBox = await detail.boundingBox();
   const choices = await page.locator('.drilldown-stage-selector__option').all();
@@ -187,4 +306,85 @@ test('panel navigation, skip link and result traceability support keyboard recov
   await page.keyboard.press('Space');
   await expect(disclosure.getByText(/YunQi 当前查询 API\s·\sYQ-API-CONTRACT-1.5.0/)).toBeHidden();
   await screenshot(page, testInfo, 'keyboard-technical-disclosure');
+});
+
+test('a reader can switch segments, resume the same passage and drill back to the chosen annual stage', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await page.route('**/api/v1/yunqi/learning/current', async route => {
+    const response = await route.fetch({
+      url: new URL('/api/v1/yunqi/learning/calculate', route.request().url()).href,
+      method: 'POST', postData: { dateTime: '2024-10-19T09:00:00+08:00' },
+    });
+    await route.fulfill({ response });
+  });
+  const current = await loadCurrent(page);
+  const step = current.facts.currentStep;
+  expect(step.index).toBeGreaterThan(1);
+  const relations = page.locator('.current-relations');
+  const trigger = relations.locator('summary');
+  await trigger.click();
+  await waitForAnimations(page);
+  const top = () => trigger.evaluate(el => el.getBoundingClientRect().top - el.closest('main').getBoundingClientRect().top);
+  await expect(trigger).toBeInViewport();
+  // Capture the position at departure, after any remaining scroll frames.
+  const leaving = trigger.evaluate(el => new Promise(resolve => {
+    document.addEventListener('click', () => resolve(el.getBoundingClientRect().top -
+      el.closest('main').getBoundingClientRect().top), { once: true, capture: true });
+  }));
+  await page.getByRole('link', { name: '先天对照', exact: true }).click();
+  const before = await leaving;
+  await page.getByRole('link', { name: '当下运气', exact: true }).click();
+  await expect(relations).toHaveAttribute('open');
+  await expect.poll(async () => Math.abs(await top() - before)).toBeLessThanOrEqual(2);
+
+  await page.getByRole('link', { name: '年度详情' }).click();
+  await expect(page.getByRole('radio', { name: `第 ${step.index} 步 ${step.name}` })).toBeChecked();
+  const choice = page.getByRole('radio', { name: '第 3 步 三之气' });
+  await choice.check();
+  const enter = page.getByRole('link', { name: /指定时点/ });
+  await enter.click();
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(choice).toBeChecked();
+  await expect(enter).toBeFocused();
+  await enter.click();
+  await page.goBack();
+  await expect(choice).toBeChecked();
+});
+
+test('returning to an in-progress questionnaire accepts exactly one numeric answer without a refocus click', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await page.goto('/yunqi/constitution');
+  await page.getByRole('radio', { name: '男性量表', exact: true }).click();
+  await expect(page.locator('[data-resume-question]')).toBeFocused();
+  const progress = page.locator('.constitution-position');
+  await page.keyboard.press('2');
+  await expect(progress).toHaveAccessibleName(/已答 1 .*当前第 2 题/);
+  await page.getByRole('link', { name: '先天对照', exact: true }).click();
+  await page.getByRole('link', { name: '体质量表', exact: true }).click();
+  await expect(page.locator('[data-resume-question]')).toBeFocused();
+  await page.keyboard.press('3');
+  await expect(progress).toHaveAccessibleName(/已答 2 .*当前第 3 题/);
+  const source = page.locator('.constitution-source > summary');
+  await source.click();
+  await source.scrollIntoViewIfNeeded();
+  await expect(source).toBeFocused();
+  await page.getByRole('link', { name: '先天对照', exact: true }).click();
+  await page.getByRole('link', { name: '体质量表', exact: true }).click();
+  await expect(source).toBeFocused();
+  await expect(source).toBeInViewport();
+  await page.keyboard.press('3');
+  await expect(progress).toHaveAccessibleName(/已答 2 .*当前第 3 题/);
+  await expect(page.locator('.constitution-source')).toHaveAttribute('open');
+});
+
+test('rapid segment activations finish on the last chosen page', async ({ page }) => {
+  await loadCurrent(page);
+  await page.getByRole('navigation', { name: '工作台导航' }).evaluate(nav => {
+    const [current, birth, questionnaire] = nav.querySelectorAll('a');
+    for (const link of [birth, questionnaire, current, birth, questionnaire]) link.click();
+  });
+  await expect(page.getByRole('link', { name: '体质量表', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('radio', { name: '男性量表', exact: true })).toBeVisible();
+  await waitForAnimations(page);
+  await expect(page).toHaveURL(/\/yunqi\/constitution(?:\?motion=off)?$/);
 });

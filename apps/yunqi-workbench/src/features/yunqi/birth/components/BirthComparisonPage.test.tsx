@@ -26,10 +26,12 @@ describe('BirthComparisonPage', () => {
     await user.click(screen.getByRole('radio', { name: '按出生年份' }));
     await user.type(screen.getByRole('textbox', { name: '年' }), '198');
     await user.click(screen.getByRole('button', { name: '清空本次资料' }));
+    await user.click(screen.getByRole('button', { name: '确认清空' }));
     expect(screen.getByRole('textbox', { name: '年' })).toHaveValue('');
     expect(screen.getByRole('textbox', { name: '年' })).toHaveFocus();
     await user.type(screen.getByRole('textbox', { name: '年' }), '20');
     await user.click(screen.getByRole('button', { name: '清空本次资料' }));
+    await user.click(screen.getByRole('button', { name: '确认清空' }));
     expect(screen.getByRole('textbox', { name: '年' })).toHaveValue('');
     expect(screen.getByRole('textbox', { name: '年' })).toHaveFocus();
   });
@@ -53,8 +55,8 @@ describe('BirthComparisonPage', () => {
     const summary = screen.getByRole('group', { name: '出生资料摘要' });
     expect(summary).toHaveTextContent('1990-05-12 · 时刻不详 · 修改');
     expect(screen.queryByRole('form', { name: '出生运气输入' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '同时测评体质' })).toHaveClass('ds-button--primary');
-    expect(screen.getByRole('button', { name: '同时测评体质' }).closest('.panel-shell__actions')).not.toBeNull();
+    expect(screen.getByRole('button', { name: '开始体质测评' })).toHaveClass('ds-button--primary');
+    expect(screen.getByRole('button', { name: '开始体质测评' }).closest('.panel-shell__actions')).not.toBeNull();
     expect(document.querySelectorAll('.ds-button--primary')).toHaveLength(1);
     expect(client.compareBirth).toHaveBeenCalledExactlyOnceWith({ birthDate: '1990-05-12' });
     const table = within(result).getByRole('table', { name: '出生运气 · 先天与当下并列对照' });
@@ -79,7 +81,7 @@ describe('BirthComparisonPage', () => {
     expect(year).toHaveFocus();
     expect(year).toHaveValue('1990');
     expect([year.selectionStart, year.selectionEnd]).toEqual([0, 4]);
-    expect(screen.queryByRole('button', { name: '同时测评体质' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '开始体质测评' })).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: '月' })).toHaveValue('05');
     expect(screen.getByRole('textbox', { name: '日' })).toHaveValue('12');
     expect(await screen.findByText('公历 1990-05-12')).toBeVisible();
@@ -133,6 +135,7 @@ describe('BirthComparisonPage', () => {
     expect(screen.getByText('时刻已知 · 归属唯一')).toBeVisible();
     expect(document.querySelector('.birth-candidate-interval')).toBeNull();
     await user.click(screen.getByRole('button', { name: '清空本次资料' }));
+    await user.click(screen.getByRole('button', { name: '确认清空' }));
     expect(screen.queryByRole('button', { name: /补录时刻/ })).not.toBeInTheDocument();
     expect(screen.getByRole('form', { name: '出生运气输入' })).toBeVisible();
     expect(screen.getByRole('textbox', { name: '年' })).toHaveValue('');

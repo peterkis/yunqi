@@ -1,0 +1,987 @@
+{
+  "date": "2026-12-01",
+  "pr": 34,
+  "branch": "feat/workbench-interactions",
+  "baseline": {
+    "commit": "f384ca1e23349021a5e6bf721cdec49326e8640d",
+    "tree": "417457a123823046f2e4fa58159fd6becd4832b2",
+    "desktopBuildTree": "90553458e647d44ac565e1cf87a6ef8f7493aded",
+    "productionDifferenceFromCommit": [],
+    "buildTreeDifference": [
+      "tests/browser/constitution-motion.flows.spec.mjs",
+      "tests/browser/learning.flows.spec.mjs"
+    ]
+  },
+  "finalBuild": {
+    "tree": "2814c7ffee128cd1b1143a0b8e89321a10a8ca4b",
+    "exeSha256": "99b6ee54f6fd7bfa0efecec029f8b31e8351d528442cee1214786b7547302056",
+    "assets": [
+      {
+        "asset": "/assets/index-Bqg85HC5.js",
+        "expected": "dcfa40a8ea722c22f543c0be0d06090c5423d70148f532b9e8519e9709938883",
+        "actual": "dcfa40a8ea722c22f543c0be0d06090c5423d70148f532b9e8519e9709938883"
+      },
+      {
+        "asset": "/assets/index-CPg9HNCW.css",
+        "expected": "850c4de32051cfeefeb3b0f88d1d41a9769da8414aaa56dbe3d42238093cacf0",
+        "actual": "850c4de32051cfeefeb3b0f88d1d41a9769da8414aaa56dbe3d42238093cacf0"
+      }
+    ]
+  },
+  "method": {
+    "native": "WebView2 158.0.4370.45, owned Release window physically resized to 400x640; bundled main JS/CSS bytes checked through the page against immutable build.",
+    "pointer": "Windows mouse_event, normal and 4x renderer CPU throttling, gaps 0/12/40/160ms; no DOM click replay.",
+    "performance": "Separate 18-sample batches per build, three samples per operation/rate; trusted CDP mouse. Native ready and decorative CSS readiness differ; not randomized paired measurements. P95 uses only rAF timestamps >= ready. No compositor presentation measurement.",
+    "legacy": "Official Chrome for Testing 117.0.5938.149 and 124.0.6367.207, separate local static and real API services."
+  },
+  "legacyCapabilities": [
+    {
+      "version": "117.0.5938.149",
+      "native": true,
+      "activeSelector": false,
+      "motion": "full",
+      "forwardAndBackward": true,
+      "theme": true,
+      "errors": []
+    },
+    {
+      "version": "124.0.6367.207",
+      "native": true,
+      "activeSelector": true,
+      "motion": "full",
+      "forwardAndBackward": true,
+      "theme": true,
+      "errors": []
+    }
+  ],
+  "records": [
+    {
+      "name": "baseline-640-edge.json",
+      "version": "158.0.4370.45",
+      "assets": [
+        {
+          "asset": "/assets/index-D32t2rzY.js",
+          "expected": "28205b2e26586fed80cc92a54d6061d5b4cd6b7c86326a079b1988c50b9748b7",
+          "actual": "28205b2e26586fed80cc92a54d6061d5b4cd6b7c86326a079b1988c50b9748b7"
+        },
+        {
+          "asset": "/assets/index-j0EdQM0z.css",
+          "expected": "81de554ee1e173cab89e5034c72da2578417e1d255c4f07e8a9bf21f02018b27",
+          "actual": "81de554ee1e173cab89e5034c72da2578417e1d255c4f07e8a9bf21f02018b27"
+        }
+      ],
+      "view": {
+        "width": 400,
+        "height": 640,
+        "hidden": false
+      },
+      "pointer": [
+        {
+          "rate": 1,
+          "gap": 0,
+          "path": "/yunqi/current",
+          "htmlHits": 3,
+          "trusted": true
+        },
+        {
+          "rate": 1,
+          "gap": 12,
+          "path": "/yunqi/current",
+          "htmlHits": 3,
+          "trusted": true
+        },
+        {
+          "rate": 1,
+          "gap": 40,
+          "path": "/yunqi/calculate",
+          "htmlHits": 0,
+          "trusted": true
+        },
+        {
+          "rate": 1,
+          "gap": 160,
+          "path": "/yunqi/calculate",
+          "htmlHits": 0,
+          "trusted": true
+        },
+        {
+          "rate": 4,
+          "gap": 0,
+          "path": "/yunqi/current",
+          "htmlHits": 3,
+          "trusted": true
+        },
+        {
+          "rate": 4,
+          "gap": 12,
+          "path": "/yunqi/current",
+          "htmlHits": 3,
+          "trusted": true
+        },
+        {
+          "rate": 4,
+          "gap": 40,
+          "path": "/yunqi/calculate",
+          "htmlHits": 0,
+          "trusted": true
+        },
+        {
+          "rate": 4,
+          "gap": 160,
+          "path": "/yunqi/calculate",
+          "htmlHits": 0,
+          "trusted": true
+        }
+      ],
+      "stalls": [
+        {
+          "noLoaf": false,
+          "rAFs": 2,
+          "blockStart": 15.799999952316284,
+          "first": 372,
+          "saved": 372,
+          "value": "full",
+          "selected": "全年",
+          "motion": "full"
+        },
+        {
+          "noLoaf": true,
+          "rAFs": 2,
+          "blockStart": 13.399999976158142,
+          "first": 369,
+          "saved": 369,
+          "value": "full",
+          "selected": "全年",
+          "motion": "full"
+        }
+      ]
+    },
+    {
+      "name": "baseline-perf-edge.json",
+      "version": "158.0.4370.45",
+      "assets": [
+        {
+          "asset": "/assets/index-D32t2rzY.js",
+          "expected": "28205b2e26586fed80cc92a54d6061d5b4cd6b7c86326a079b1988c50b9748b7",
+          "actual": "28205b2e26586fed80cc92a54d6061d5b4cd6b7c86326a079b1988c50b9748b7"
+        },
+        {
+          "asset": "/assets/index-j0EdQM0z.css",
+          "expected": "81de554ee1e173cab89e5034c72da2578417e1d255c4f07e8a9bf21f02018b27",
+          "actual": "81de554ee1e173cab89e5034c72da2578417e1d255c4f07e8a9bf21f02018b27"
+        }
+      ],
+      "view": {
+        "width": 400,
+        "height": 640,
+        "hidden": false
+      },
+      "passed": true,
+      "performance": [
+        {
+          "rate": 1,
+          "action": "enter",
+          "samples": [
+            {
+              "round": 0,
+              "wait": 49.7,
+              "p95": 16.9,
+              "n": 25
+            },
+            {
+              "round": 1,
+              "wait": 24,
+              "p95": 17,
+              "n": 25
+            },
+            {
+              "round": 2,
+              "wait": 23.6,
+              "p95": 17,
+              "n": 25
+            }
+          ],
+          "median": 24
+        },
+        {
+          "rate": 1,
+          "action": "return",
+          "samples": [
+            {
+              "round": 0,
+              "wait": 23.3,
+              "p95": 17,
+              "n": 25
+            },
+            {
+              "round": 1,
+              "wait": 29,
+              "p95": 16.9,
+              "n": 26
+            },
+            {
+              "round": 2,
+              "wait": 23.6,
+              "p95": 16.9,
+              "n": 25
+            }
+          ],
+          "median": 23.6
+        },
+        {
+          "rate": 1,
+          "action": "theme",
+          "samples": [
+            {
+              "round": 0,
+              "wait": 13.3,
+              "p95": 16.9,
+              "n": 38
+            },
+            {
+              "round": 1,
+              "wait": 11.1,
+              "p95": 16.9,
+              "n": 37
+            },
+            {
+              "round": 2,
+              "wait": 9.1,
+              "p95": 17.4,
+              "n": 38
+            }
+          ],
+          "median": 11.1
+        },
+        {
+          "rate": 4,
+          "action": "enter",
+          "samples": [
+            {
+              "round": 0,
+              "wait": 84.8,
+              "p95": 16.8,
+              "n": 26
+            },
+            {
+              "round": 1,
+              "wait": 105.8,
+              "p95": 16.8,
+              "n": 26
+            },
+            {
+              "round": 2,
+              "wait": 96.8,
+              "p95": 16.8,
+              "n": 27
+            }
+          ],
+          "median": 96.8
+        },
+        {
+          "rate": 4,
+          "action": "return",
+          "samples": [
+            {
+              "round": 0,
+              "wait": 108.5,
+              "p95": 17.5,
+              "n": 26
+            },
+            {
+              "round": 1,
+              "wait": 93.9,
+              "p95": 16.9,
+              "n": 26
+            },
+            {
+              "round": 2,
+              "wait": 106.2,
+              "p95": 16.8,
+              "n": 26
+            }
+          ],
+          "median": 106.2
+        },
+        {
+          "rate": 4,
+          "action": "theme",
+          "samples": [
+            {
+              "round": 0,
+              "wait": 77.1,
+              "p95": 17.1,
+              "n": 37
+            },
+            {
+              "round": 1,
+              "wait": 61.1,
+              "p95": 17.3,
+              "n": 37
+            },
+            {
+              "round": 2,
+              "wait": 92,
+              "p95": 16.9,
+              "n": 36
+            }
+          ],
+          "median": 77.1
+        }
+      ]
+    },
+    {
+      "name": "fixed-perf-edge.json",
+      "version": "158.0.4370.45",
+      "assets": [
+        {
+          "asset": "/assets/index-BWbV7iwH.js",
+          "expected": "ac58f0628015d1c6d3d505243a2da3968b7c50894675de47c35223f4ffb13c83",
+          "actual": "ac58f0628015d1c6d3d505243a2da3968b7c50894675de47c35223f4ffb13c83"
+        },
+        {
+          "asset": "/assets/index-DbdT9vtI.css",
+          "expected": "723f2f4fe6463d97db72f7581b238bde04091f787ee6515ff7617ec97afeed4f",
+          "actual": "723f2f4fe6463d97db72f7581b238bde04091f787ee6515ff7617ec97afeed4f"
+        }
+      ],
+      "view": {
+        "width": 400,
+        "height": 640,
+        "hidden": false
+      },
+      "passed": true,
+      "performance": [
+        {
+          "rate": 1,
+          "action": "enter",
+          "samples": [
+            {
+              "round": 0,
+              "wait": 77.8,
+              "p95": 33.3,
+              "n": 22
+            },
+            {
+              "round": 1,
+              "wait": 43.8,
+              "p95": 16.9,
+              "n": 26
+            },
+            {
+              "round": 2,
+              "wait": 21.2,
+              "p95": 16.8,
+              "n": 25
+            }
+          ],
+          "median": 43.8
+        },
+        {
+          "rate": 1,
+          "action": "return",
+          "samples": [
+            {
+              "round": 0,
+              "wait": 29.8,
+              "p95": 16.8,
+              "n": 25
+            },
+            {
+              "round": 1,
+              "wait": 29.3,
+              "p95": 16.9,
+              "n": 26
+            },
+            {
+              "round": 2,
+              "wait": 35.6,
+              "p95": 16.8,
+              "n": 25
+            }
+          ],
+          "median": 29.8
+        },
+        {
+          "rate": 1,
+          "action": "theme",
+          "samples": [
+            {
+              "round": 0,
+              "wait": 25.4,
+              "p95": 16.9,
+              "n": 36
+            },
+            {
+              "round": 1,
+              "wait": 31.6,
+              "p95": 16.9,
+              "n": 36
+            },
+            {
+              "round": 2,
+              "wait": 19.2,
+              "p95": 17,
+              "n": 36
+            }
+          ],
+          "median": 25.4
+        },
+        {
+          "rate": 4,
+          "action": "enter",
+          "samples": [
+            {
+              "round": 0,
+              "wait": 138,
+              "p95": 16.8,
+              "n": 24
+            },
+            {
+              "round": 1,
+              "wait": 183.6,
+              "p95": 17,
+              "n": 25
+            },
+            {
+              "round": 2,
+              "wait": 255.4,
+              "p95": 17.4,
+              "n": 25
+            }
+          ],
+          "median": 183.6
+        },
+        {
+          "rate": 4,
+          "action": "return",
+          "samples": [
+            {
+              "round": 0,
+              "wait": 110.3,
+              "p95": 16.9,
+              "n": 23
+            },
+            {
+              "round": 1,
+              "wait": 184.1,
+              "p95": 33.3,
+              "n": 24
+            },
+            {
+              "round": 2,
+              "wait": 179.1,
+              "p95": 33.3,
+              "n": 24
+            }
+          ],
+          "median": 179.1
+        },
+        {
+          "rate": 4,
+          "action": "theme",
+          "samples": [
+            {
+              "round": 0,
+              "wait": 118.1,
+              "p95": 16.9,
+              "n": 35
+            },
+            {
+              "round": 1,
+              "wait": 135.8,
+              "p95": 16.9,
+              "n": 36
+            },
+            {
+              "round": 2,
+              "wait": 219.8,
+              "p95": 17,
+              "n": 35
+            }
+          ],
+          "median": 135.8
+        }
+      ]
+    },
+    {
+      "name": "final-640-edge.json",
+      "version": "158.0.4370.45",
+      "assets": [
+        {
+          "asset": "/assets/index-Bqg85HC5.js",
+          "expected": "dcfa40a8ea722c22f543c0be0d06090c5423d70148f532b9e8519e9709938883",
+          "actual": "dcfa40a8ea722c22f543c0be0d06090c5423d70148f532b9e8519e9709938883"
+        },
+        {
+          "asset": "/assets/index-CPg9HNCW.css",
+          "expected": "850c4de32051cfeefeb3b0f88d1d41a9769da8414aaa56dbe3d42238093cacf0",
+          "actual": "850c4de32051cfeefeb3b0f88d1d41a9769da8414aaa56dbe3d42238093cacf0"
+        }
+      ],
+      "view": {
+        "width": 400,
+        "height": 640,
+        "hidden": false
+      },
+      "pointer": [
+        {
+          "rate": 1,
+          "gap": 0,
+          "path": "/yunqi/calculate",
+          "htmlHits": 0,
+          "trusted": true
+        },
+        {
+          "rate": 1,
+          "gap": 12,
+          "path": "/yunqi/calculate",
+          "htmlHits": 0,
+          "trusted": true
+        },
+        {
+          "rate": 1,
+          "gap": 40,
+          "path": "/yunqi/calculate",
+          "htmlHits": 0,
+          "trusted": true
+        },
+        {
+          "rate": 1,
+          "gap": 160,
+          "path": "/yunqi/calculate",
+          "htmlHits": 0,
+          "trusted": true
+        },
+        {
+          "rate": 4,
+          "gap": 0,
+          "path": "/yunqi/calculate",
+          "htmlHits": 0,
+          "trusted": true
+        },
+        {
+          "rate": 4,
+          "gap": 12,
+          "path": "/yunqi/calculate",
+          "htmlHits": 0,
+          "trusted": true
+        },
+        {
+          "rate": 4,
+          "gap": 40,
+          "path": "/yunqi/calculate",
+          "htmlHits": 0,
+          "trusted": true
+        },
+        {
+          "rate": 4,
+          "gap": 160,
+          "path": "/yunqi/calculate",
+          "htmlHits": 0,
+          "trusted": true
+        }
+      ],
+      "stalls": [
+        {
+          "noLoaf": false,
+          "rAFs": 90,
+          "blockStart": 14.299999952316284,
+          "first": 370,
+          "selected": "全年",
+          "motion": "full"
+        },
+        {
+          "noLoaf": true,
+          "rAFs": 90,
+          "blockStart": 13.399999976158142,
+          "first": 369,
+          "selected": "全年",
+          "motion": "full"
+        }
+      ]
+    },
+    {
+      "name": "final-extra-edge.json",
+      "version": "158.0.4370.45",
+      "assets": [
+        {
+          "asset": "/assets/index-Bqg85HC5.js",
+          "expected": "dcfa40a8ea722c22f543c0be0d06090c5423d70148f532b9e8519e9709938883",
+          "actual": "dcfa40a8ea722c22f543c0be0d06090c5423d70148f532b9e8519e9709938883"
+        },
+        {
+          "asset": "/assets/index-CPg9HNCW.css",
+          "expected": "850c4de32051cfeefeb3b0f88d1d41a9769da8414aaa56dbe3d42238093cacf0",
+          "actual": "850c4de32051cfeefeb3b0f88d1d41a9769da8414aaa56dbe3d42238093cacf0"
+        }
+      ],
+      "view": {
+        "width": 400,
+        "height": 640,
+        "hidden": false
+      },
+      "passed": true,
+      "reading": [
+        {
+          "mode": "full",
+          "before": {
+            "top": 449,
+            "inset": 52,
+            "hidden": true,
+            "hit": [
+              "阳明燥金",
+              "金运不及"
+            ]
+          },
+          "after": {
+            "top": 449,
+            "inset": 52,
+            "hidden": true,
+            "hit": [
+              "阳明燥金",
+              "金运不及"
+            ]
+          },
+          "passed": true
+        },
+        {
+          "mode": "reduced",
+          "before": {
+            "top": 455,
+            "inset": 52,
+            "hidden": true,
+            "hit": [
+              "阳明燥金",
+              "金运不及"
+            ]
+          },
+          "after": {
+            "top": 455,
+            "inset": 52,
+            "hidden": true,
+            "hit": [
+              "阳明燥金",
+              "金运不及"
+            ]
+          },
+          "passed": true
+        },
+        {
+          "mode": "off",
+          "before": {
+            "top": 455,
+            "inset": 52,
+            "hidden": true,
+            "hit": [
+              "阳明燥金",
+              "金运不及"
+            ]
+          },
+          "after": {
+            "top": 455,
+            "inset": 52,
+            "hidden": true,
+            "hit": [
+              "阳明燥金",
+              "金运不及"
+            ]
+          },
+          "passed": true
+        }
+      ],
+      "overflow": [
+        {
+          "direction": "forward",
+          "client": 400,
+          "width": 400,
+          "scrollX": 0,
+          "footerX": 0,
+          "passed": true
+        },
+        {
+          "direction": "backward",
+          "client": 400,
+          "width": 400,
+          "scrollX": 0,
+          "footerX": 0,
+          "passed": true
+        }
+      ],
+      "retry": {
+        "first": 370.40000009536743,
+        "empty": null,
+        "retried": "full",
+        "passed": true
+      }
+    },
+    {
+      "name": "final-perf-edge.json",
+      "version": "158.0.4370.45",
+      "assets": [
+        {
+          "asset": "/assets/index-Bqg85HC5.js",
+          "expected": "dcfa40a8ea722c22f543c0be0d06090c5423d70148f532b9e8519e9709938883",
+          "actual": "dcfa40a8ea722c22f543c0be0d06090c5423d70148f532b9e8519e9709938883"
+        },
+        {
+          "asset": "/assets/index-CPg9HNCW.css",
+          "expected": "850c4de32051cfeefeb3b0f88d1d41a9769da8414aaa56dbe3d42238093cacf0",
+          "actual": "850c4de32051cfeefeb3b0f88d1d41a9769da8414aaa56dbe3d42238093cacf0"
+        }
+      ],
+      "view": {
+        "width": 400,
+        "height": 640,
+        "hidden": false
+      },
+      "passed": true,
+      "performance": [
+        {
+          "rate": 1,
+          "action": "enter",
+          "samples": [
+            {
+              "round": 0,
+              "wait": 41.9,
+              "p95": 17.1,
+              "n": 24
+            },
+            {
+              "round": 1,
+              "wait": 16.5,
+              "p95": 16.9,
+              "n": 24
+            },
+            {
+              "round": 2,
+              "wait": 14.3,
+              "p95": 16.8,
+              "n": 23
+            }
+          ],
+          "median": 16.5
+        },
+        {
+          "rate": 1,
+          "action": "return",
+          "samples": [
+            {
+              "round": 0,
+              "wait": 17.3,
+              "p95": 17.2,
+              "n": 24
+            },
+            {
+              "round": 1,
+              "wait": 16.7,
+              "p95": 17,
+              "n": 25
+            },
+            {
+              "round": 2,
+              "wait": 16,
+              "p95": 16.9,
+              "n": 24
+            }
+          ],
+          "median": 16.7
+        },
+        {
+          "rate": 1,
+          "action": "theme",
+          "samples": [
+            {
+              "round": 0,
+              "wait": 9.7,
+              "p95": 17.2,
+              "n": 35
+            },
+            {
+              "round": 1,
+              "wait": 9.1,
+              "p95": 16.9,
+              "n": 35
+            },
+            {
+              "round": 2,
+              "wait": 10.2,
+              "p95": 16.8,
+              "n": 35
+            }
+          ],
+          "median": 9.7
+        },
+        {
+          "rate": 4,
+          "action": "enter",
+          "samples": [
+            {
+              "round": 0,
+              "wait": 91.8,
+              "p95": 16.9,
+              "n": 25
+            },
+            {
+              "round": 1,
+              "wait": 94.3,
+              "p95": 16.9,
+              "n": 23
+            },
+            {
+              "round": 2,
+              "wait": 81.4,
+              "p95": 16.8,
+              "n": 24
+            }
+          ],
+          "median": 91.8
+        },
+        {
+          "rate": 4,
+          "action": "return",
+          "samples": [
+            {
+              "round": 0,
+              "wait": 91.9,
+              "p95": 17.1,
+              "n": 25
+            },
+            {
+              "round": 1,
+              "wait": 93.9,
+              "p95": 16.9,
+              "n": 24
+            },
+            {
+              "round": 2,
+              "wait": 86.9,
+              "p95": 16.8,
+              "n": 24
+            }
+          ],
+          "median": 91.9
+        },
+        {
+          "rate": 4,
+          "action": "theme",
+          "samples": [
+            {
+              "round": 0,
+              "wait": 51.8,
+              "p95": 16.8,
+              "n": 36
+            },
+            {
+              "round": 1,
+              "wait": 62.4,
+              "p95": 16.9,
+              "n": 36
+            },
+            {
+              "round": 2,
+              "wait": 42.5,
+              "p95": 16.9,
+              "n": 35
+            }
+          ],
+          "median": 51.8
+        }
+      ]
+    },
+    {
+      "name": "final-legacy.json",
+      "passed": true,
+      "versions": [
+        {
+          "version": "117.0.5938.149",
+          "keys": [
+            "version",
+            "errors",
+            "capabilities",
+            "forward",
+            "backward",
+            "theme",
+            "passed"
+          ]
+        },
+        {
+          "version": "124.0.6367.207",
+          "keys": [
+            "version",
+            "errors",
+            "capabilities",
+            "forward",
+            "backward",
+            "theme",
+            "passed"
+          ]
+        }
+      ]
+    }
+  ],
+  "localChecks": {
+    "sourceTree": "2814c7ffee128cd1b1143a0b8e89321a10a8ca4b",
+    "build": "PASS",
+    "testTypecheck": "PASS",
+    "coverage": {
+      "files": 96,
+      "tests": 872,
+      "statements": 91.22,
+      "branches": 88.13,
+      "functions": 92.87,
+      "lines": 93.5
+    },
+    "timeGovernance": {
+      "tests": 12,
+      "sourceScan": "PASS"
+    },
+    "workbenchGovernance": {
+      "tests": 320,
+      "sourceScan": "PASS"
+    },
+    "projectGuidance": {
+      "tests": 15,
+      "sourceScan": "PASS"
+    },
+    "browser": {
+      "projects": [
+        "flows-chromium",
+        "flows-reduced-chromium",
+        "flows-off-chromium",
+        "motion-capability-chromium"
+      ],
+      "specFiles": 11,
+      "workers": 1,
+      "retries": 0,
+      "passed": 113,
+      "skippedByCondition": 38,
+      "failed": 0,
+      "durationMs": 571673.187,
+      "rawResultsSha256": "692813d03ca94799bf2ae3e9be92473cd6be310c3d88ddee68426914a8baa657",
+      "cleanupPassed": true
+    }
+  },
+  "preservedFailures": {
+    "firstCombinedBrowser": {
+      "passed": 111,
+      "skipped": 36,
+      "failed": 1,
+      "reason": "Off keyboard return observed 323.1ms versus unchanged 290ms budget; original isolated case passed; component root cause remains unconfirmed."
+    },
+    "baselineViewport": {
+      "passed": 2,
+      "failed": 7,
+      "examples": [
+        "window scrollWidth 430 instead of 400",
+        "same visible reading text was false"
+      ]
+    },
+    "intermediateVisual": "Outgoing background and later ordinary glass Tab overlay failures fixed with scoped visibility/clipping; strict same-operation image checks retained.",
+    "timeGovernance": "Initial fixture vi.spyOn(window,...) rejected. Replaced by explicit vi.stubGlobal; checker unchanged.",
+    "firstCoverage": "20 failures across three files included obsolete native-transition mocks and a 5s birth-test timeout with cascading act failures under parallel load; final isolated complete coverage passed with original timeout/thresholds."
+  },
+  "rawEvidenceRoot": "D:\\Projects\\YunQi-workbench-interactions\\.artifacts\\verify-f384-review",
+  "localLogsArchiveSha256": "15e3fe9e8b69c667d920bd667a8ebfd40da75ec29c7a32639ad4b23408e2179e",
+  "ci": "Final head CI is verified separately after push; prior runs do not validate this change."
+}

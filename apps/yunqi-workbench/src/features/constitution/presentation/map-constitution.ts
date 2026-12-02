@@ -202,6 +202,6 @@ export function mapAssessment(value: ConstitutionAssessmentDto): ConstitutionAss
       displayScore: result.score.toFixed(1), rawScore: result.rawScore, itemCount: result.itemCount,
       tone: result.status === 'yes' ? 'primary' : result.status === 'tendency' ? 'secondary' : 'neutral',
       fillWidth: `${result.score}%`,
-      chartLabel: `${result.name}，转化分 ${result.score.toFixed(1)} 分（满分100），判定${result.label}；参考刻度30与40；原始分${result.rawScore}，${result.itemCount}个条目。`,
+      chartLabel: `${result.name}，转化分 ${result.score.toFixed(1)} 分（满分100），判定${result.label}；${result.id === 'balanced' ? '本项参考刻度60，还需结合其余八项' : '参考刻度30与40'}；原始分${result.rawScore}，${result.itemCount}个条目。`,
     })) };
 }

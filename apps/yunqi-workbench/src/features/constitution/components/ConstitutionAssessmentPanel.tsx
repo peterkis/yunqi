@@ -3,11 +3,11 @@ import { AsyncState } from '../../../components/feedback/AsyncState';
 import { InlineText } from '../../../components/design/InlineText';
 import { useConstitutionQuestionnaire } from '../hooks/useConstitution';
 import { mapQuestionnaire, type ConstitutionContextViewModel } from '../presentation/map-constitution';
-import { ConstitutionForm } from './ConstitutionForm';
+import { ConstitutionForm, type ConstitutionFormProps } from './ConstitutionForm';
 import { ConstitutionContext, ConstitutionContextDetails } from './ConstitutionContext';
 
 /** Mounting owns one local answer session; removing the panel discards it. */
-export function ConstitutionAssessmentPanel({ context, actionsEnabled = true }: { readonly context?: ConstitutionContextViewModel; readonly actionsEnabled?: boolean }) {
+export function ConstitutionAssessmentPanel({ context, actionsEnabled = true, onProgressChange }: Pick<ConstitutionFormProps, 'onProgressChange' | 'actionsEnabled'> & { readonly context?: ConstitutionContextViewModel }) {
   const questionnaire = useConstitutionQuestionnaire();
   // A refresh failure must preserve an active answer sheet. Finishing it lets
   // the empty entry show a later refresh failure until the next successful load.
@@ -27,7 +27,7 @@ export function ConstitutionAssessmentPanel({ context, actionsEnabled = true }: 
         errorMessage="体质量表加载失败"
         onRetry={() => { void questionnaire.refetch(); }}
         renderData={(data) => <ConstitutionForm questionnaire={mapQuestionnaire(data)} context={context}
-          onSessionChange={active => { established.current = active; }} actionsEnabled={actionsEnabled} />}
+          onProgressChange={onProgressChange} onSessionChange={active => { established.current = active; }} actionsEnabled={actionsEnabled} />}
       />
       {blocking ? <ConstitutionContextDetails context={context} /> : null}
       {blocking && context?.birth ?

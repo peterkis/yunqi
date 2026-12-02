@@ -77,6 +77,38 @@ test('M1-d A reserves the wheel from first paint with zero layout shift and draw
   } finally { release(); }
 });
 
+test('a current response arriving on another tab reserves the wheel reveal for the visible return', async ({ page, motionMode }) => {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.addInitScript(() => {
+    const animate = Element.prototype.animate;
+    window.wheelDraws = [];
+    Element.prototype.animate = function (...args) {
+      if (this.matches('.current-wheel-reveal')) window.wheelDraws.push(location.pathname);
+      return animate.apply(this, args);
+    };
+  });
+  await page.route('**/api/v1/yunqi/learning/current', async route => {
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  try {
+    const requested = page.waitForRequest('**/api/v1/yunqi/learning/current');
+    await page.goto('/yunqi/current', { waitUntil: 'domcontentloaded' });
+    await requested;
+    await page.getByRole('link', { name: '先天对照', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: '年龄', exact: true })).toBeVisible();
+    release();
+    await expect(page.locator('.retained-session[hidden] .current-year-wheel svg')).toBeAttached();
+    expect(await page.evaluate(() => sessionStorage.getItem('yunqi-wheel-drawn'))).toBeNull();
+    await page.getByRole('link', { name: '当下运气', exact: true }).click();
+    await expect(page.getByRole('img', { name: /^年轮/ })).toBeVisible();
+    expect(await page.evaluate(() => sessionStorage.getItem('yunqi-wheel-drawn'))).toBe('true');
+    expect(await page.evaluate(() => window.wheelDraws)).toEqual(motionMode === 'full' ? ['/yunqi/current', '/yunqi/current'] : []);
+  } finally { release(); }
+});
+
 for (const input of ['keyboard', 'mouse']) {
   test(`M1-d D/E/J ${input} submits, edits, pre-fills the birth context, clears and toggles in one step`, async ({ page, motionMode, diagnostics }, testInfo) => {
     await loadCurrent(page);
@@ -113,7 +145,7 @@ for (const input of ['keyboard', 'mouse']) {
     }
     const postsBefore = diagnostics.requests.filter(request => request.url.endsWith('/learning/birth-comparison'));
     expect(postsBefore.map(request => JSON.parse(request.body))).toEqual([{ birthDate: '1990-05-12' }, { birthDate: '1991-05-12' }]);
-    await activate(page, page.getByRole('button', { name: '同时测评体质', exact: true }), input);
+    await activate(page, page.getByRole('button', { name: '开始体质测评', exact: true }), input);
     await expect(page.getByRole('heading', { name: '本次体质测评', exact: true })).toBeFocused();
     const context = page.getByRole('complementary', { name: '本次测评对照背景', exact: true });
     const birthRow = context.locator('.constitution-context-rows > div').filter({ has: page.getByText('先天', { exact: true }) });
@@ -142,6 +174,7 @@ for (const input of ['keyboard', 'mouse']) {
     await expect(birthRow.locator('.ds-element')).toHaveText(`客气${candidate.currentStep.guestQi}`);
     await activate(page, page.getByRole('link', { name: '先天对照', exact: true }), input);
     await activate(page, page.getByRole('button', { name: '清空本次资料', exact: true }), input);
+    await activate(page, page.getByRole('button', { name: '确认清空', exact: true }), input);
     await expect(page.getByRole('textbox', { name: '年', exact: true })).toBeFocused();
     await expect(page.getByRole('textbox', { name: '年', exact: true })).toHaveValue('');
     await expect(page.getByRole('status')).toHaveText('已清空本次资料');

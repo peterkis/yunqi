@@ -160,11 +160,15 @@ endpoint differs from `http://127.0.0.1:19382`. The check moves the physical poi
 to the top edge, verifies stable window bounds and the transparent hit regions in both states, then single-clicks
 the summary, black padding and painted ear to restore the panel. It sends both native activation states to the notch and checks composited fringe pixels against a controlled backdrop.
 
-The suite discovers **133 flow/foundation/oracle tests in each of three motion
-projects + 23 capability tests + 170 visual/accessibility tests + 7 notch motion and edge tests + 6 notch semantic rendering tests = 605 tests in
-17 files**. These are test cases and repeated state checks,
-not independent clinical samples. Reproduce the inventory without launching a
-browser (global setup and browser assertions do not run):
+The current inventory, verified with `--list` on 2026-12-02, is
+**233 flow/foundation/oracle tests in each of three motion projects,
+28 capability tests, 168 panel/workstation visual/accessibility tests, and
+18 notch tests: 913 tests in 41 files**. The four PR #34 interruption/layout
+files below add 39 cases to the previously recorded 874-test inventory.
+The inventory includes cases skipped when their motion or capability
+preconditions do not apply. These are test cases and repeated state checks,
+not independent clinical samples. Reproduce the inventory without launching
+a browser (global setup and browser assertions do not run):
 
 ```text
 pnpm exec playwright test --list
@@ -244,13 +248,13 @@ issue remains unconfirmed until a real browser run; the layout retry is kept.
 `?motion=off` before application code on each document load (including reload).
 Every existing flow runs with the same text, API-data and focus oracles in all
 three projects. `motion-capability-chromium` additionally deletes both own and
-prototype `startViewTransition` before startup and runs the six shared motion
+prototype `startViewTransition` before startup and runs the capability-sensitive motion
 flows with automatic `reduced` mode, plus the animation-gate and focus-ring helper
 regressions. All projects keep two total workers and no
 retries. A cached successful frame sample stabilizes this functional matrix;
 fake-rAF unit tests separately verify the 30-interval thresholds and cancellation.
 
-Only the off project and visual projects capture explicit screenshots, always
+Static visual baselines are captured by the off project and visual projects,
 with `animations: 'disabled'` and `?motion=off`. The helper restores the query
 after router links without reloading the screen or changing focus. Other
 projects still run the shared typography gates at every capture point, without
@@ -262,6 +266,27 @@ Outline checks pair each transition property with its duration (repeating short
 duration lists): `all` or `outline*` must have zero duration. The browser helper
 regression verifies rejection of a temporary `transition: outline 120ms`.
 
+Dedicated transition regressions also capture controlled intermediate frames in
+Standard mode. These compare fixed chrome before/during the same operation, or
+inspect explicit playback, actual CSS animations, focus and trusted pointer
+events; they do not update static visual baselines. The outgoing decoration
+never calls native snapshot capture. `capture-input`, `outgoing-header`,
+`outgoing-mode-switch`, `motion-probe-boundaries` and `viewport-restoration`
+cover early input, glass-header clipping, live downgrade, empty-sample retry and
+the actual visible reading passage. Windows mouse-event and legacy-engine
+measurements are recorded separately from this functional browser matrix.
+
+`birth-classics-history` follows two distinct passage entries through page
+return and browser Back/Forward, checks session-only scope restoration, and
+clicks the edges of the 40px clear/replace confirmations. `outgoing-action`
+compares the actual fixed-action pixels during slide returns and ordinary tab
+switches. `theme-reversal` verifies both directions and repeated changes from
+the currently visible circle; unchanged far-field pixels must not flash the
+already committed palette. `retained-visual` observes actual clone operations
+to reject copying hidden session bodies, while checking that the live retained
+input and answer state remains intact. These controlled-frame comparisons are
+separate from unpaused performance measurements.
+
 Every axe call uses `scanAccessibility`, which waits for fonts and observes
 `document.getAnimations()` until every remaining effect is finished (or none
 remain), with a 5-second timeout. It does not finish, cancel or disable effects;
@@ -271,7 +296,7 @@ after convergence in all motion modes and visual projects.
 M1-b adds four shared motion flows (also run with the transition API removed):
 indicator/button alignment within 1px after selection and a 360px resize; mouse
 and keyboard drilldown return with scroll within 2px and entry focus; atomic
-theme changes with a full-only root crossfade; and press feedback without text
+theme changes with a button-centred circular reveal in full motion; and press feedback without text
 button scaling or delayed focus rings. The real API is observed, not replaced,
 to record old/new content commits, tab directions and named snapshot regions.
 The sex selector folds immediately in the questionnaire, so its shared design
@@ -329,3 +354,62 @@ successful hosted GitHub Actions run.
 Implementation references: [Playwright global setup and teardown](https://playwright.dev/docs/test-global-setup-teardown),
 [Playwright accessibility testing](https://playwright.dev/docs/accessibility-testing),
 and [axe Playwright integration](https://github.com/dequelabs/axe-core-npm/tree/develop/packages/playwright).
+
+`birth-cross-session` extends the history checks across cleared and replaced
+birth submissions. It opens a fresh excerpt before revisiting an invalidated
+history key, then verifies the default reading scope, independent Forward
+restoration, and the generic return focus. Initial and replacement comparisons
+also finish while their tab is hidden; twelve consecutive rAF samples check
+that the first revisit is fully opaque and does not remount a closing editor.
+All four paths run in full, reduced, and off motion modes at 400×640, using
+real Service responses and the existing URL/storage/network checks.
+
+`birth-confirmation-interruption` confirms clear or replacement after one linked
+answer, then sends browser Back at 0 or 80ms after a trusted click. It checks the
+actual click-to-POP interval, discarded answers, successful replacement request
+count, and independent Forward restoration. A normal clear also verifies the
+280ms visual exit and fresh-input focus. A fast real replacement also verifies
+that its first result frame has result-summary focus before the standard 280ms
+exit finishes, and that visual cleanup does not move focus again. All three
+motion modes retain the same
+business assertions and 280×140 / 40px confirmation geometry.
+
+`theme-interruption-lifetime` holds the actual outgoing circle at 80ms, then
+checks that the first restored 2024 frame after history POP has no 2025 picture.
+Its automatic-mode wheel case observes the finalized sample before injecting
+12 frames of unrelated 28ms work; the invisible tail cannot alter that result.
+These are controlled lifetime checks, separate from unpaused native performance
+measurements. The sheet tests in `birth-assessment` sample the real panel
+transform and scrim opacity together, retaining entry/exit curves, drag release,
+rapid reopen, focus, pointer hits and final geometry.
+
+
+## PR #34 interruption and outgoing layout regressions
+
+The following files extend the existing transition and retained-session checks.
+Their per-run results, original failures and pending native checks are recorded in
+[the 0ea interaction/layout evidence report](../../docs/plans/2026-11-18-motion-flows/evidence/PR34-0ea-interaction-layout-fixes.md).
+The scenarios keep the real Service responses and the shared
+URL, storage and network diagnostics.
+
+| File | Scenarios | Oracle |
+| --- | --- | --- |
+| `birth-cancel-reopen.flows.spec.mjs` | Cancel then theme input at 100 / 160ms; Esc followed by Shift+Tab / Enter; invalid month 99 followed by Esc and reopening at 20 / 600ms. | Capture timestamps establish the actual trusted input interval, which must remain inside the former 280ms modal window. Both click coordinates are prepared before cancellation; the second input is scheduled from the captured cancel deadline, independently of the first API's acknowledgement. The exiting dialog is closed, nonmodal, inert and hidden from accessibility, retains its full-motion visual exit, and cannot steal focus from the new interaction. Reopening restores valid fields and leaves the new editor alive beyond the previous exit deadline. Preserved dates, linked answers and comparison request counts remain asserted. |
+| `navigation-commit-focus.flows.spec.mjs` | Release a held real current-year response after a theme change and its automatic same-area REPLACE; move from the birth version disclosure through Tab to the fixed assessment action, then Enter / Back, including the label change after answering. | The first committed resolved-route frame has no previous theme picture. Return focus belongs to the fixed action's stable identity, with reading scroll retained; the former disclosure cannot replace that identity. Full motion controls only the old picture's inspection time. |
+| `theme-touch-scroll.flows.spec.mjs` | Trusted CDP touch drag on real long content; touch reversal of the theme circle from its visible boundary. | The first moved-content frame has no old picture hiding the new scroll position. Actual touchmove / scroll trust, scroll distance and owner cleanup are recorded. Reversal retains the visible boundary and exactly two trusted theme clicks. The reversal case skips reduced / off only because those modes have no animated boundary; their scroll and business assertions still run. |
+| `outgoing-layout.flows.spec.mjs` | Deep main reading at 400×640 and 1366×900; the birth full-original-text nested reader with independent outer / inner scroll; a real details expansion sampled at 35%. | The same run compares exact PNG bytes between the production fallback and optimized outgoing pictures, starting from identical live pixels and state. From the owner's first rAF, six frames retain exact source-to-copy text Range line boxes, reading width / height / scroll, control state and canvas bitmap when present, including the native details element's actual in-progress geometry and opacity. Deep-reading cases also cover wheel interruption, a fresh copy at the moved position and reversal. Reduced / off exercise the same interactions and verify the absence of a decorative copy. |
+
+Only the exact `CSS.supports('content-visibility', 'hidden')` capability query
+is overridden for fallback. Other queries delegate to the browser, and the DOM
+and stylesheets stay unchanged. The native details transition is positioned
+through the CDP document timeline because its user-agent shadow animation is
+not exposed by `document.getAnimations()`; the timeline is restored in `finally`.
+Matching fallback and optimized pixels does not excuse a source-to-copy geometry
+or native disclosure-state mismatch. Original failed runs and the earlier
+oracle source snapshot remain in the evidence record.
+
+These layout checks retain closed shadow roots; instrumentation remembers their
+handles without changing the production shadow mode. The paused boundary /
+pixel oracles are functional diagnostics. They do not measure unpaused native
+frame cost or establish a performance improvement. The new files add no retries
+or accessibility exclusions.

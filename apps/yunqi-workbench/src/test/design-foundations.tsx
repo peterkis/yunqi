@@ -42,7 +42,7 @@ function DesignFoundations() {
       display: 'grid', gap: 'var(--space-3)', background: 'var(--surface-page)',
     }}>
       <PanelHeader title="运气通" status="理论学习 · 只读展示" actions={
-        <Button variant="icon" aria-label={`切换至${theme === 'light' ? '深色' : '浅色'}主题`} onClick={toggleTheme}>
+        <Button variant="icon" aria-label={`切换至${theme === 'light' ? '深色' : '浅色'}主题`} aria-pressed={theme === 'dark'} onClick={toggleTheme}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10" /></svg>
         </Button>
       } />

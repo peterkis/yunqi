@@ -33,6 +33,7 @@ beforeEach(() => {
     return this.textContent === '第二段' ? width + 5 : 3;
   });
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => width);
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(180);
   vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(3);
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(30);
 });
@@ -43,10 +44,12 @@ afterEach(() => {
 });
 
 describe('segmented indicator geometry', () => {
-  it.each(['full', 'reduced', 'off'] as const)('aligns first paint, selection and resize without a resize animation in %s', level => {
+  it.each(['full', 'reduced', 'off'] as const)('aligns the first paint and retargets only an active selection slide on resize in %s', level => {
     localStorage.setItem('yunqi-motion', level);
     const view = render(<MotionProvider><Choice /></MotionProvider>);
     const track = screen.getByRole('radiogroup');
+    expect(vi.mocked(Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetLeft')!.get)).not.toHaveBeenCalled();
+    act(() => resize([], {} as ResizeObserver));
     expect(track).toHaveAttribute('data-indicator-ready', 'true');
     expect(track).toHaveAttribute('data-indicator-animated', 'false');
     expect(track.style.getPropertyValue('--segment-left')).toBe('3px');
@@ -61,13 +64,30 @@ describe('segmented indicator geometry', () => {
     act(() => resize([], {} as ResizeObserver));
     expect(track.style.getPropertyValue('--segment-left')).toBe('65px');
     expect(track.style.getPropertyValue('--segment-width')).toBe('60px');
-    expect(track).toHaveAttribute('data-indicator-animated', 'false');
+    expect(track).toHaveAttribute('data-indicator-animated', String(level === 'full'));
     fireEvent.click(screen.getByRole('button', { name: '清空选择' }));
     expect(track).toHaveAttribute('data-indicator-ready', 'false');
     act(() => resize([], {} as ResizeObserver));
     expect(track).toHaveAttribute('data-indicator-ready', 'false');
     view.unmount();
     expect(disconnect).toHaveBeenCalledOnce();
+  });
+
+  it('aligns an idle or pressed indicator immediately on resize', () => {
+    localStorage.setItem('yunqi-motion', 'full');
+    render(<MotionProvider><Choice /></MotionProvider>);
+    const track = screen.getByRole('radiogroup');
+    const selected = screen.getByRole('radio', { name: '第一段' });
+    act(() => resize([], {} as ResizeObserver));
+    width = 70;
+    act(() => resize([], {} as ResizeObserver));
+    expect(track).toHaveAttribute('data-indicator-animated', 'false');
+    fireEvent.pointerDown(selected, { button: 0 });
+    expect(track).toHaveAttribute('data-indicator-animated', 'true');
+    width = 65;
+    act(() => resize([], {} as ResizeObserver));
+    expect(track).toHaveAttribute('data-indicator-animated', 'false');
+    expect(track.style.getPropertyValue('--segment-width')).toBe('65px');
   });
 
   it('uses window resize when ResizeObserver is unavailable, and ignores hidden zero-width tracks', () => {

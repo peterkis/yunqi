@@ -9,15 +9,15 @@
 .retained-session:not([hidden]) { display: contents; }
 [data-motion="full"] .constitution-question-screen { --question-offset: var(--motion-distance); }
 [data-motion="full"] .constitution-question-screen[data-direction="backward"] { --question-offset: calc(-1 * var(--motion-distance)); }
-[data-motion="full"] .constitution-question-screen :is(.constitution-question-title, [role="radiogroup"]) {
+[data-motion="full"] .constitution-question-screen .constitution-question-title {
   transition: opacity var(--motion-base) var(--ease-linear), transform var(--motion-base) var(--ease-standard);
 }
-[data-motion="reduced"] .constitution-question-screen :is(.constitution-question-title, [role="radiogroup"]) {
+[data-motion="reduced"] .constitution-question-screen .constitution-question-title {
   transition: opacity var(--motion-fast) var(--ease-linear);
 }
 @starting-style {
-  :is([data-motion="full"], [data-motion="reduced"]) .constitution-question-screen :is(.constitution-question-title, [role="radiogroup"]) { opacity: 0; }
-  [data-motion="full"] .constitution-question-screen :is(.constitution-question-title, [role="radiogroup"]) { transform: translateX(var(--question-offset)); }
+  :is([data-motion="full"], [data-motion="reduced"]) .constitution-question-screen .constitution-question-title { opacity: 0; }
+  [data-motion="full"] .constitution-question-screen .constitution-question-title { transform: translateX(var(--question-offset)); }
 }
 /* Selection colors commit in the input task, including while a pointer is
    down. Press scaling remains optional and never delays the selected state. */
@@ -86,11 +86,11 @@
     transform var(--motion-slow) cubic-bezier(.2, .85, .28, 1.16),
     display var(--motion-fast) allow-discrete;
 }
-[data-motion="full"] .constitution-sex-confirmation[hidden] {
+[data-motion="full"] .constitution-sex-confirmation[popover]:not(:popover-open) {
   opacity: 0; transform: translateY(calc(-1 * var(--space-1))) scale(.97);
 }
 @starting-style {
-  [data-motion="full"] .constitution-sex-confirmation:not([hidden]) {
+  [data-motion="full"] .constitution-sex-confirmation:popover-open {
     opacity: 0; transform: translateY(calc(-1 * var(--space-1_5))) scale(.93, .85);
   }
 }

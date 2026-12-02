@@ -10,6 +10,8 @@ export async function expectConstitutionAnswerLayout(scope, testInfo) {
   await expect(context.locator('.constitution-context-rows > div')).toHaveCount(2);
   await expect(context.locator('.constitution-dimensions')).toHaveCount(1);
   await expect(context.locator('.constitution-time-details')).toHaveCount(0);
+  const disclosure = context.getByRole('button', { name: '体质维度作答进度' });
+  if (await disclosure.getAttribute('aria-expanded') === 'false') await disclosure.click();
   const grid = context.getByRole('list', { name: '九种体质作答进度', exact: true });
   await expect(grid.getByRole('listitem')).toHaveCount(9);
   await expect(grid.locator('.constitution-dimension-name')).toHaveText(['平和', '气虚', '阳虚', '阴虚', '痰湿', '湿热', '血瘀', '气郁', '特禀']);
@@ -21,7 +23,7 @@ export async function expectConstitutionAnswerLayout(scope, testInfo) {
   }));
   expect(geometry).toEqual({ columns: 9, rows: 1, tracks: Array(9).fill(3) });
   const header = scope.locator('.constitution-question-header');
-  await expect(header.locator(':scope > *')).toHaveCount(2);
+  await expect(header.locator(':scope > *')).toHaveCount(3);
   await expect(header.locator('h3.constitution-question-title')).toHaveAttribute('tabindex', '-1');
   await expect(header.locator('p > span')).toHaveText(['请患者根据近一年的体验和感觉作答', '数字键 1–5 · ← 上一题']);
   const [instruction, shortcuts] = await header.locator('p > span').evaluateAll(spans => spans.map(span => {
@@ -31,7 +33,7 @@ export async function expectConstitutionAnswerLayout(scope, testInfo) {
   }));
   expect(shortcuts).toHaveLength(1);
   expect(shortcuts[0].top).toBeGreaterThanOrEqual(instruction.at(-1).bottom);
-  await expect(header).not.toContainText(/体质量表|男性版|女性版|\d+\s*\/\s*26/);
+  await expect(header.locator('.constitution-question-number')).toHaveText(/第 \d+ \/ 26 题/);
   const contrast = await expectTextContrast(header);
   const accentColor = await header.evaluate(element => getComputedStyle(element).backgroundColor);
   const headerColor = await header.evaluate(element => getComputedStyle(element).color);
@@ -124,6 +126,11 @@ export function rankedDimensions(assessment) {
     Number(b.status === 'yes' && b.id !== 'balanced') - Number(a.status === 'yes' && a.id !== 'balanced'));
 }
 
+export function chartDimensions(assessment) {
+  const ranked = rankedDimensions(assessment);
+  return [...ranked.filter(type => type.id !== 'balanced'), ...ranked.filter(type => type.id === 'balanced')];
+}
+
 export async function expectConstitutionResults(page, assessment, scope = page) {
   const result = scope.getByRole('region', { name: '体质测评结果', exact: true });
   await expect(result).toBeVisible();
@@ -131,11 +138,10 @@ export async function expectConstitutionResults(page, assessment, scope = page) 
   const actions = page.locator('.panel-shell__actions');
   await expect(actions.getByRole('button', { name: '结束并销毁', exact: true })).toHaveCount(1);
   await expect(actions.getByRole('button', { name: '结束并销毁', exact: true })).toHaveClass(/ds-button--secondary/);
-  const edit = actions.getByRole('button', { name: '返回修改', exact: true });
-  await expect(actions.getByRole('button')).toHaveText(['‹ 返回修改', '结束并销毁']);
+  const edit = actions.getByRole('button', { name: '核对作答', exact: true });
+  await expect(actions.getByRole('button')).toHaveText(['核对作答', '结束并销毁']);
   await expect(edit).toHaveClass(/ds-button--text/);
-  await expect(edit).toHaveAccessibleName('返回修改');
-  await expect(edit.locator('[aria-hidden="true"]')).toHaveText('‹');
+  await expect(edit).toHaveAccessibleName('核对作答');
   await expect.poll(async () => {
     const [back, end] = await Promise.all([edit.boundingBox(), actions.getByRole('button', { name: '结束并销毁', exact: true }).boundingBox()]);
     return back && end ? back.x + back.width <= end.x : false;
@@ -158,13 +164,14 @@ export async function expectConstitutionResults(page, assessment, scope = page) 
   await expect(result.getByRole('img')).toHaveCount(9);
   await expect(result.locator('.constitution-bar')).toHaveCount(9);
   const ranked = rankedDimensions(assessment);
-  await expect(result.locator('.constitution-bar-label')).toHaveText(ranked.map(dimension => dimension.name.replace(/质$/, '')));
-  for (const [index, dimension] of ranked.entries()) {
+  const chartOrder = chartDimensions(assessment);
+  await expect(result.locator('.constitution-bar-label')).toHaveText(chartOrder.map(dimension => dimension.name.replace(/质$/, '')));
+  for (const [index, dimension] of chartOrder.entries()) {
     const row = result.locator('.constitution-bar').nth(index);
     await expect(row).toHaveAttribute('data-tone', dimension.status === 'yes' ? 'primary' : dimension.status === 'tendency' ? 'secondary' : 'neutral');
     await expect(row.locator('.constitution-bar-score')).toHaveText(dimension.score.toFixed(1));
     await expect(row.locator('.constitution-bar-score')).toHaveCSS('font-variant-numeric', 'tabular-nums');
-    await expect(row.getByRole('img')).toHaveAttribute('aria-label', `${dimension.name}，转化分 ${dimension.score.toFixed(1)} 分（满分100），判定${dimension.label}；参考刻度30与40；原始分${dimension.rawScore}，${dimension.itemCount}个条目。`);
+    await expect(row.getByRole('img')).toHaveAttribute('aria-label', `${dimension.name}，转化分 ${dimension.score.toFixed(1)} 分（满分100），判定${dimension.label}；${dimension.id === 'balanced' ? '本项参考刻度60，还需结合其余八项' : '参考刻度30与40'}；原始分${dimension.rawScore}，${dimension.itemCount}个条目。`);
     await expect(row.locator('.constitution-bar-fill')).toHaveAttribute('style', `--constitution-fill: ${dimension.score}%;`);
   }
   await expect(result.locator('.constitution-chart-guide')).toHaveCount(2);

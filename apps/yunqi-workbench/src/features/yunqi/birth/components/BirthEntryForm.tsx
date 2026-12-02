@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { animateMotion } from '../../../../lib/motion';
 import { useMotionLevel } from '../../../../providers/MotionProvider';
 import { Delete, X } from 'lucide-react';
@@ -7,6 +7,7 @@ import { NumericKeypad } from '../../../../components/design/NumericKeypad';
 import { SegmentedControl } from '../../../../components/design/SegmentedControl';
 import { useBirthPreview, useBirthReferenceDate } from '../hooks/useBirthEntry';
 import { BIRTH_AGE_RANGE_ERROR, approximateBirthAge, attainedAge, birthdayAdjustment, birthReferenceDate, birthYear, dayError, futureSolarBirthSlot, isBirthAgeInRange, lunarAgeBirthYears, sharedBirthYear, slotError, type BirthSlot, type BirthDraft, type BirthSubmission } from '../presentation/birth-entry';
+import { BirthEditSheet } from './BirthEditSheet';
 import { BirthYearSeal } from './BirthYearSeal';
 import '../../../../styles/views/birth-entry.css';
 
@@ -19,13 +20,15 @@ interface Props {
   cleared: boolean;
   variant?: 'inline' | 'sheet';
   initialFocus?: BirthSlot;
+  closing?: boolean;
+  onExited?: () => void;
   onConfirm: (request: BirthSubmission, confirmationReferenceDate?: string) => void;
   comparisonDateChanged?: boolean;
   error?: string;
   pending: boolean;
 }
 
-export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm, onClear, cleared, variant = 'inline', initialFocus = 'primary', pending: comparing, comparisonDateChanged, error }: Props) {
+export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm, onClear, cleared, variant = 'inline', initialFocus = 'primary', closing = false, onExited, pending: comparing, comparisonDateChanged, error }: Props) {
   const inputs = useRef<Partial<Record<BirthSlot, HTMLInputElement>>>({});
   const [slot, setSlot] = useState<BirthSlot>(initialFocus);
   const [feedback, setFeedback] = useState<{ key: BirthSlot; message: string; kind: 'prefix' | 'error' | 'retained' }>();
@@ -33,7 +36,6 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
   const rejected = feedback?.kind === 'error' ? feedback : undefined;
   const retained = feedback?.kind === 'retained' ? feedback : undefined;
   const inputBlocked = Boolean(leadingZero || rejected);
-  const dialog = useRef<HTMLDialogElement>(null);
   const mounted = useRef(false);
   const checkingRef = useRef(false);
   const focusAfterSwitch = useRef(false);
@@ -45,6 +47,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
   const shake = useRef<Animation | undefined>(undefined);
   const monthGroup = useId();
   const statusId = useId();
+  const timePanelId = useId();
   const hourField = useRef<HTMLInputElement>(null);
   const previousTimeFor = useRef(storedDraft.timeFor);
   const [modeConversion, setModeConversion] = useState<{ draft: BirthDraft; date: string; referenceDate?: string }>();
@@ -116,16 +119,24 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+  useLayoutEffect(() => {
+    if (variant !== 'sheet') return;
+    // The sheet can reverse its exit without unmounting the form. Each opening
+    // starts a fresh edit of the parent's restored draft, not its old UI intent.
+    enterIntent.current = undefined;
+    focusAfterSwitch.current = false;
+    if (closing) return;
+    setFeedback(undefined);
+    setDateChanged(false);
+    setModeConversion(undefined);
+  }, [variant, closing]);
   useEffect(() => {
-    const sheet = dialog.current;
-    if (sheet) {
-      if (sheet.showModal) sheet.showModal(); else sheet.setAttribute('open', '');
-    }
-    focus(initialFocus);
-    return () => { shake.current?.cancel(); if (sheet?.open) sheet.close?.(); };
-  }, [variant, initialFocus]);
+    // The router may already have restored a field on a remounted inline form.
+    if (!closing && (variant === 'sheet' || !inputs.current.primary?.form?.contains(document.activeElement))) focus(initialFocus);
+    return () => { shake.current?.cancel(); };
+  }, [variant, initialFocus, closing]);
   useEffect(() => {
-    if (draft.timeFor && draft.timeFor !== previousTimeFor.current) hourField.current?.focus();
+    if (draft.timeFor && draft.timeFor !== previousTimeFor.current) hourField.current?.focus({ preventScroll: true });
     previousTimeFor.current = draft.timeFor;
   }, [draft.timeFor]);
   useEffect(() => { if (error) inputs.current[slot]?.focus(); }, [error]);
@@ -189,6 +200,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
     input?.setSelectionRange(input.value.length, input.value.length);
   }
   function virtualKey(value: string) {
+    if (value === '清空' && variant === 'inline') { onClear(); return; }
     if (value === '清空') { enterIntent.current = undefined; setFeedback(undefined); setDateChanged(false); onClear(); focus('primary'); return; }
     if (value === '退格') { backspace(slot); return; }
     const input = inputs.current[slot];
@@ -343,6 +355,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
             data-three-digits={key === 'primary' && ageMode && draft.primary.length === 3 || undefined} data-active={slot === key} data-invalid={rejected?.key === key || futureSlot === key || key === 'primary' && ageOutOfRange || key === 'day' && !!invalid || undefined}>
             <span>{[primaryLabel, '出生月', '出生日'][index]}</span>
             <span className="birth-slot__value"><input ref={node => { if (node) inputs.current[key] = node; }}
+              data-return-focus={inline ? 'birth-input-' + key : undefined}
               aria-label={key === 'primary' ? (ageMode ? '年龄' : '年') : key === 'month' ? '月' : '日'}
               aria-invalid={rejected?.key === key || futureSlot === key || key === 'primary' && ageOutOfRange || key === 'day' && !!invalid || undefined} aria-describedby={statusId}
               inputMode="none" autoComplete="off" type="text" value={draft[key]} placeholder="—"
@@ -379,7 +392,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
                 {inline && badge && (!ageMode || adjustment || draft.calendar === 'lunar') && <> · <span>{badge}</span></>}
               </> : hint}
           </div>
-          {!failure && !inputBlocked && timeAvailable && <button type="button" className="birth-entry__time-toggle" aria-expanded={knowsTime}
+          {!failure && !inputBlocked && timeAvailable && <button type="button" className="birth-entry__time-toggle" aria-expanded={knowsTime} aria-controls={timePanelId}
             onClick={() => onEdit({ ...draft, timeFor: knowsTime ? undefined : selected?.birthDate, time: '' })}>{knowsTime ? '时刻不详' : '补录时刻 ›'}</button>}
         </div>
         {!otherFailure && hasChoices && matches && <fieldset className="birth-entry__matches"><legend>选择对应公历日期</legend>
@@ -388,9 +401,11 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
               ...(draft.timeFor === item.birthDate ? { timeFor: draft.timeFor, time: draft.time } : {}) })} />{item.lunarLabel} · {item.birthDate}</label>)}
           {!selected && !ageMode && <Button variant="text" disabled={inputBlocked} onClick={() => year && onConfirm({ year })}>仅按年份对照</Button>}
         </fieldset>}
-        {!failure && timeAvailable && knowsTime && <p className="birth-entry__boundaries">{selected?.boundaries.map(item => item.label + ' ' + item.at.localTime.slice(11, 19)).join(' · ')}</p>}
-        {!failure && !inputBlocked && timeAvailable && knowsTime && <label className="birth-entry__time">出生时刻<input ref={hourField} type="time" step="1" value={draft.time}
-          onChange={event => onEdit({ ...draft, time: event.target.value })} /></label>}
+        <div id={timePanelId} data-disclosure-panel="" hidden={!knowsTime} inert={!knowsTime}>
+          {!failure && timeAvailable && <p className="birth-entry__boundaries">{selected?.boundaries.map(item => item.label + ' ' + item.at.localTime.slice(11, 19)).join(' · ')}</p>}
+          {!failure && !inputBlocked && timeAvailable && <label className="birth-entry__time">出生时刻<input ref={hourField} data-return-focus={inline ? 'birth-input-time' : undefined} type="time" step="1" disabled={!knowsTime} value={knowsTime ? draft.time : ''}
+            onChange={event => onEdit({ ...draft, time: event.target.value })} /></label>}
+        </div>
       </fieldset>
       </div>
       <div className="birth-entry__dock">
@@ -402,10 +417,5 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
       {cleared && <span className="visually-hidden" role="status">{variant === 'sheet' ? '已清空输入' : '已清空本次资料'}</span>}
     </form>;
   if (variant === 'inline') return form;
-  return <dialog ref={dialog} className="birth-edit-sheet" data-lenis-prevent="" aria-label="修改出生信息" aria-modal="true"
-    onCancel={event => { event.preventDefault(); if (!pending) onReturn?.(); }}
-    onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); if (!pending) onReturn?.(); } }}
-    onClick={event => { if (event.target === event.currentTarget && !pending) onReturn?.(); }}>
-    {form}
-  </dialog>;
+  return <BirthEditSheet closing={closing} pending={pending} onReturn={onReturn} onExited={onExited}>{form}</BirthEditSheet>;
 }

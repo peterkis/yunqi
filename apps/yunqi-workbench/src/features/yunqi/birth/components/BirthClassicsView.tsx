@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSegmentIndicator } from '../../../../components/design/useSegmentIndicator';
 import { YunQiTimeDisplay } from '../../../../components/time/YunQiTimeDisplay';
 import { ClassicsReadingCard, ClassicsReadingNotice } from '../../components/ClassicsReadingCard';
@@ -6,22 +6,44 @@ import type { BirthPageViewModel, BirthReadingViewModel } from '../presentation/
 
 export const BIRTH_NOTICE = '出生时令结构不等于体质，原文病候是文献线索而非发病预测。请与体质量表、四诊互参。';
 
+export interface BirthPassageAnchor {
+  readonly candidate: number;
+  readonly passage: string;
+  readonly scope: 'annual' | 'period';
+}
+
 function Reading({ value }: { readonly value: BirthReadingViewModel }) {
   return <ClassicsReadingCard reading={value.card} />;
 }
 
 /** Shared reading cards and compact range navigation follow prototype board ②.
  * The birth scope is supplied by the mapper, never inferred from today's stage. */
-export function BirthClassicsView({ viewModel }: { readonly viewModel: BirthPageViewModel }) {
-  const [scope, setScope] = useState<'annual' | 'period'>(viewModel.comparison.birthPrecision === 'year' ? 'annual' : 'period');
+export function BirthClassicsView({ viewModel, anchor, initialScope, onScopeChange }: {
+  readonly viewModel: BirthPageViewModel;
+  readonly anchor?: BirthPassageAnchor;
+  readonly initialScope?: BirthPassageAnchor['scope'];
+  readonly onScopeChange?: (scope: BirthPassageAnchor['scope']) => void;
+}) {
+  const [scope, setScope] = useState(initialScope ?? anchor?.scope ?? (viewModel.comparison.birthPrecision === 'year' ? 'annual' : 'period'));
+  function changeScope(next: BirthPassageAnchor['scope']) {
+    setScope(next);
+    onScopeChange?.(next);
+  }
+  const selectedPassage = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const card = selectedPassage.current;
+    if (!card) return;
+    card.focus({ preventScroll: true });
+    card.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+  }, [anchor]);
   const trackRef = useSegmentIndicator<HTMLElement>(scope);
   return (
     <section className="birth-classics" aria-label="先天原文与释义">
       <h2 className="visually-hidden">先天原文与释义</h2>
       <nav ref={trackRef} className="birth-reading-nav motion-segments" aria-label="出生原文范围">
         <span className="motion-segment-indicator" aria-hidden="true" />
-        <button type="button" aria-pressed={scope === 'annual'} onClick={() => setScope('annual')}>全年</button>
-        <button type="button" disabled={viewModel.comparison.birthPrecision === 'year'} aria-pressed={scope === 'period'} onClick={() => setScope('period')}>出生阶段</button>
+        <button type="button" aria-pressed={scope === 'annual'} onClick={() => changeScope('annual')}>全年</button>
+        <button type="button" disabled={viewModel.comparison.birthPrecision === 'year'} aria-pressed={scope === 'period'} onClick={() => changeScope('period')}>出生阶段</button>
       </nav>
       <div className="birth-classics__readings" data-panel-scroll="" role="region" aria-label="出生原文阅读区" tabIndex={0}>
       {viewModel.candidates.map((candidate, index) => {
@@ -29,7 +51,8 @@ export function BirthClassicsView({ viewModel }: { readonly viewModel: BirthPage
         return <section className="birth-reading-candidate" key={`${candidate.from.localTime}-${index}`} aria-label={`${candidate.label}原文`}>
           <h3 className="birth-label">{candidate.label}</h3>
           {viewModel.comparison.birthPrecision !== 'time' ? <p className="birth-note">可能出生区间（起点包含，终点不包含）：<YunQiTimeDisplay value={candidate.from} variant="compact" /> 至 <YunQiTimeDisplay value={candidate.until} variant="compact" /></p> : null}
-          {readings.map((passage) => <Reading key={passage.id} value={passage} />)}
+          {readings.map(passage => <ClassicsReadingCard key={passage.id} reading={passage.card}
+            headingRef={anchor?.candidate === index && anchor.scope === scope && anchor.passage === passage.id ? selectedPassage : undefined} />)}
           {readings.length === 0 ? <p className="birth-note">此范围暂未收录已核对原文。</p> : null}
         </section>;
       })}

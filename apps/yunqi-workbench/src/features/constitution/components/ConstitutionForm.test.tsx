@@ -196,13 +196,17 @@ describe('ConstitutionForm', () => {
     renderForm();
     await user.click(screen.getByRole('radio', { name: '男性量表' }));
     const context = screen.getByRole('complementary', { name: '本次测评对照背景' });
+    const toggle = screen.getByRole('button', { name: '体质维度作答进度' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggle);
+    screen.getByRole('heading', { name: '测试问题 1？' }).focus();
     const progress = within(context).getByRole('list', { name: '九种体质作答进度' });
     expect(within(progress).getAllByRole('listitem')).toHaveLength(9);
     const current = () => [...progress.querySelectorAll('[data-current="true"] .constitution-dimension-name')].map((node) => node.textContent);
     expect(current()).toEqual(['平和', '气虚']);
     const options = screen.getByRole('radiogroup', { name: '测试问题 1？' });
     expect(options).toHaveAccessibleDescription('请患者根据近一年的体验和感觉作答 数字键 1–5\u202f·\u202f← 上一题');
-    expect(document.querySelector('.constitution-question-header')).not.toHaveTextContent(/体质量表|男性版|0\s*\/\s*8/);
+    expect(document.querySelector('.constitution-question-header')).toHaveTextContent('第 1 / 8 题');
     await answerByKey(user, '1');
     expect(current()).toEqual(['平和', '阳虚']);
     expect(within(progress).getByRole('img', { name: '平和质：1/2，当前题所属维度' })).toHaveStyle({ '--constitution-progress': '50%' });
@@ -227,7 +231,7 @@ describe('ConstitutionForm', () => {
     expect(document.querySelector('.constitution-session-footer')).not.toBeInTheDocument();
     expect(destroy()).toHaveLength(1);
     expect(destroy()[0].closest('.constitution-actions')).toContainElement(screen.getByRole('button', { name: '上一题' }));
-    expect(document.querySelector('.constitution-progress-header')).toHaveTextContent('体质维度 · 男性版更换已答 0 / 8');
+    expect(document.querySelector('.constitution-progress-header')).toHaveTextContent('体质维度男性版更换已答 0 / 8');
     await answerByKey(user, '1');
     expect(destroy()).toHaveLength(1);
     expect(destroy()[0]).toHaveClass('ds-button--secondary');
@@ -243,11 +247,10 @@ describe('ConstitutionForm', () => {
     expect(document.querySelector('.constitution-sex-summary')).toBeNull();
     expect(destroy()).toHaveLength(1);
     const actions = document.querySelector('.panel-shell__actions')!;
-    const edit = within(actions as HTMLElement).getByRole('button', { name: '返回修改' });
+    const edit = within(actions as HTMLElement).getByRole('button', { name: '核对作答' });
     expect(within(actions as HTMLElement).getAllByRole('button')).toEqual([edit, destroy()[0]]);
-    expect(edit).toHaveTextContent('‹ 返回修改');
-    expect(edit).toHaveAccessibleName('返回修改');
-    expect(edit.querySelector('[aria-hidden="true"]')).toHaveTextContent('‹');
+    expect(edit).toHaveTextContent('核对作答');
+    expect(edit).toHaveAccessibleName('核对作答');
     expect(edit).toHaveClass('ds-button--text');
     expect(document.querySelector('.panel-shell__content + .panel-shell__actions + .panel-shell__footer')).not.toBeNull();
     const tabs = screen.getByRole('navigation', { name: '工作台导航' });
@@ -258,7 +261,7 @@ describe('ConstitutionForm', () => {
     expect(screen.getByRole('navigation', { name: '工作台导航' })).toBeVisible();
     await answerByKey(user, '3');
     await screen.findByRole('region', { name: '体质测评结果' });
-    await user.click(screen.getByRole('button', { name: '返回修改' }));
+    await user.click(screen.getByRole('button', { name: '返回' }));
     await user.click(screen.getByRole('button', { name: '更换' }));
     await user.click(screen.getByRole('button', { name: '确认' }));
     await user.click(screen.getByRole('radio', { name: '女性量表' }));
@@ -279,7 +282,7 @@ describe('ConstitutionForm', () => {
     expect(screen.getAllByRole('radiogroup')).toHaveLength(1);
     expect(screen.getAllByRole('radio', { checked: false })).toHaveLength(5);
     expect(screen.queryByRole('radiogroup', { name: '量表所用性别' })).not.toBeInTheDocument();
-    expect(document.querySelector('.constitution-sex-summary')).toHaveTextContent('体质维度 · 男性版更换');
+    expect(document.querySelector('.constitution-sex-summary')).toHaveTextContent('体质维度男性版更换');
     expect(screen.getByRole('button', { name: '上一题' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: '查看结果' })).not.toBeInTheDocument();
     fireEvent.submit(screen.getByRole('form'));
@@ -304,9 +307,9 @@ describe('ConstitutionForm', () => {
     expect(citation).toHaveTextContent(questionnaire.standard);
     expect(citation).not.toHaveAttribute('href');
     expect(citation.closest('.constitution-source')?.querySelector('a, [role="link"]')).toBeNull();
-    await user.click(screen.getByRole('button', { name: '返回修改' }));
+    await user.click(screen.getByRole('button', { name: '返回' }));
     expect(screen.queryByRole('region', { name: '体质测评结果' })).not.toBeInTheDocument();
-    expect(document.querySelector('.constitution-sex-summary')).toHaveTextContent('体质维度 · 男性版更换');
+    expect(document.querySelector('.constitution-sex-summary')).toHaveTextContent('体质维度男性版更换');
     expect(screen.getByRole('radio', { name: '3 有时（有些）' })).toBeChecked();
     await user.click(screen.getByRole('button', { name: '上一题' }));
     expect(screen.getByRole('radio', { name: '2 很少（有一点）' })).toBeChecked();
@@ -314,6 +317,43 @@ describe('ConstitutionForm', () => {
     await user.click(screen.getByRole('button', { name: '确认销毁' }));
     expect(screen.getByRole('radio', { name: '男性量表' })).not.toBeChecked();
     expect(screen.getByRole('radiogroup', { name: '量表所用性别' })).toBeVisible();
+  });
+
+  it('reviews a completed item, preserves answers on cancel or error, then rescores exactly one correction', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const client = createClientStub({ assessConstitution: vi.fn().mockResolvedValueOnce(createAssessmentDto())
+      .mockRejectedValueOnce(new Error('private failure')).mockRejectedValueOnce(new Error('retryable')).mockResolvedValueOnce(createAssessmentDto()) });
+    renderForm(client);
+    await complete(user);
+    await screen.findByRole('region', { name: '体质测评结果' });
+    async function openFourth() {
+      await user.click(screen.getByRole('button', { name: '核对作答' }));
+      const list = screen.getByRole('list', { name: '已作答题目' });
+      expect(within(list).getAllByRole('button')).toHaveLength(8);
+      await user.click(within(list).getByRole('button', { name: /第 4 题.*经常/ }));
+      expect(screen.getByRole('heading', { name: '测试问题 4？' })).toHaveFocus();
+      expect(screen.getByRole('radio', { name: /^4 / })).toBeChecked();
+      await user.keyboard('2');
+    }
+    await openFourth();
+    await user.click(screen.getByRole('button', { name: '取消修改' }));
+    expect(client.assessConstitution).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: '核对作答' })).toHaveFocus();
+    await openFourth();
+    await user.click(screen.getByRole('button', { name: '保存并重新计分' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('原答卷和结果已保留');
+    expect(screen.getByRole('radio', { name: /^2 / })).toBeChecked();
+    await user.click(screen.getByRole('button', { name: '取消修改' }));
+    await openFourth();
+    await user.click(screen.getByRole('button', { name: '保存并重新计分' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('重新计分失败');
+    await user.click(screen.getByRole('button', { name: '保存并重新计分' }));
+    expect(await screen.findByRole('region', { name: '体质测评结果' })).toBeVisible();
+    const initial = vi.mocked(client.assessConstitution).mock.calls[0][0];
+    expect(client.assessConstitution).toHaveBeenLastCalledWith({ ...initial, answers: { ...initial.answers, q4: 2 } });
+    expect(client.assessConstitution).toHaveBeenCalledTimes(4);
+    await user.click(screen.getByRole('button', { name: '核对作答' }));
+    expect(screen.getByRole('button', { name: /第 4 题.*很少/ })).toBeVisible();
   });
 
   it('uses focus-only arrows and explicit Space, Enter or digits to answer', async () => {
@@ -405,7 +445,7 @@ describe('ConstitutionForm', () => {
     await complete(user);
     await screen.findByRole('region', { name: '体质测评结果' });
     expect(screen.queryByRole('button', { name: '更换' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '返回修改' }));
+    await user.click(screen.getByRole('button', { name: '返回' }));
     expect(screen.getByRole('radio', { name: '3 有时（有些）' })).toBeChecked();
     await user.click(screen.getByRole('button', { name: '更换' }));
     expect(screen.getByRole('alertdialog', { name: '更换将清空已作答的 8 题' })).toBeVisible();
@@ -418,7 +458,7 @@ describe('ConstitutionForm', () => {
     expect(within(screen.getByRole('radiogroup')).getAllByRole('radio', { checked: false })).toHaveLength(5);
     for (let index = 0; index < 8; index += 1) await answerByKey(user, String(index % 5 + 1));
     await screen.findByRole('region', { name: '体质测评结果' });
-    await user.click(screen.getByRole('button', { name: '返回修改' }));
+    await user.click(screen.getByRole('button', { name: '返回' }));
     expect(screen.getByRole('heading', { name: '女性适用测试问题？' })).toBeVisible();
     expect(screen.queryByText('男性适用测试问题？')).not.toBeInTheDocument();
     await answerByKey(user, '5');
@@ -462,7 +502,7 @@ describe('ConstitutionForm', () => {
     expect(screen.getByRole('img', { name: /当前第 1 题/ })).toBeVisible();
   });
 
-  it('confirms before clearing, cancels with a button or Esc, and restores focus and the same answers', async () => {
+  it('retains confirmation, Escape and focus in clients without native anchored popovers', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { client } = renderForm();
     await user.click(screen.getByRole('radio', { name: '男性量表' }));
@@ -489,7 +529,7 @@ describe('ConstitutionForm', () => {
     expect(screen.queryByRole('img', { name: /已答/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: '女性量表' }));
     expect(screen.getByRole('img', { name: /已答 0/ })).toBeVisible();
-    expect(document.querySelector('.constitution-sex-summary')).toHaveTextContent('体质维度 · 女性版更换');
+    expect(document.querySelector('.constitution-sex-summary')).toHaveTextContent('体质维度女性版更换');
     expect(document.querySelector('input[type="radio"]')).toBeNull();
   });
 

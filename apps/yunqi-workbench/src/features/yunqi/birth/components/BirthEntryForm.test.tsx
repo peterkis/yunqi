@@ -120,7 +120,10 @@ describe('inline birth entry', () => {
     fireEvent.change(screen.getByLabelText('出生时刻'), { target: { value: '09:30' } });
     fireEvent.paste(slot('年'), { clipboardData: { getData: () => '1981-03-21' } });
     await screen.findByText('公历 1981-03-21');
-    expect(screen.queryByLabelText('出生时刻')).not.toBeInTheDocument();
+    const time = screen.getByLabelText('出生时刻');
+    expect(time).not.toBeVisible();
+    expect(time).toBeDisabled();
+    expect(time).toHaveValue('');
     await user.click(key('确认并对照'));
     expect(confirm).toHaveBeenCalledExactlyOnceWith({ birthDate: '1981-03-21' });
   });

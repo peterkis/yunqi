@@ -33,6 +33,7 @@ export interface BirthReadingViewModel {
 }
 
 interface BirthExcerptViewModel extends Pick<BirthReadingViewModel, 'id' | 'excerpt' | 'source'> {
+  readonly scope: 'annual' | 'period';
   readonly label: string;
   readonly element?: ElementKind;
 }
@@ -118,7 +119,7 @@ export function mapBirthYearView(value: BirthYearComparisonDto): BirthPageViewMo
     });
     return { label: candidate.label, from, until, birthYear: candidate.year, birthGanzhi: candidate.ganzhi,
       rows, annualReadings, periodReadings: [], calculationTimes: [{ label: '可计算区间', start: from, end: until }],
-      excerpts: annualReadings.map((item, index) => ({ ...item, label: item.card.heading,
+      excerpts: annualReadings.map((item, index) => ({ ...item, scope: 'annual' as const, label: item.card.heading,
         element: candidate.annualPassages[index].scope === 'annual-movement' ? element : mapQiElement(sitian) })),
       annual };
   });
@@ -164,12 +165,12 @@ export function mapBirthView(value: BirthComparisonDto): BirthPageViewModel<Birt
       if (annual) {
         const element = candidate.learning.annualPassages[0].scope === 'annual-movement'
           ? mapMovementElement(suiYun.element) : sitianElement;
-        excerpts.push({ id: annual.id, excerpt: annual.excerpt, source: annual.source, label: annual.card.heading, element });
+        excerpts.push({ id: annual.id, scope: 'annual', excerpt: annual.excerpt, source: annual.source, label: annual.card.heading, element });
       }
       if (period) {
         const [regime] = period.card.heading.split('·');
         const label = regime.endsWith('之政') ? `${currentStep.name} · ${regime}` : period.card.heading;
-        excerpts.push({ id: period.id, excerpt: period.excerpt, source: period.source, label, element: sitianElement });
+        excerpts.push({ id: period.id, scope: 'period', excerpt: period.excerpt, source: period.source, label, element: sitianElement });
       }
       const learning = comparison.candidates[index].learning;
       return {

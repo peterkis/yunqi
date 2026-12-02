@@ -289,6 +289,19 @@
   white-space: nowrap;
 }
 .current-stage-row__heading h3 .ds-element { display: flex; font: inherit; }
+.current-stage-row .current-stage-marker {
+  padding-inline: var(--space-0_5);
+  margin-inline: calc(-1 * var(--space-0_5));
+  border-radius: var(--radius-xs);
+  background: linear-gradient(var(--stage-marker-ink), var(--stage-marker-ink)) no-repeat left center / 0 100%;
+}
+.current-stage-marker[data-marked] { background-size: 100% 100%; }
+[data-motion="full"] .current-stage-marker[data-marked] {
+  transition: background-size 800ms var(--motion-ease-out-cubic);
+}
+@media (forced-colors: active) {
+  .current-stage-marker[data-marked] { text-decoration: underline; }
+}
 .current-stage-row__heading h3 .ds-element__dot {
   position: absolute;
   inset-inline-start: calc(-1 * var(--stage-indent));
@@ -384,14 +397,13 @@
   white-space: nowrap;
   padding: var(--space-0_5) var(--space-2);
   border-radius: var(--radius-full);
-  background-color: var(--accent-muted);
-  color: var(--accent-hover);
+  background-color: var(--stage-node-current);
+  color: var(--accent-on);
   font-family: var(--font-sans);
   font-weight: var(--type-body-strong-weight);
   font-size: var(--ts-small);
   line-height: var(--type-meta-line);
 }
-.current-period .current-stage-badge { color: var(--accent-on); background-color: var(--accent); }
 @container workbench (width < 360px) {
   .current-chronicle { padding-inline: var(--space-1); }
   .current-stage-row__heading, .current-stage-comparison { column-gap: var(--space-1); }

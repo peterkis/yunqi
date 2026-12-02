@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createYunQiCalculationDto } from '../../../test/yunqi-fixtures';
 import { mapCurrentYunQi } from '../presentation/map-current-yunqi';
 import type { CurrentSixQiStageTuple } from '../presentation/view-model';
@@ -31,11 +31,8 @@ describe('panel stage navigation replacing the demo rail', () => {
     }
     expect(within(nav).getByRole('button', { name: /第 3 步.*三之气.*当前/ })).toHaveAttribute('aria-current', 'step');
     const first = within(nav).getByRole('button', { name: /第 1 步/ });
-    const firstStage = document.getElementById(first.getAttribute('aria-controls')!)!;
-    const scrollIntoView = vi.fn();
-    firstStage.scrollIntoView = scrollIntoView;
     await user.click(first);
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(first).toHaveFocus();
     expect(first).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('region', { name: '初之气详情' })).toBeVisible();
     expect(screen.getByRole('region', { name: '三之气详情' })).toBeVisible();

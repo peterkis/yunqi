@@ -18,6 +18,7 @@ function renderPage(
 ) {
   return render(
     <TimeAnalysisPage
+      editingResult={false} onEditResult={vi.fn()}
       inputError={null}
       draft={splitTimeInput('2026-05-20T13:30')}
       anchorLoading={false} anchorError={false} onAnchor={vi.fn()}
@@ -143,6 +144,7 @@ describe('TimeAnalysisPage', () => {
 
     render(
       <TimeAnalysisPage
+        editingResult={false} onEditResult={vi.fn()}
         inputError={null}
         draft={splitTimeInput('2026-05-20T13:30')}
         anchorLoading={false} anchorError={false} onAnchor={vi.fn()}

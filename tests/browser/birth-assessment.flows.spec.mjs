@@ -3,11 +3,23 @@ import { expectBirthComparison, expectBirthMirror, expectBirthReadings, expandBi
 import { answerConstitution, expectConstitutionResults, confirmConstitutionDestruction } from './constitution-helpers.mjs';
 import { expectClassicsCards } from './visual-assertions.mjs';
 
-async function compareBirth(page, birthDate = '1990-05-12') {
+async function expectBirthSheetSettled(sheet) {
+  const scrim = sheet.locator('.birth-sheet__scrim');
+  await expect(scrim).toHaveCSS('background-color', 'rgba(18, 20, 28, 0.36)');
+  await expect(scrim).toHaveCSS('opacity', '1');
+}
+
+async function compareBirth(page, birthDate = '1990-05-12', discardedAnswers = 0) {
   if (!(await page.getByRole('form', { name: '出生运气输入' }).count()) && await page.getByRole('button', { name: '修改', exact: true }).count()) await expandBirthInput(page);
   await fillBirthDate(page, birthDate);
   const responsePromise = page.waitForResponse(response => response.url().endsWith('/learning/birth-comparison'));
   await page.getByRole('button', { name: '确认并对照', exact: true }).click();
+  if (discardedAnswers) {
+    const warning = page.getByRole('alertdialog');
+    await expect(warning).toContainText(`已答的 ${discardedAnswers} 题`);
+    await expect(warning.getByRole('button', { name: '取消' })).toBeFocused();
+    await warning.getByRole('button', { name: '确认替换' }).click();
+  }
   const response = await responsePromise;
   expect(response.status()).toBe(200);
   const { data } = await response.json();
@@ -76,7 +88,7 @@ test('birth-linked birth assessment reads matching annual and period passages, s
   await expect(allReadings).toBeFocused();
   expect(diagnostics.requests.filter(request => request.url.endsWith('/learning/birth-comparison'))).toHaveLength(1);
 
-  const start = page.getByRole('button', { name: '同时测评体质', exact: true });
+  const start = page.getByRole('button', { name: '开始体质测评', exact: true });
   await start.focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/yunqi\/constitution(?:\?motion=off)?$/);
@@ -114,7 +126,7 @@ test('birth-linked birth assessment reads matching annual and period passages, s
   const end = actions.getByRole('button', { name: '结束并销毁', exact: true });
   await page.locator('.constitution-context-details > summary').focus();
   await page.keyboard.press('Tab');
-  await expect(actions.getByRole('button', { name: '返回修改', exact: true })).toBeFocused();
+  await expect(actions.getByRole('button', { name: '核对作答', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(end).toBeFocused();
   await page.keyboard.press('Enter');
@@ -135,11 +147,11 @@ test('birth-linked birth assessment reads matching annual and period passages, s
   await allReadings.click();
   await expect(page.getByRole('form', { name: '中医体质量表', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '返回', exact: true }).click();
-  await start.click();
+  await page.getByRole('button', { name: '继续作答 · 已答 1/26' }).click();
   await expect(page.getByRole('img', { name: /已答 1 \/ 26/ })).toBeVisible();
-  await expect(page.locator('.constitution-sex-summary')).toContainText('体质维度 · 女性版更换');
+  await expect(page.locator('.constitution-sex-summary')).toContainText('体质维度女性版更换');
   await page.getByRole('link', { name: '先天对照', exact: true }).click();
-  await compareBirth(page, '1990-05-13');
+  await compareBirth(page, '1990-05-13', 1);
   await expect(session.getByRole('form', { name: '中医体质量表', exact: true })).toHaveCount(0);
   await expect(start).not.toHaveAttribute('aria-expanded');
   await start.click();
@@ -147,16 +159,289 @@ test('birth-linked birth assessment reads matching annual and period passages, s
   await expect(page.locator('.constitution-question-screen')).toHaveCount(0);
   await page.getByRole('link', { name: '先天对照', exact: true }).click();
   await page.getByRole('button', { name: '清空本次资料', exact: true }).click();
+  await page.getByRole('button', { name: '确认清空', exact: true }).click();
   await expect(session).toHaveCount(0);
   await expect(page.getByRole('region', { name: '出生与当前运气对照结果' })).toHaveCount(0);
   expectNoPersonalDataInUrl(page, motionMode);
   expect(diagnostics.requests.filter(request => request.url.endsWith('/learning/current'))).toHaveLength(0);
 });
 
+test('a linked answer survives Escape, an unchanged birth submission and a round trip to its excerpt', async ({ page, diagnostics }) => {
+  await page.goto('/yunqi/birth');
+  await compareBirth(page);
+  await page.getByRole('button', { name: '开始体质测评', exact: true }).click();
+  await page.getByRole('radio', { name: '男性量表', exact: true }).click();
+  await page.locator('.constitution-question-screen [role="radio"]').nth(2).click();
+  await page.getByRole('link', { name: '先天对照', exact: true }).click();
+  const clear = page.getByRole('button', { name: '清空本次资料', exact: true });
+  await clear.click();
+  const warning = page.getByRole('alertdialog', { name: '清空本次资料？' });
+  await expect(warning).toHaveAccessibleDescription(/已答的 1 题/);
+  await expect(warning.getByRole('button', { name: '取消' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(clear).toBeFocused();
+  await expandBirthInput(page);
+  await page.getByRole('button', { name: '确认并对照', exact: true }).click();
+  const resume = page.getByRole('button', { name: '继续作答 · 已答 1/26' });
+  await expect(resume).toBeVisible();
+  expect(diagnostics.requests.filter(request => request.url.endsWith('/learning/birth-comparison'))).toHaveLength(1);
+  const excerpt = page.getByRole('link', { name: /^读原文 ·/ }).first();
+  await excerpt.click();
+  await expect(page.getByRole('button', { name: '全年', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.birth-reading-candidate h3:focus')).toBeInViewport();
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(excerpt).toBeFocused();
+  await resume.click();
+  await expect(page.getByRole('img', { name: /已答 1 \/ 26 题，当前第 2/ })).toBeVisible();
+});
+
+test('the closing birth drawer releases focus and hits immediately, including a rapid reopen', async ({ page }) => {
+  await page.goto('/yunqi/birth');
+  await compareBirth(page);
+  const modify = page.getByRole('button', { name: '修改', exact: true });
+  await expandBirthInput(page);
+  const sheet = page.getByRole('dialog', { name: '修改出生信息' });
+  await expect(sheet).toBeVisible();
+  const outcome = await sheet.evaluate(async dialog => {
+    const trigger = [...document.querySelectorAll('.birth-input-summary button')].find(button => button.textContent === '修改');
+    dialog.querySelector('[aria-label="关闭修改"]').click();
+    await Promise.resolve();
+    const rect = trigger.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    const focused = document.activeElement === trigger;
+    const released = !dialog.open && trigger.contains(hit);
+    const animating = dialog.getAnimations().some(animation => animation.playState === 'running');
+    if (released) hit.click();
+    return { focused, released, animating, full: document.querySelector('.theme-root').dataset.motion === 'full' };
+  });
+  expect(outcome.focused).toBe(true);
+  expect(outcome.released).toBe(true);
+  if (outcome.full) expect(outcome.animating).toBe(true);
+  await expect(sheet.getByRole('textbox', { name: '年', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(modify).toBeFocused();
+});
+
+test('birth overlay motion keeps the modal centred and the edit sheet follows the handle', async ({ page, motionMode }) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await page.goto('/yunqi/birth');
+  await compareBirth(page);
+  await page.evaluate(() => {
+    window.birthOverlayTimings = [];
+    document.addEventListener('animationstart', event => {
+      if (!['birth-sheet-dismiss', 'birth-sheet-scrim-dismiss'].includes(event.animationName)) return;
+      const effect = event.target.getAnimations().find(animation => animation.animationName === event.animationName)?.effect;
+      if (effect) {
+        window.birthOverlayTimings.push([event.animationName, effect.getTiming().duration, effect.getTiming().delay]);
+        if (event.animationName === 'birth-sheet-scrim-dismiss') window.birthSheetRelease = Number(effect.getKeyframes()[0].opacity);
+      }
+    });
+    document.addEventListener('transitionrun', event => {
+      const name = event.target.matches('.birth-sheet__panel') && event.propertyName === 'transform' ? 'birth-sheet-transform'
+        : event.target.matches('.birth-sheet__scrim') && event.propertyName === 'opacity' ? 'birth-sheet-opacity'
+        : event.propertyName === '--birth-modal-amount' ? event.propertyName : undefined;
+      if (!name) return;
+      const effect = event.target.getAnimations().find(animation => animation.transitionProperty === event.propertyName)?.effect;
+      if (effect) {
+        const { duration, delay } = effect.getTiming();
+        window.birthOverlayTimings.push([name, duration, delay]);
+      }
+    });
+  });
+  const clear = page.getByRole('button', { name: '清空本次资料', exact: true });
+  await clear.click();
+  const modal = page.getByRole('alertdialog', { name: '清空本次资料？' });
+  await expect(modal.getByRole('button', { name: '取消' })).toBeFocused();
+  await expect(modal).toHaveCSS('background-color', 'rgba(18, 20, 28, 0.42)');
+  // The scrim can round to its final alpha while the window is still scaling.
+  await expect.poll(() => modal.locator('.birth-impact__window').boundingBox())
+    .toEqual({ x: 60, y: 250, width: 280, height: 140 });
+  await modal.getByRole('button', { name: '关闭确认框' }).click();
+  await expect(clear).toBeFocused();
+  await expect(page.getByRole('table').first()).toBeVisible();
+
+  const modify = page.getByRole('button', { name: '修改', exact: true });
+  await modify.click();
+  const sheet = page.getByRole('dialog', { name: '修改出生信息' });
+  const panel = sheet.locator('.birth-sheet__panel');
+  const handle = sheet.locator('.birth-sheet__handle');
+  await expectBirthSheetSettled(sheet);
+  const original = await panel.boundingBox();
+  const grip = await handle.boundingBox();
+  const x = grip.x + grip.width / 2;
+  const y = grip.y + grip.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 42);
+  await expect.poll(async () => (await panel.boundingBox()).y - original.y).toBeCloseTo(42, 0);
+  expect(await sheet.locator('.birth-sheet__scrim').evaluate(node => Number(getComputedStyle(node).opacity))).toBeCloseTo(1 - 42 / original.height, 3);
+  await page.mouse.up();
+  await expect.poll(async () => (await panel.boundingBox()).y).toBeCloseTo(original.y, 0);
+  await expect(sheet.getByRole('textbox', { name: '年', exact: true })).toHaveValue('1990');
+
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 140, { steps: 3 });
+  await page.mouse.up();
+  await expect(modify).toBeFocused();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.locator('.birth-edit-sheet')).toHaveCount(0);
+  const timings = await page.evaluate(() => window.birthOverlayTimings);
+  if (motionMode === 'full') {
+    expect(await page.evaluate(() => window.birthSheetRelease)).toBeCloseTo(1 - 140 / original.height, 3);
+    expect(timings).toEqual(expect.arrayContaining([
+      ['--birth-modal-amount', 320, 0], ['--birth-modal-amount', 280, 0],
+      ['birth-sheet-transform', 400, 50], ['birth-sheet-opacity', 400, 50],
+      ['birth-sheet-dismiss', 600, 0], ['birth-sheet-scrim-dismiss', 600, 0],
+    ]));
+  } else expect(timings).toEqual([]);
+  await expect(page.getByRole('table').first()).toBeVisible();
+});
+
+test('focused birth sheet follows the reference position and scrim throughout entry and dismissal', async ({ page, motionMode }) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await page.goto('/yunqi/birth');
+  await compareBirth(page);
+  const modify = page.getByRole('button', { name: '修改', exact: true });
+  if (motionMode !== 'full') {
+    await modify.click();
+    const sheet = page.getByRole('dialog', { name: '修改出生信息' });
+    await expect(sheet.getByRole('textbox', { name: '年', exact: true })).toBeFocused();
+    expect(await sheet.evaluate(node => node.getAnimations({ subtree: true })
+      .filter(animation => [node, ...node.children].includes(animation.effect?.target)).length)).toBe(0);
+    await expectBirthSheetSettled(sheet);
+    await page.keyboard.press('Escape');
+    await expect(modify).toBeFocused();
+    return;
+  }
+  const curves = await modify.evaluate(async trigger => {
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    trigger.click();
+    await nextFrame();
+    const dialog = document.querySelector('.birth-edit-sheet');
+    const panel = dialog.querySelector('.birth-sheet__panel');
+    const scrim = dialog.querySelector('.birth-sheet__scrim');
+    async function sample(opening, times, holdAt) {
+      let animations;
+      for (let i = 0; i < 8; i++) {
+        await nextFrame();
+        animations = [
+          panel.getAnimations().find(anim => opening ? anim.transitionProperty === 'transform' : anim.animationName === 'birth-sheet-dismiss'),
+          scrim.getAnimations().find(anim => opening ? anim.transitionProperty === 'opacity' : anim.animationName === 'birth-sheet-scrim-dismiss'),
+        ];
+        if (animations.every(Boolean)) break;
+      }
+      if (!animations.every(Boolean)) throw new Error(`Sheet has no complete ${opening ? 'entry' : 'exit'} animation pair`);
+      await Promise.all(animations.map(animation => animation.ready));
+      for (const animation of animations) animation.pause();
+      await Promise.all(animations.map(animation => animation.ready));
+      const samples = times.map(time => {
+        for (const animation of animations) animation.currentTime = time;
+        const box = panel.getBoundingClientRect();
+        const style = getComputedStyle(scrim);
+        const alpha = Number(style.backgroundColor.match(/([.\d]+)\)$/)[1]) * Number(style.opacity);
+        return { time, height: box.height, top: box.top, bottom: dialog.getBoundingClientRect().bottom,
+          alpha, scrollTop: dialog.scrollTop };
+      });
+      for (const animation of animations) {
+        if (holdAt === undefined) animation.finish();
+        else animation.currentTime = holdAt;
+      }
+      return samples;
+    }
+    const opening = await sample(true, [0, 50, 150, 250, 350, 450]);
+    const focused = document.activeElement.getAttribute('aria-label');
+    dialog.querySelector('[aria-label="关闭修改"]').click();
+    await nextFrame();
+    const closing = await sample(false, [0, 150, 300, 450, 599], 300);
+    const before = panel.getBoundingClientRect().top;
+    const beforeOpacity = Number(getComputedStyle(scrim).opacity);
+    trigger.click();
+    await nextFrame();
+    const after = panel.getBoundingClientRect().top;
+    return { opening, closing, focused, reopenJump: after - before,
+      reopenOpacityJump: Number(getComputedStyle(scrim).opacity) - beforeOpacity };
+  });
+  expect(curves.focused).toBe('年');
+  expect(Math.abs(curves.reopenJump), 'reopening midway preserves the painted position').toBeLessThan(.15);
+  expect(Math.abs(curves.reopenOpacityJump), 'reopening midway preserves the scrim').toBeLessThan(.003);
+  for (const opening of [true, false]) {
+    for (const frame of opening ? curves.opening : curves.closing) {
+      const t = opening ? Math.max(0, (frame.time - 50) / 400) : frame.time / 600;
+      const amount = opening ? 1 - (1 - t) ** 3 : t < .5 ? 1 - 4 * t ** 3 : 4 * (1 - t) ** 3;
+      expect(frame.scrollTop).toBe(0);
+      expect(Math.abs(frame.top - (frame.bottom - frame.height * amount)), `top at ${frame.time}ms`).toBeLessThan(.15);
+      expect(Math.abs(frame.alpha - .36 * amount), `scrim at ${frame.time}ms`).toBeLessThan(.003);
+    }
+  }
+});
+
+test('the 542 by 191 reference sheet is 136px tall and the full birth form submits at 400 by 640', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await page.goto('/yunqi/birth');
+  await compareBirth(page);
+  await page.getByRole('button', { name: '修改', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: '修改出生信息' });
+  const panel = sheet.locator('.birth-sheet__panel');
+  await expectBirthSheetSettled(sheet);
+  await page.setViewportSize({ width: 542, height: 191 });
+  await expect.poll(() => panel.boundingBox()).toEqual({ x: 0, y: 55, width: 542, height: 136 });
+  await page.screenshot({ path: testInfo.outputPath('bottom-sheet-reference.png') });
+
+  await page.setViewportSize({ width: 400, height: 640 });
+  const rect = await panel.boundingBox();
+  expect(rect.x).toBe(0);
+  expect(rect.width).toBe(400);
+  expect(rect.y + rect.height).toBe(640);
+  expect(rect.height).toBeLessThanOrEqual(640 * 136 / 191);
+  await fillBirthDate(page, '1991-07-03');
+  const submit = sheet.getByRole('button', { name: '确认并对照', exact: true });
+  await expect(submit).toBeEnabled();
+  await submit.scrollIntoViewIfNeeded();
+  const submitBox = await submit.boundingBox();
+  expect(submitBox.y).toBeGreaterThanOrEqual(rect.y);
+  expect(submitBox.y + submitBox.height).toBeLessThanOrEqual(640);
+  await submit.click();
+  await expect(page.getByRole('group', { name: '出生资料摘要' })).toContainText('1991-07-03');
+});
+
+test.describe('touch editing', () => {
+  test.use({ hasTouch: true });
+  test('a cancelled touch drag keeps the draft and a completed drag discards it', async ({ page, context }) => {
+    await page.goto('/yunqi/birth');
+    await compareBirth(page);
+    const modify = page.getByRole('button', { name: '修改', exact: true });
+    await modify.click();
+    const sheet = page.getByRole('dialog', { name: '修改出生信息' });
+    const year = sheet.getByRole('textbox', { name: '年', exact: true });
+    await year.fill('1998');
+    await expectBirthSheetSettled(sheet);
+    const handle = sheet.locator('.birth-sheet__handle');
+    const rect = await handle.boundingBox();
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+    const cdp = await context.newCDPSession(page);
+    try {
+      for (const end of ['touchCancel', 'touchEnd']) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + 144 }] });
+        await expect(sheet).toHaveAttribute('data-dragging', '');
+        await cdp.send('Input.dispatchTouchEvent', { type: end, touchPoints: [] });
+        if (end === 'touchCancel') {
+          await expect(year).toHaveValue('1998');
+          await expectBirthSheetSettled(sheet);
+        }
+      }
+    } finally { await cdp.detach(); }
+    await expect(modify).toBeFocused();
+    await expect(page.getByRole('group', { name: '出生资料摘要' })).toContainText('1990-05-12');
+  });
+});
+
 test('birth-linked assessment ignores an older real scoring response after birth inputs create a new session', async ({ page, diagnostics }) => {
   await page.goto('/yunqi/birth');
   await compareBirth(page);
-  await page.getByRole('button', { name: '同时测评体质', exact: true }).click();
+  await page.getByRole('button', { name: '开始体质测评', exact: true }).click();
   const session = page.getByRole('region', { name: '本次对照体质测评', exact: true });
   let releaseResponse;
   let receivedResponse;
@@ -177,10 +462,10 @@ test('birth-linked assessment ignores an older real scoring response after birth
     await page.getByRole('link', { name: '先天对照', exact: true }).click();
     await expandBirthInput(page);
     await expect(page.getByRole('textbox', { name: '年', exact: true })).toBeEnabled();
-    await compareBirth(page, '1991-06-01');
+    await compareBirth(page, '1991-06-01', 26);
     await expect(session.getByRole('form', { name: '中医体质量表', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: '同时测评体质', exact: true })).not.toHaveAttribute('aria-expanded');
-    await page.getByRole('button', { name: '同时测评体质', exact: true }).click();
+    await expect(page.getByRole('button', { name: '开始体质测评', exact: true })).not.toHaveAttribute('aria-expanded');
+    await page.getByRole('button', { name: '开始体质测评', exact: true }).click();
     await expect(page.getByRole('radio', { name: '男性量表', exact: true })).not.toBeChecked();
     releaseResponse();
     expect((await oldResponse).status()).toBe(200);
@@ -221,7 +506,7 @@ test('birth comparison retains every real boundary candidate, its canonical inte
   }
   await screenshot(page, testInfo, 'birth-boundary-all-originals');
   await page.getByRole('button', { name: '返回', exact: true }).click();
-  await page.getByRole('button', { name: '同时测评体质', exact: true }).click();
+  await page.getByRole('button', { name: '开始体质测评', exact: true }).click();
   await expect(page.getByRole('form', { name: '中医体质量表', exact: true })).toHaveCount(1);
   const context = page.getByRole('complementary', { name: '本次测评对照背景', exact: true });
   await expect(context.getByText(`${data.candidates.length} 个候选`, { exact: true })).toBeVisible();
@@ -240,6 +525,7 @@ test('birth comparison retains every real boundary candidate, its canonical inte
   expect(diagnostics.requests.filter(request => request.url.endsWith('/learning/current'))).toHaveLength(0);
   await page.getByRole('link', { name: '先天对照', exact: true }).click();
   await page.getByRole('button', { name: '清空本次资料', exact: true }).click();
+  await page.getByRole('button', { name: '确认清空', exact: true }).click();
   await expect(page.getByRole('table')).toHaveCount(0);
   await expect(page.getByRole('region', { name: '本次对照体质测评', exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } }))).toEqual(storageBefore);
@@ -314,6 +600,9 @@ test('birth inputs enforce required time, block repeated pending activation and 
   await expect(page.getByRole('dialog', { name: '修改出生信息' })).toBeVisible();
   await compareBirth(page, '1990-03-21');
   await expect(page.getByRole('group', { name: '出生资料摘要' })).toContainText('09:31:21');
+  // The outgoing drawer briefly still paints its precise solar-boundary time.
+  // Sample the result page after this exit, just as a clinician sees it at rest.
+  await expect(page.locator('dialog.birth-edit-sheet')).toBeHidden();
   await expectCompactTimes(page, { birthTime: '09:31:21' });
   await expandBirthInput(page);
   await fillBirthDate(page, '1990-05-21');
@@ -324,8 +613,11 @@ test('birth inputs enforce required time, block repeated pending activation and 
   await page.getByRole('button', { name: /补录时刻/ }).click();
   await page.getByRole('button', { name: '时刻不详', exact: true }).click();
   await expect(result).toHaveCount(0);
-  await compareBirth(page, '1990-05-21');
+  await page.getByRole('button', { name: '确认并对照', exact: true }).click();
+  await expect(result).toBeVisible();
+  expect(diagnostics.requests.filter(request => request.url.endsWith('/learning/birth-comparison'))).toHaveLength(3);
   await page.getByRole('button', { name: '清空本次资料', exact: true }).click();
+  await page.getByRole('button', { name: '确认清空', exact: true }).click();
   await expect(result).toHaveCount(0);
   await expectBirthDate(page, '');
   await expect(page.getByRole('button', { name: /补录时刻/ })).toHaveCount(0);

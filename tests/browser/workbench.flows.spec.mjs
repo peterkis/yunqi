@@ -237,7 +237,7 @@ test('a pending URL year hides prior facts and keeps loading inside the panel', 
 });
 
 test('specified time is submit-only, rejects empty input and hides stale results after editing', async ({ page, diagnostics }, testInfo) => {
-  await page.setViewportSize({ width: 400, height: 860 });
+  await page.setViewportSize({ width: 400, height: 640 });
   await loadCurrent(page);
   await page.getByRole('link', { name: '指定时点', exact: true }).click();
   await expect(page.getByRole('main')).toBeFocused();
@@ -264,6 +264,9 @@ test('specified time is submit-only, rejects empty input and hides stale results
   const { data } = await response.json();
   const result = page.getByRole('region', { name: '指定时点分析结果', exact: true });
   await expect(result).toBeVisible();
+  await expect(result.getByRole('status')).toBeFocused();
+  await expect(result.getByRole('status')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('form', { name: '指定时点分析表单' })).toHaveCount(0);
   await expect(result.locator('.drilldown-time-result__time time')).toHaveAttribute('datetime', data.input.localTime);
   const selected = result.getByRole('region', { name: `所选时点所在阶段：${data.currentStep.name}`, exact: true });
   await expect(selected.locator('time').first()).toHaveAttribute('datetime', data.currentStep.start.localTime);
@@ -272,6 +275,8 @@ test('specified time is submit-only, rejects empty input and hides stale results
   expect(JSON.parse(calculationRequests()[0].body)).toEqual({ dateTime: '2024-01-20T22:07:00+08:00' });
   await expectPanelLayout(page);
   await screenshot(page, testInfo, 'calculated-real-api');
+  await page.getByRole('button', { name: '修改分析时点' }).click();
+  await expect(input).toBeFocused();
 
   await fillAnalysisTime(page, '2024-01-20T22:07:22');
   await expect(page.getByRole('status')).toHaveText('输入已修改，请重新分析');
@@ -406,6 +411,8 @@ test('specified time keypad replaces the prefill and submits a mouse-entered dat
   expect(JSON.parse(requests()[0].body)).toEqual({ dateTime: '2024-02-29T08:07:23+08:00' });
   const result = page.getByRole('region', { name: '指定时点分析结果', exact: true });
   await expect(result).toBeVisible();
+  await page.getByRole('button', { name: '修改分析时点' }).click();
+  await expect(field('年')).toBeFocused();
   await press('清空日期和时刻');
   await expect(result).toBeHidden();
   expect(requests()).toHaveLength(1);
@@ -450,7 +457,9 @@ test('pending calculation disables input and repeated activation sends only one 
     expect(diagnostics.requests).toHaveLength(1);
     release();
     await expect(page.getByRole('region', { name: '指定时点分析结果', exact: true })).toBeVisible();
-    await expect(input).toBeEnabled();
+    await expect(input).toHaveCount(0);
+    await page.getByRole('button', { name: '修改分析时点', exact: true }).click();
+    await expect(input).toBeEditable();
     await settle(page);
     expect(diagnostics.requests).toHaveLength(1);
   } finally {
@@ -611,7 +620,7 @@ test('constitution keyboard loop answers one question at a time and destroys the
   await expect(result.getByText('本次对照快照与候选区间', { exact: true })).toBeFocused();
   await expect(page.locator('summary').filter({ hasText: /^本次量表版本$/ })).toHaveCount(0);
   await page.keyboard.press('Tab');
-  await expect(page.locator('.panel-shell__actions').getByRole('button', { name: '返回修改', exact: true })).toBeFocused();
+  await expect(page.locator('.panel-shell__actions').getByRole('button', { name: '核对作答', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(end).toHaveCount(1);
   await expect(end).toHaveClass(/ds-button--secondary/);

@@ -10,6 +10,7 @@
   width: var(--segment-width);
   height: var(--segment-indicator-height);
   transform: translateX(var(--segment-left));
+  transform-origin: left center;
   border-radius: var(--radius-sm);
   background: var(--surface-card);
   box-shadow: var(--shadow-segment);
@@ -20,45 +21,30 @@
   background: transparent;
   box-shadow: none;
 }
-[data-motion="full"] .motion-segments[data-indicator-animated="true"] > .motion-segment-indicator {
-  transition: transform var(--motion-base) var(--ease-standard),
-    width var(--motion-base) var(--ease-standard);
+/* A paint-only shadow copy never pauses the live document's hit testing. */
+[data-motion-outgoing] {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-panel);
+  overflow: clip;
+  contain: layout paint size style;
+  pointer-events: none;
 }
-
-/* Only the content and the drilldown title get route snapshots. Disabling the
-   default root snapshot leaves the application bar and disclaimer stationary. */
-:root { view-transition-name: none; }
-:root[data-view-transition="navigation"] .theme-root[data-motion="full"] .panel-shell__content {
-  view-transition-name: workbench-main;
-}
-:root[data-view-transition="navigation"] .theme-root[data-motion="full"] .panel-shell__drilldown .ds-panel-header__text {
-  view-transition-name: panel-title;
-}
-:root[data-view-transition="navigation"]:has(.theme-root[data-motion="full"])::view-transition-old(workbench-main),
-:root[data-view-transition="navigation"]:has(.theme-root[data-motion="full"])::view-transition-old(panel-title) {
+[data-motion-picture] { width: 100%; height: 100%; pointer-events: none; }
+/* The decorative host is outside the theme wrapper but follows its live level. */
+:root:has(.theme-root:is([data-motion="reduced"], [data-motion="off"])) [data-motion-picture] { animation: none !important; }
+[data-motion-outgoing="navigation"] > [data-motion-picture] {
   animation: motion-view-out var(--motion-fast) var(--ease-linear) both;
 }
-:root[data-view-transition="navigation"]:has(.theme-root[data-motion="full"])::view-transition-new(workbench-main) {
+:root[data-view-transition="navigation"][data-motion-phase="playing"] .theme-root[data-motion="full"] .panel-shell__content {
   animation: motion-view-forward var(--motion-base) var(--ease-standard) both;
 }
-:root[data-view-transition="navigation"][data-navigation-direction="backward"]:has(.theme-root[data-motion="full"])::view-transition-new(workbench-main) {
+:root[data-view-transition="navigation"][data-navigation-direction="backward"][data-motion-phase="playing"] .theme-root[data-motion="full"] .panel-shell__content {
   animation-name: motion-view-backward;
 }
-:root[data-view-transition="navigation"]:has(.theme-root[data-motion="full"])::view-transition-new(panel-title) {
+:root[data-view-transition="navigation"][data-motion-phase="playing"] .theme-root[data-motion="full"] .panel-shell__drilldown .ds-panel-header__text {
   animation: motion-view-in var(--motion-base) var(--ease-linear) both;
 }
-/* Disable the UA's geometry morph (the tab/title rows have different heights).
-   Only the explicitly named old/new images fade or move by motion-distance. */
-:root:has(.theme-root[data-motion="full"])::view-transition-group(*),
-:root:has(.theme-root[data-motion="full"])::view-transition-image-pair(*) {
-  animation: none;
-}
-/* Snapshot overlays must never delay another click or keyboard operation. */
-::view-transition { pointer-events: none; }
-:root:has(.theme-root:is([data-motion="reduced"], [data-motion="off"]))::view-transition-group(*),
-:root:has(.theme-root:is([data-motion="reduced"], [data-motion="off"]))::view-transition-image-pair(*),
-:root:has(.theme-root:is([data-motion="reduced"], [data-motion="off"]))::view-transition-old(*),
-:root:has(.theme-root:is([data-motion="reduced"], [data-motion="off"]))::view-transition-new(*) { animation: none !important; }
 @keyframes motion-view-out { to { opacity: 0; } }
 @keyframes motion-view-in { from { opacity: 0; } }
 @keyframes motion-view-forward {
@@ -81,19 +67,21 @@
   ) { opacity: 0; }
 }
 
-/* Theme colors commit together. The whole-screen snapshot fades independently
-   of element transitions; its scope remains until the next navigation. */
+/* Commit the palette atomically, then reveal the dark palette around the button. */
 .theme-root[data-theme-switching],
 .theme-root[data-theme-switching] *,
 .theme-root[data-theme-switching] *::before,
-.theme-root[data-theme-switching] *::after,
+.theme-root[data-theme-switching] *::after { transition: none !important; }
 .theme-root[data-theme-switching] *::details-content { transition: none !important; }
-:root[data-view-transition="theme"]:has(.theme-root[data-motion="full"]) { view-transition-name: root; }
-:root[data-view-transition="theme"]:has(.theme-root[data-motion="full"])::view-transition-old(root) {
-  animation: motion-view-out var(--motion-base) var(--ease-linear) both;
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion-outgoing="theme"] > [data-motion-picture] {
+    mix-blend-mode: normal;
+    animation: theme-circle-reveal var(--theme-circle-duration, 600ms) cubic-bezier(0.4, 0, 0.2, 1) both;
+  }
 }
-:root[data-view-transition="theme"]:has(.theme-root[data-motion="full"])::view-transition-new(root) {
-  animation: motion-view-in var(--motion-base) var(--ease-linear) both;
+@keyframes theme-circle-reveal {
+  from { clip-path: var(--theme-circle-from); }
+  to { clip-path: var(--theme-circle-to); }
 }
 
 /* No outline/outline-offset/shadow transitions: focus rings paint immediately.
@@ -103,13 +91,13 @@
     background-color var(--motion-fast) var(--ease-standard),
     border-color var(--motion-fast) var(--ease-standard);
 }
-.theme-root[data-motion="full"] :is(button:not(.ds-button--text):where(:not(.yqt-notch)), .motion-segments > button, .ds-segmented-nav__link, [role="tab"]) {
+.theme-root[data-motion="full"] :is(button:not(.ds-button--text):where(:not(.yqt-notch)), [role="tab"]):where(:not(.motion-segments > *)) {
   transition: color var(--motion-fast) var(--ease-standard),
     background-color var(--motion-fast) var(--ease-standard),
     border-color var(--motion-fast) var(--ease-standard),
     transform var(--motion-fast) var(--ease-standard);
 }
-[data-motion="full"] :is(button:not(.ds-button--text):where(:not(.yqt-notch)), .motion-segments > button, .ds-segmented-nav__link, [role="tab"]):active:not(:disabled) {
+[data-motion="full"] :is(button:not(.ds-button--text):where(:not(.yqt-notch)), [role="tab"]):where(:not(.motion-segments > *)):active:not(:disabled) {
   transform: scale(var(--motion-press-scale));
 }
 [data-motion] :is(button:not(.ds-button--text):where(:not(.yqt-notch)), [role="tab"]):active:not(:disabled):where(:not(.motion-segments > *)) {
@@ -134,14 +122,9 @@
 [data-motion] :is(.ds-button--text, .birth-source-link, .drilldown-link):active:not(:disabled) {
   color: var(--accent-hover);
 }
-/* Scope segments are excluded from the text-only transition rule above. */
-.theme-root[data-motion="full"] .motion-segments > button {
-  transition: color var(--motion-fast) var(--ease-standard),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
-    transform var(--motion-fast) var(--ease-standard);
-}
-.theme-root[data-motion="reduced"] .motion-segments > button {
+/* The spring owns contact feedback. Labels, focus outlines and hit areas
+   keep their layout geometry under both pointer and keyboard activation. */
+.theme-root:is([data-motion="full"], [data-motion="reduced"]) .motion-segments > :is(button, a) {
   transition: color var(--motion-fast) var(--ease-standard),
     background-color var(--motion-fast) var(--ease-standard),
     border-color var(--motion-fast) var(--ease-standard);

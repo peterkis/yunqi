@@ -21,6 +21,9 @@
 
 .panel-viewport {
   display: flex;
+  /* A live page may enter from beyond the window edge. Clip its horizontal
+     paint without creating a second scrollport or clipping top-layer dialogs. */
+  overflow-x: clip;
   justify-content: flex-end;
   align-items: flex-start;
   min-height: 100dvh;
@@ -51,10 +54,7 @@
   height: 100dvh;
   min-height: var(--panel-min-height);
   background: var(--surface-page);
-  /* The left hairline is an inset shadow so it never shifts the 16px safe
-     margin. shadow-dock only shows in the browser dev host; in the standalone
-     window the panel is the window and the hairline marks its edge. */
-  box-shadow: inset var(--panel-hairline) 0 0 var(--border-default), var(--shadow-dock);
+  box-shadow: var(--shadow-dock);
 }
 
 .panel-shell[hidden] { display: none; }
@@ -63,16 +63,108 @@
 .panel-shell__footer,
 .panel-shell__actions { flex: none; }
 
+.panel-shell > .ds-panel-header {
+  position: relative;
+  z-index: 2;
+}
+.panel-shell > .ds-panel-header::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: var(--jade-canvas);
+  box-shadow: inset 0 -1px var(--border-default);
+}
+.panel-shell[data-header-glass] > .ds-panel-header::before { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion="full"] .panel-shell > .ds-panel-header::before {
+    transition: opacity var(--motion-fast) var(--ease-standard);
+  }
+}
+@supports (backdrop-filter: blur(12px)) {
+  @media (forced-colors: none) and (prefers-contrast: no-preference) and (not (prefers-reduced-transparency: reduce)) {
+    .panel-shell > .ds-panel-header::before {
+      background: color-mix(in srgb, var(--jade-canvas) 64%, transparent);
+      backdrop-filter: blur(12px) saturate(115%);
+    }
+  }
+}
 .panel-shell__navigation {
+  position: relative;
+  z-index: 1;
   padding: var(--space-3) var(--space-4) 0;
+}
+
+/* The bar paints above the native scroller once more reading room is needed.
+   Equal margin and padding keep every reading anchor and the scroll limit
+   unchanged as the scrollport takes over the space left by the bar. */
+.panel-shell__navigation:has(.panel-shell__tabs) {
+  overflow: clip;
+  padding: 0;
+  pointer-events: none;
+}
+.panel-shell__tabs {
+  padding: var(--space-3) var(--space-4) 0;
+  pointer-events: auto;
+}
+.panel-shell__nav-surface > .panel-shell__drilldown {
+  padding-inline: var(--space-4);
+  pointer-events: auto;
+}
+/* Equal margin/padding preserve the first row, its scroll offset and the
+   scroll limit as the native scrollport extends behind the fixed chrome. */
+.panel-shell[data-header-glass] .panel-shell__content {
+  --panel-chrome-height: calc(var(--header-height) + var(--panel-navigation-height));
+  --panel-covered-top: var(--panel-chrome-height);
+  margin-block-start: calc(-1 * var(--panel-chrome-height));
+  padding-block-start: calc(var(--space-3) + var(--panel-chrome-height));
+  scroll-padding-block-start: var(--panel-covered-top);
+}
+.panel-shell[data-header-glass][data-tabs-hidden] .panel-shell__content {
+  --panel-covered-top: calc(var(--panel-chrome-height) - var(--panel-tabs-height));
+}
+:root[data-motion-phase="playing"]:is([data-view-transition="navigation"], [data-view-transition="slide-fade"]) .panel-shell[data-header-glass] > main {
+  clip-path: inset(var(--panel-covered-top) 0 0);
+}
+.panel-shell[data-header-glass] :is(.panel-shell__tabs, .panel-shell__nav-surface > .panel-shell__drilldown, .panel-shell__navigation:not(:has(.panel-shell__tabs))) {
+  background-color: var(--jade-canvas);
+  background-image: var(--jade-backdrop);
+  background-size: 100% max(var(--panel-min-height), 100dvh);
+  background-position-y: calc(-1 * var(--header-height));
+}
+.panel-shell[data-tabs-hidden] .panel-shell__nav-surface {
+  transform: translateY(calc(-1 * var(--panel-tabs-height)));
+}
+.panel-shell[data-tabs-hidden] .panel-shell__tabs { pointer-events: none; }
+/* A user's OS setting applies to these tabs even if the rest of the panel
+   uses the explicit standard motion preset. The off preset stays immediate. */
+.panel-shell { --tabs-timing: 300ms cubic-bezier(0.2, 0.7, 0.3, 1); }
+[data-motion="full"] .panel-shell { --tabs-effect: slide; }
+[data-motion="reduced"] .panel-shell { --tabs-effect: fade; }
+@media (prefers-reduced-motion: reduce) {
+  [data-motion="full"] .panel-shell { --tabs-effect: fade; }
+}
+@container workbench style(--tabs-effect: slide) {
+  .panel-shell__nav-surface { transition: transform var(--tabs-timing); }
+}
+@container workbench style(--tabs-effect: fade) {
+  .panel-shell__nav-surface > .panel-shell__tabs { transition: opacity var(--tabs-timing); }
+  .panel-shell[data-tabs-hidden] .panel-shell__nav-surface { transform: none; }
+  [data-tabs-hidden] .panel-shell__tabs { opacity: 0; }
+  [data-tabs-hidden] .panel-shell__nav-surface > .panel-shell__drilldown {
+    transform: translateY(calc(-1 * var(--panel-tabs-height)));
+  }
 }
 
 .panel-shell__drilldown { margin: 0; }
 .panel-shell__drilldown .ds-panel-header { padding: 0; }
 
 .panel-shell__content {
-  /* Keep absolute accessibility descriptions inside this scrolling block. */
+  /* Keep overlays and accessibility descriptions inside this scrolling block. */
   position: relative;
+  z-index: 0;
   flex: 1;
   min-width: 0;
   min-height: 0;

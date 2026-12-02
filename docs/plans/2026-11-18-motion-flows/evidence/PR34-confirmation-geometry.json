@@ -1,0 +1,1098 @@
+{
+  "baselineCommit": "c1063a6c258f8745caa068b82d68b82b42985a06",
+  "buildTree": "4938753e4038c56b76c543a75c84841ab48ebc4f",
+  "previousCI": {
+    "run": 46619507334,
+    "passed": 757,
+    "skipped": 54,
+    "failed": 3,
+    "flakyReported": false,
+    "duration": "39.3m",
+    "rawExcerptSha256": "25e7b210033d25bf952f5e424b15d2a8a1b1dd25244b1a16fbf5640ed16a41db"
+  },
+  "change": {
+    "file": "apps/yunqi-workbench/src/styles/views/birth.css",
+    "selector": ".birth-impact__window",
+    "property": "gap",
+    "before": "var(--space-2)",
+    "after": "var(--space-1)",
+    "unchanged": [
+      "padding",
+      "font sizes and line heights",
+      "40px actual button height",
+      "modal minimum height and width",
+      "opening and closing motion parameters"
+    ]
+  },
+  "assets": {
+    "index-Bj3zDyme.css": "6d34363dba81691e37c028854caf9b9bdce231b9b7ba009496f10838545cf330",
+    "index-Cny2fa0F.js": "c380975289d5062970358c565bfa517df5f353577ae35a652861b26a63ccc3f3"
+  },
+  "browser": {
+    "version": "149.0.7827.0",
+    "viewport": {
+      "width": 400,
+      "height": 640
+    },
+    "workers": 1,
+    "retries": 0,
+    "runs": {
+      "overlay-red-production": {
+        "stats": {
+          "startTime": "2026-12-01T10:38:31.208Z",
+          "duration": 8657.49,
+          "expected": 0,
+          "skipped": 0,
+          "unexpected": 3,
+          "flaky": 0
+        },
+        "environment": {
+          "dist": "/tmp/yq-0b/candidate-dist",
+          "base": "http://127.0.0.1:33553",
+          "service": "real Fastify + tyme4ts",
+          "cleanupPassed": true
+        },
+        "cases": [
+          {
+            "title": "birth overlay motion keeps the modal centred and the edit sheet follows the handle",
+            "project": "flows-chromium",
+            "status": "failed",
+            "durationMs": 2126,
+            "errors": 1
+          },
+          {
+            "title": "birth overlay motion keeps the modal centred and the edit sheet follows the handle",
+            "project": "flows-reduced-chromium",
+            "status": "failed",
+            "durationMs": 1266,
+            "errors": 1
+          },
+          {
+            "title": "birth overlay motion keeps the modal centred and the edit sheet follows the handle",
+            "project": "flows-off-chromium",
+            "status": "failed",
+            "durationMs": 1083,
+            "errors": 1
+          }
+        ]
+      },
+      "confirm-red-production": {
+        "stats": {
+          "startTime": "2026-12-01T10:40:17.589Z",
+          "duration": 22945.763,
+          "expected": 0,
+          "skipped": 0,
+          "unexpected": 6,
+          "flaky": 0
+        },
+        "environment": {
+          "dist": "/tmp/yq-0b/candidate-dist",
+          "base": "http://127.0.0.1:39551",
+          "service": "real Fastify + tyme4ts",
+          "cleanupPassed": true
+        },
+        "cases": [
+          {
+            "title": "birth clear confirmation keeps a full 40px primary hit target",
+            "project": "flows-chromium",
+            "status": "failed",
+            "durationMs": 3489,
+            "errors": 1,
+            "hitArea": {
+              "x": 268,
+              "y": 358.1875,
+              "width": 96,
+              "height": 40,
+              "top": 338.1875,
+              "right": 316,
+              "bottom": 378.1875,
+              "left": 220,
+              "hits": [
+                true,
+                true
+              ],
+              "modal": {
+                "x": 60,
+                "y": 247.796875,
+                "width": 280,
+                "height": 144.390625
+              }
+            }
+          },
+          {
+            "title": "birth replace confirmation keeps a full 40px primary hit target",
+            "project": "flows-chromium",
+            "status": "failed",
+            "durationMs": 3317,
+            "errors": 1,
+            "hitArea": {
+              "x": 268,
+              "y": 358.1875,
+              "width": 96,
+              "height": 40,
+              "top": 338.1875,
+              "right": 316,
+              "bottom": 378.1875,
+              "left": 220,
+              "hits": [
+                true,
+                true
+              ],
+              "modal": {
+                "x": 60,
+                "y": 247.796875,
+                "width": 280,
+                "height": 144.390625
+              }
+            }
+          },
+          {
+            "title": "birth clear confirmation keeps a full 40px primary hit target",
+            "project": "flows-reduced-chromium",
+            "status": "failed",
+            "durationMs": 2295,
+            "errors": 1,
+            "hitArea": {
+              "x": 268,
+              "y": 358.1875,
+              "width": 96,
+              "height": 40,
+              "top": 338.1875,
+              "right": 316,
+              "bottom": 378.1875,
+              "left": 220,
+              "hits": [
+                true,
+                true
+              ],
+              "modal": {
+                "x": 60,
+                "y": 247.796875,
+                "width": 280,
+                "height": 144.390625
+              }
+            }
+          },
+          {
+            "title": "birth replace confirmation keeps a full 40px primary hit target",
+            "project": "flows-reduced-chromium",
+            "status": "failed",
+            "durationMs": 2035,
+            "errors": 1,
+            "hitArea": {
+              "x": 268,
+              "y": 358.1875,
+              "width": 96,
+              "height": 40,
+              "top": 338.1875,
+              "right": 316,
+              "bottom": 378.1875,
+              "left": 220,
+              "hits": [
+                true,
+                true
+              ],
+              "modal": {
+                "x": 60,
+                "y": 247.796875,
+                "width": 280,
+                "height": 144.390625
+              }
+            }
+          },
+          {
+            "title": "birth clear confirmation keeps a full 40px primary hit target",
+            "project": "flows-off-chromium",
+            "status": "failed",
+            "durationMs": 2138,
+            "errors": 1,
+            "hitArea": {
+              "x": 268,
+              "y": 358.1875,
+              "width": 96,
+              "height": 40,
+              "top": 338.1875,
+              "right": 316,
+              "bottom": 378.1875,
+              "left": 220,
+              "hits": [
+                true,
+                true
+              ],
+              "modal": {
+                "x": 60,
+                "y": 247.796875,
+                "width": 280,
+                "height": 144.390625
+              }
+            }
+          },
+          {
+            "title": "birth replace confirmation keeps a full 40px primary hit target",
+            "project": "flows-off-chromium",
+            "status": "failed",
+            "durationMs": 1818,
+            "errors": 1,
+            "hitArea": {
+              "x": 268,
+              "y": 358.1875,
+              "width": 96,
+              "height": 40,
+              "top": 338.1875,
+              "right": 316,
+              "bottom": 378.1875,
+              "left": 220,
+              "hits": [
+                true,
+                true
+              ],
+              "modal": {
+                "x": 60,
+                "y": 247.796875,
+                "width": 280,
+                "height": 144.390625
+              }
+            }
+          }
+        ]
+      },
+      "overlay-confirm-green-production": {
+        "stats": {
+          "startTime": "2026-12-01T10:43:19.736Z",
+          "duration": 24013.079,
+          "expected": 9,
+          "skipped": 0,
+          "unexpected": 0,
+          "flaky": 0
+        },
+        "environment": {
+          "dist": "/tmp/yq-c106-modal/candidate-dist",
+          "base": "http://127.0.0.1:35781",
+          "service": "real Fastify + tyme4ts",
+          "cleanupPassed": true
+        },
+        "cases": [
+          {
+            "title": "birth overlay motion keeps the modal centred and the edit sheet follows the handle",
+            "project": "flows-chromium",
+            "status": "passed",
+            "durationMs": 4788,
+            "errors": 0
+          },
+          {
+            "title": "birth overlay motion keeps the modal centred and the edit sheet follows the handle",
+            "project": "flows-reduced-chromium",
+            "status": "passed",
+            "durationMs": 1819,
+            "errors": 0
+          },
+          {
+            "title": "birth overlay motion keeps the modal centred and the edit sheet follows the handle",
+            "project": "flows-off-chromium",
+            "status": "passed",
+            "durationMs": 1711,
+            "errors": 0
+          },
+          {
+            "title": "birth clear confirmation keeps a full 40px primary hit target",
+            "project": "flows-chromium",
+            "status": "passed",
+            "durationMs": 2047,
+            "errors": 0,
+            "hitArea": {
+              "x": 268,
+              "y": 356,
+              "width": 96,
+              "height": 40,
+              "top": 336,
+              "right": 316,
+              "bottom": 376,
+              "left": 220,
+              "hits": [
+                true,
+                true
+              ],
+              "modal": {
+                "x": 60,
+                "y": 250,
+                "width": 280,
+                "height": 140
+              }
+            }
+          },
+          {
+            "title": "birth replace confirmation keeps a full 40px primary hit target",
+            "project": "flows-chromium",
+            "status": "passed",
+            "durationMs": 2838,
+            "errors": 0,
+            "hitArea": {
+              "x": 268,
+              "y": 356,
+              "width": 96,
+              "height": 40,
+              "top": 336,
+              "right": 316,
+              "bottom": 376,
+              "left": 220,
+              "hits": [
+                true,
+                true
+              ],
+              "modal": {
+                "x": 60,
+                "y": 250,
+                "width": 280,
+                "height": 140
+              }
+            }
+          },
+          {
+            "title": "birth clear confirmation keeps a full 40px primary hit target",
+            "project": "flows-reduced-chromium",
+            "status": "passed",
+            "durationMs": 1991,
+            "errors": 0,
+            "hitArea": {
+              "x": 268,
+              "y": 356,
+              "width": 96,
+              "height": 40,
+              "top": 336,
+              "right": 316,
+              "bottom": 376,
+              "left": 220,
+              "hits": [
+                true,
+                true
+              ],
+              "modal": {
+                "x": 60,
+                "y": 250,
+                "width": 280,
+                "height": 140
+              }
+            }
+          },
+          {
+            "title": "birth replace confirmation keeps a full 40px primary hit target",
+            "project": "flows-reduced-chromium",
+            "status": "passed",
+            "durationMs": 1903,
+            "errors": 0,
+            "hitArea": {
+              "x": 268,
+              "y": 356,
+              "width": 96,
+              "height": 40,
+              "top": 336,
+              "right": 316,
+              "bottom": 376,
+              "left": 220,
+              "hits": [
+                true,
+                true
+              ],
+              "modal": {
+                "x": 60,
+                "y": 250,
+                "width": 280,
+                "height": 140
+              }
+            }
+          },
+          {
+            "title": "birth clear confirmation keeps a full 40px primary hit target",
+            "project": "flows-off-chromium",
+            "status": "passed",
+            "durationMs": 1472,
+            "errors": 0,
+            "hitArea": {
+              "x": 268,
+              "y": 356,
+              "width": 96,
+              "height": 40,
+              "top": 336,
+              "right": 316,
+              "bottom": 376,
+              "left": 220,
+              "hits": [
+                true,
+                true
+              ],
+              "modal": {
+                "x": 60,
+                "y": 250,
+                "width": 280,
+                "height": 140
+              }
+            }
+          },
+          {
+            "title": "birth replace confirmation keeps a full 40px primary hit target",
+            "project": "flows-off-chromium",
+            "status": "passed",
+            "durationMs": 1643,
+            "errors": 0,
+            "hitArea": {
+              "x": 268,
+              "y": 356,
+              "width": 96,
+              "height": 40,
+              "top": 336,
+              "right": 316,
+              "bottom": 376,
+              "left": 220,
+              "hits": [
+                true,
+                true
+              ],
+              "modal": {
+                "x": 60,
+                "y": 250,
+                "width": 280,
+                "height": 140
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "native": {
+    "baseline": {
+      "version": "158.0.4370.45",
+      "tauri": true,
+      "assets": [
+        {
+          "asset": "/assets/index-BOckS5aS.js",
+          "expected": "c380975289d5062970358c565bfa517df5f353577ae35a652861b26a63ccc3f3",
+          "actual": "c380975289d5062970358c565bfa517df5f353577ae35a652861b26a63ccc3f3"
+        },
+        {
+          "asset": "/assets/index-BMwmd4RH.css",
+          "expected": "0b33a217f847bdbc82e0f62e6645f45ebb91aaa427513d4fb8afb898cd0e89fd",
+          "actual": "0b33a217f847bdbc82e0f62e6645f45ebb91aaa427513d4fb8afb898cd0e89fd"
+        }
+      ],
+      "viewport": {
+        "width": 400,
+        "height": 640
+      },
+      "passed": false,
+      "failures": [],
+      "cases": [
+        {
+          "mode": "full",
+          "action": "clear",
+          "window": {
+            "x": 60,
+            "y": 247.796875,
+            "width": 280,
+            "height": 144.390625
+          },
+          "button": {
+            "x": 220,
+            "y": 338.1875,
+            "width": 96,
+            "height": 40
+          },
+          "gap": "8px",
+          "padding": "16px 24px 14px",
+          "titleSize": "14px",
+          "bodySize": "12px",
+          "lineHeight": "18px",
+          "focus": "取消",
+          "hits": [
+            true,
+            true
+          ],
+          "changed": true,
+          "clicks": [
+            {
+              "type": "pointerdown",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认清空"
+            },
+            {
+              "type": "pointerup",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认清空"
+            },
+            {
+              "type": "click",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认清空"
+            }
+          ],
+          "passed": false
+        },
+        {
+          "mode": "full",
+          "action": "replace",
+          "window": {
+            "x": 60,
+            "y": 247.796875,
+            "width": 280,
+            "height": 144.390625
+          },
+          "button": {
+            "x": 220,
+            "y": 338.1875,
+            "width": 96,
+            "height": 40
+          },
+          "gap": "8px",
+          "padding": "16px 24px 14px",
+          "titleSize": "14px",
+          "bodySize": "12px",
+          "lineHeight": "18px",
+          "focus": "取消",
+          "hits": [
+            true,
+            true
+          ],
+          "changed": true,
+          "clicks": [
+            {
+              "type": "pointerdown",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认替换"
+            },
+            {
+              "type": "pointerup",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认替换"
+            },
+            {
+              "type": "click",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认替换"
+            }
+          ],
+          "passed": false
+        },
+        {
+          "mode": "reduced",
+          "action": "clear",
+          "window": {
+            "x": 60,
+            "y": 247.796875,
+            "width": 280,
+            "height": 144.390625
+          },
+          "button": {
+            "x": 220,
+            "y": 338.1875,
+            "width": 96,
+            "height": 40
+          },
+          "gap": "8px",
+          "padding": "16px 24px 14px",
+          "titleSize": "14px",
+          "bodySize": "12px",
+          "lineHeight": "18px",
+          "focus": "取消",
+          "hits": [
+            true,
+            true
+          ],
+          "changed": true,
+          "clicks": [
+            {
+              "type": "pointerdown",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认清空"
+            },
+            {
+              "type": "pointerup",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认清空"
+            },
+            {
+              "type": "click",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认清空"
+            }
+          ],
+          "passed": false
+        },
+        {
+          "mode": "reduced",
+          "action": "replace",
+          "window": {
+            "x": 60,
+            "y": 247.796875,
+            "width": 280,
+            "height": 144.390625
+          },
+          "button": {
+            "x": 220,
+            "y": 338.1875,
+            "width": 96,
+            "height": 40
+          },
+          "gap": "8px",
+          "padding": "16px 24px 14px",
+          "titleSize": "14px",
+          "bodySize": "12px",
+          "lineHeight": "18px",
+          "focus": "取消",
+          "hits": [
+            true,
+            true
+          ],
+          "changed": true,
+          "clicks": [
+            {
+              "type": "pointerdown",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认替换"
+            },
+            {
+              "type": "pointerup",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认替换"
+            },
+            {
+              "type": "click",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认替换"
+            }
+          ],
+          "passed": false
+        },
+        {
+          "mode": "off",
+          "action": "clear",
+          "window": {
+            "x": 60,
+            "y": 247.796875,
+            "width": 280,
+            "height": 144.390625
+          },
+          "button": {
+            "x": 220,
+            "y": 338.1875,
+            "width": 96,
+            "height": 40
+          },
+          "gap": "8px",
+          "padding": "16px 24px 14px",
+          "titleSize": "14px",
+          "bodySize": "12px",
+          "lineHeight": "18px",
+          "focus": "取消",
+          "hits": [
+            true,
+            true
+          ],
+          "changed": true,
+          "clicks": [
+            {
+              "type": "pointerdown",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认清空"
+            },
+            {
+              "type": "pointerup",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认清空"
+            },
+            {
+              "type": "click",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认清空"
+            }
+          ],
+          "passed": false
+        },
+        {
+          "mode": "off",
+          "action": "replace",
+          "window": {
+            "x": 60,
+            "y": 247.796875,
+            "width": 280,
+            "height": 144.390625
+          },
+          "button": {
+            "x": 220,
+            "y": 338.1875,
+            "width": 96,
+            "height": 40
+          },
+          "gap": "8px",
+          "padding": "16px 24px 14px",
+          "titleSize": "14px",
+          "bodySize": "12px",
+          "lineHeight": "18px",
+          "focus": "取消",
+          "hits": [
+            true,
+            true
+          ],
+          "changed": true,
+          "clicks": [
+            {
+              "type": "pointerdown",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认替换"
+            },
+            {
+              "type": "pointerup",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认替换"
+            },
+            {
+              "type": "click",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认替换"
+            }
+          ],
+          "passed": false
+        }
+      ]
+    },
+    "candidate": {
+      "version": "158.0.4370.45",
+      "tauri": true,
+      "assets": [
+        {
+          "asset": "/assets/index-Cny2fa0F.js",
+          "expected": "c380975289d5062970358c565bfa517df5f353577ae35a652861b26a63ccc3f3",
+          "actual": "c380975289d5062970358c565bfa517df5f353577ae35a652861b26a63ccc3f3"
+        },
+        {
+          "asset": "/assets/index-Bj3zDyme.css",
+          "expected": "6d34363dba81691e37c028854caf9b9bdce231b9b7ba009496f10838545cf330",
+          "actual": "6d34363dba81691e37c028854caf9b9bdce231b9b7ba009496f10838545cf330"
+        }
+      ],
+      "viewport": {
+        "width": 400,
+        "height": 640
+      },
+      "passed": true,
+      "failures": [],
+      "cases": [
+        {
+          "mode": "full",
+          "action": "clear",
+          "window": {
+            "x": 60,
+            "y": 250,
+            "width": 280,
+            "height": 140
+          },
+          "button": {
+            "x": 220,
+            "y": 336,
+            "width": 96,
+            "height": 40
+          },
+          "gap": "4px",
+          "padding": "16px 24px 14px",
+          "titleSize": "14px",
+          "bodySize": "12px",
+          "lineHeight": "18px",
+          "focus": "取消",
+          "hits": [
+            true,
+            true
+          ],
+          "changed": true,
+          "clicks": [
+            {
+              "type": "pointerdown",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认清空"
+            },
+            {
+              "type": "pointerup",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认清空"
+            },
+            {
+              "type": "click",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认清空"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "mode": "full",
+          "action": "replace",
+          "window": {
+            "x": 60,
+            "y": 250,
+            "width": 280,
+            "height": 140
+          },
+          "button": {
+            "x": 220,
+            "y": 336,
+            "width": 96,
+            "height": 40
+          },
+          "gap": "4px",
+          "padding": "16px 24px 14px",
+          "titleSize": "14px",
+          "bodySize": "12px",
+          "lineHeight": "18px",
+          "focus": "取消",
+          "hits": [
+            true,
+            true
+          ],
+          "changed": true,
+          "clicks": [
+            {
+              "type": "pointerdown",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认替换"
+            },
+            {
+              "type": "pointerup",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认替换"
+            },
+            {
+              "type": "click",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认替换"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "mode": "reduced",
+          "action": "clear",
+          "window": {
+            "x": 60,
+            "y": 250,
+            "width": 280,
+            "height": 140
+          },
+          "button": {
+            "x": 220,
+            "y": 336,
+            "width": 96,
+            "height": 40
+          },
+          "gap": "4px",
+          "padding": "16px 24px 14px",
+          "titleSize": "14px",
+          "bodySize": "12px",
+          "lineHeight": "18px",
+          "focus": "取消",
+          "hits": [
+            true,
+            true
+          ],
+          "changed": true,
+          "clicks": [
+            {
+              "type": "pointerdown",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认清空"
+            },
+            {
+              "type": "pointerup",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认清空"
+            },
+            {
+              "type": "click",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认清空"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "mode": "reduced",
+          "action": "replace",
+          "window": {
+            "x": 60,
+            "y": 250,
+            "width": 280,
+            "height": 140
+          },
+          "button": {
+            "x": 220,
+            "y": 336,
+            "width": 96,
+            "height": 40
+          },
+          "gap": "4px",
+          "padding": "16px 24px 14px",
+          "titleSize": "14px",
+          "bodySize": "12px",
+          "lineHeight": "18px",
+          "focus": "取消",
+          "hits": [
+            true,
+            true
+          ],
+          "changed": true,
+          "clicks": [
+            {
+              "type": "pointerdown",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认替换"
+            },
+            {
+              "type": "pointerup",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认替换"
+            },
+            {
+              "type": "click",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认替换"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "mode": "off",
+          "action": "clear",
+          "window": {
+            "x": 60,
+            "y": 250,
+            "width": 280,
+            "height": 140
+          },
+          "button": {
+            "x": 220,
+            "y": 336,
+            "width": 96,
+            "height": 40
+          },
+          "gap": "4px",
+          "padding": "16px 24px 14px",
+          "titleSize": "14px",
+          "bodySize": "12px",
+          "lineHeight": "18px",
+          "focus": "取消",
+          "hits": [
+            true,
+            true
+          ],
+          "changed": true,
+          "clicks": [
+            {
+              "type": "pointerdown",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认清空"
+            },
+            {
+              "type": "pointerup",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认清空"
+            },
+            {
+              "type": "click",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认清空"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "mode": "off",
+          "action": "replace",
+          "window": {
+            "x": 60,
+            "y": 250,
+            "width": 280,
+            "height": 140
+          },
+          "button": {
+            "x": 220,
+            "y": 336,
+            "width": 96,
+            "height": 40
+          },
+          "gap": "4px",
+          "padding": "16px 24px 14px",
+          "titleSize": "14px",
+          "bodySize": "12px",
+          "lineHeight": "18px",
+          "focus": "取消",
+          "hits": [
+            true,
+            true
+          ],
+          "changed": true,
+          "clicks": [
+            {
+              "type": "pointerdown",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认替换"
+            },
+            {
+              "type": "pointerup",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认替换"
+            },
+            {
+              "type": "click",
+              "trusted": true,
+              "tag": "BUTTON",
+              "text": "确认替换"
+            }
+          ],
+          "passed": true
+        }
+      ]
+    },
+    "build": {
+      "dist": "D:\\Projects\\YunQi-workbench-interactions\\.artifacts\\verify-c106-modal\\candidate-dist",
+      "frontendDist": "../../.artifacts/verify-c106-modal/candidate-dist",
+      "cliVersion": "2.12.6",
+      "head": "c1063a6c258f8745caa068b82d68b82b42985a06",
+      "indexTree": "4938753e4038c56b76c543a75c84841ab48ebc4f",
+      "indexSha256": "CCAB4DE2E9FC633B510A21F682F3E232CFA27B29BE7DE40C97A76F262467800F",
+      "exeSha256": "6D695A7F6038EE8C1000B2653783B09FC3F1BAF08C6B0C3A5E9E5A5D40B6BABB"
+    }
+  },
+  "sourceRecords": ".artifacts/verify-c106-modal/"
+}

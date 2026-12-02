@@ -82,6 +82,24 @@ describe('M1-d wheel and changed columns', () => {
     expect(effects).toEqual([]);
   });
 
+  it('reserves the wheel draw for the first visible visit and cancels it on departure', () => {
+    function wheel(visible: boolean, data = learning) {
+      return <SessionVisibility.Provider value={visible}><YunQiWheel viewModel={data.annualWheel} /></SessionVisibility.Provider>;
+    }
+    const view = render(wheel(false));
+    view.rerender(wheel(false, changedLearning()));
+    expect(sessionStorage.getItem('yunqi-wheel-drawn')).toBeNull();
+    expect(effects).toHaveLength(0);
+    view.rerender(wheel(true, changedLearning()));
+    expect(sessionStorage.getItem('yunqi-wheel-drawn')).toBe('true');
+    expect(effects).toHaveLength(2);
+    view.rerender(wheel(false, changedLearning()));
+    expect(effects.every(effect => effect.cancel.mock.calls.length === 1)).toBe(true);
+    view.rerender(wheel(false));
+    view.rerender(wheel(true));
+    expect(effects).toHaveLength(2);
+  });
+
   it.each(['reduced', 'off'] as const)('shows final highlights without reveal or refresh animation in %s', level => {
     motion.level = level;
     const view = render(<YunQiWheel viewModel={learning.annualWheel} />);
@@ -247,6 +265,7 @@ describe('M1-d birth input', () => {
     render(<TestBirthPage />, { wrapper: createTestWrapper(createClientStub(), '/yunqi/birth') });
     await fillBirthDate('1990-05-12');
     fireEvent.click(screen.getByRole('button', { name: '清空本次资料' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认清空' }));
     expect(screen.getByRole('form', { name: '出生运气输入' })).toBeVisible();
     expect(screen.getByRole('textbox', { name: '年' })).toHaveValue('');
     expect(screen.getByRole('textbox', { name: '年' })).toHaveFocus();
@@ -267,10 +286,12 @@ describe('M1-d birth input', () => {
     const view = render(<Content visible />, { wrapper: createTestWrapper(createClientStub(), '/yunqi/birth') });
     await fillBirthDate('1990-05-12');
     fireEvent.click(screen.getByRole('button', { name: '清空本次资料' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认清空' }));
     await fillBirthDate('1991-05-12');
     act(() => vi.advanceTimersByTime(120));
     expect(screen.getByRole('textbox', { name: '年' })).toHaveValue('1991');
     fireEvent.click(screen.getByRole('button', { name: '清空本次资料' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认清空' }));
     const outside = screen.getByRole('link', { name: '当下运气' });
     outside.focus();
     view.rerender(<Content visible={false} />);

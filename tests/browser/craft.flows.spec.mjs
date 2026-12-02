@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { test, expect, loadCurrent, screenshot } from './fixtures.mjs';
-import { expectMotionDurations, expectTransitionDuration, expectImmediateFocusRing } from './motion-helpers.mjs';
+import { expectControlTransitions, expectMotionDurations, expectTransitionDuration, expectImmediateFocusRing, foundationControlTransitions } from './motion-helpers.mjs';
 import { expectTextContrast } from './visual-assertions.mjs';
+
+const disclosureDurations = level => level === 'full' ? Array(3).fill('0.18s') : [level === 'reduced' ? '0.12s' : '0s'];
 
 const tokens = JSON.parse(readFileSync('docs/design/design-system/tokens.json', 'utf8'));
 const surface = name => {
@@ -26,7 +28,11 @@ for (const theme of ['light', 'dark']) {
     await expect(glyph).toHaveCSS('transform', 'none');
     // End with a real mouse click into each theme, keeping the pointer over the
     // icon. A hover background must not masquerade as a retained focus state.
-    if (theme === 'light') await toggle.click();
+    if (theme === 'light') {
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('html')).not.toHaveAttribute('data-theme-reveal');
+    }
     await toggle.click();
     await expect(page.locator('.theme-root')).toHaveAttribute('data-theme', theme);
     await expect.poll(() => toggle.evaluate(element => element.matches(':focus-visible'))).toBe(false);
@@ -58,7 +64,7 @@ for (const theme of ['light', 'dark']) {
       if (selector === '.current-more__chevron') {
         const level = await page.locator('.theme-root').getAttribute('data-motion');
         await expect(page.locator(selector).first()).toHaveCSS('transition-duration', level === 'full' ? '0.18s' : '0s');
-      } else await expectTransitionDuration(page, page.locator(selector).first(), 'fast');
+      } else await expectControlTransitions(page, page.locator(selector).first(), null);
     }
     const disclosure = page.locator('.current-all-stages');
     await disclosure.locator('summary').first().click();
@@ -67,7 +73,7 @@ for (const theme of ['light', 'dark']) {
     await expectTransitionDuration(page, detail);
     if (await page.evaluate(() => CSS.supports('interpolate-size', 'allow-keywords'))) {
       const level = await page.locator('.theme-root').getAttribute('data-motion');
-      await expect.poll(() => disclosure.evaluate(element => getComputedStyle(element, '::details-content').transitionDuration.split(',').map(value => value.trim()))).toEqual(level === 'full' ? ['0.18s', '0.18s', '0.18s'] : ['0s']);
+      await expect.poll(() => disclosure.evaluate(element => getComputedStyle(element, '::details-content').transitionDuration.split(',').map(value => value.trim()))).toEqual(disclosureDurations(level));
     }
     await disclosure.locator('summary').first().click();
 
@@ -122,10 +128,9 @@ for (const theme of ['light', 'dark']) {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto('/src/test/design-foundations.html');
     if (theme === 'dark') await page.getByRole('button', { name: '切换至深色主题' }).click();
-    const selectors = ['.ds-segmented-nav__link', '.ds-segmented-control > button', '.ds-scale-option', '.ds-scale-option__key'];
-    for (const selector of selectors) {
+    for (const [selector, fullOnlyProperty] of foundationControlTransitions) {
       const target = page.locator(selector).first();
-      await expectTransitionDuration(page, target, 'fast');
+      await expectControlTransitions(page, target, fullOnlyProperty);
       if (selector !== '.ds-scale-option__key') await expectImmediateFocusRing(page, target);
     }
     const summary = page.locator('.ds-quote-block__summary');
@@ -136,18 +141,20 @@ for (const theme of ['light', 'dark']) {
     await expect(fullQuote).toBeVisible();
     if (await page.evaluate(() => CSS.supports('interpolate-size', 'allow-keywords'))) {
       await expect.poll(() => details.evaluate(element => getComputedStyle(element, '::details-content').opacity)).toBe('1');
-      await expect.poll(() => details.evaluate(element => getComputedStyle(element, '::details-content').transitionDuration.split(',').map(value => value.trim()))).toEqual((await page.locator('.theme-root').getAttribute('data-motion')) === 'full' ? ['0.18s', '0.18s', '0.18s'] : ['0s']);
+      await expect.poll(() => details.evaluate(element => getComputedStyle(element, '::details-content').transitionDuration.split(',').map(value => value.trim()))).toEqual(disclosureDurations(await page.locator('.theme-root').getAttribute('data-motion')));
     }
     await summary.click();
     await expect(details).not.toHaveAttribute('open');
     await expect(fullQuote).toBeHidden();
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', motionMode === 'off' ? 'off' : 'reduced');
-    for (const selector of selectors) await expectTransitionDuration(page, page.locator(selector).first(), 'fast');
+    for (const [selector, fullOnlyProperty] of foundationControlTransitions) {
+      await expectControlTransitions(page, page.locator(selector).first(), fullOnlyProperty);
+    }
     await expectMotionDurations(page);
     await expect(summary).toHaveCSS('transition-duration', '0s');
     if (await page.evaluate(() => CSS.supports('interpolate-size', 'allow-keywords'))) {
-      await expect.poll(() => details.evaluate(element => getComputedStyle(element, '::details-content').transitionDuration)).toBe('0s');
+      await expect.poll(() => details.evaluate(element => getComputedStyle(element, '::details-content').transitionDuration)).toBe(motionMode === 'off' ? '0s' : '0.12s');
     }
     // Preserve the same exact keyboard ring expectation when motion is reduced.
     await page.getByRole('button', { name: '返回修改' }).focus();

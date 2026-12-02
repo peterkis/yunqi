@@ -18,7 +18,7 @@ test('five scored matches highlight both leaders and show the two Dahan candidat
   await page.getByRole('radio', { name: '按出生年份' }).click();
   await page.getByRole('textbox', { name: '年', exact: true }).fill('1987');
   await page.getByRole('button', { name: '仅按年份对照' }).click();
-  await page.getByRole('button', { name: '同时测评体质' }).click();
+  await page.getByRole('button', { name: '开始体质测评' }).click();
   const values = [4, 4, 3, 3, 4, 4, 3, 4, 1, 2, 2, 4, 4, 4, 3, 3, 3, 2, 2, 2, 4, 4, 2, 2, 2, 2];
   const request = await answerConstitution(page, page, { values });
   const { data } = await (await request.response()).json();
@@ -89,6 +89,10 @@ test('constitution progress shows answered questions and keeps current dimension
   await page.keyboard.press('2');
   await expect(heading).toHaveText('您感到闷闷不乐、情绪低沉吗？');
   const progress = page.locator('.constitution-dimensions');
+  const disclosure = progress.getByRole('button', { name: '体质维度作答进度' });
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+  await disclosure.click();
+  await heading.focus();
   await expect(progress.getByRole('img', { name: '气虚质：1/3', exact: true })).toBeVisible();
   await expect(progress.getByRole('img', { name: '气郁质：0/3，当前题所属维度', exact: true })).toBeVisible();
   await page.keyboard.press('3');
@@ -216,7 +220,7 @@ for (const embedded of [false, true]) {
         const submit = page.getByRole('form', { name: '出生运气输入' }).getByRole('button', { name: '确认并对照', exact: true });
         await expect(submit).toBeInViewport({ ratio: 1 });
         await submit.click();
-        await actions.getByRole('button', { name: '同时测评体质', exact: true }).click();
+        await actions.getByRole('button', { name: '开始体质测评', exact: true }).click();
       }
       const request = await answerConstitution(page, page, { values: profile.values });
       if (profile.count === 7) await page.getByRole('button', { name: '切换至深色主题', exact: true }).click();
@@ -241,7 +245,7 @@ for (const embedded of [false, true]) {
       await expectConstitutionSegments(result);
       if (profile.count === 7) await expectConstitutionMixedReference(result, testInfo);
       await expect(result.locator('.constitution-decision h4')).toHaveText(profile.title);
-      await expect(actions.getByRole('button')).toHaveText(['‹ 返回修改', '结束并销毁']);
+      await expect(actions.getByRole('button')).toHaveText(['核对作答', '结束并销毁']);
       await expectViewControls(page, testInfo);
       await expectTypeScale(page, testInfo);
       const scan = await scanAccessibility(page);
@@ -255,19 +259,23 @@ for (const embedded of [false, true]) {
       expect(await actions.evaluate(element => element.previousElementSibling.matches('.panel-shell__content') && element.nextElementSibling.matches('.panel-shell__footer'))).toBe(true);
       await result.getByText('本次对照快照与候选区间', { exact: true }).focus();
       await page.keyboard.press('Tab');
-      await expect(actions.getByRole('button', { name: '返回修改', exact: true })).toBeFocused();
+      await expect(actions.getByRole('button', { name: '核对作答', exact: true })).toBeFocused();
       await page.keyboard.press('Tab');
       await expect(actions.getByRole('button', { name: '结束并销毁', exact: true })).toBeFocused();
       await page.keyboard.press('Shift+Tab');
-      await expect(actions.getByRole('button', { name: '返回修改', exact: true })).toBeFocused();
+      await expect(actions.getByRole('button', { name: '核对作答', exact: true })).toBeFocused();
       await page.keyboard.press('Enter');
       await expect(result).toHaveCount(0);
-      await expect(page.locator('.constitution-answer-form > .constitution-context')).toBeVisible();
+      const list = page.getByRole('list', { name: '已作答题目' });
+      await expect(list.getByRole('button')).toHaveCount(26);
+      await expect(list.getByRole('button').first()).toBeFocused();
+      await list.getByRole('button', { name: /^第 4 题/ }).click();
       await expect(page.locator('.constitution-question-title')).toBeFocused();
-      await expect(page.locator('.constitution-sex-summary')).toHaveText('体质维度 · 男性版更换');
-      await expect(page.locator('.constitution-position')).toHaveText('已答 26 / 26');
+      await expect(page.locator('.constitution-question-number')).toHaveText('第 4 / 26 题');
       await screenshot(page, testInfo, `${embedded ? 'birth' : 'standalone'}-${profile.count}-matches-edit`);
-      await page.locator('.constitution-answer-form .constitution-actions').getByRole('button', { name: '结束并销毁', exact: true }).click();
+      await page.getByRole('button', { name: '取消修改', exact: true }).click();
+      await expect(actions.getByRole('button', { name: '核对作答', exact: true })).toBeFocused();
+      await actions.getByRole('button', { name: '结束并销毁', exact: true }).click();
       await confirmConstitutionDestruction(page);
       await expect(page).toHaveURL(/\/yunqi\/constitution(?:\?motion=off)?$/);
       await expect(page.getByRole('radio', { name: '男性量表', exact: true })).toBeFocused();

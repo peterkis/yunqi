@@ -227,7 +227,7 @@ export async function loadCurrent(page) {
   return data;
 }
 
-/** Result times stay compact except for a confirmed birth time in the summary. */
+/** Stage times stay compact. Confirmed birth and explicitly submitted analysis times preserve input precision. */
 export async function expectCompactTimes(page, { birthTime } = {}) {
   if (birthTime !== undefined) {
     expect(birthTime).toMatch(/^\d{2}:\d{2}:\d{2}$/);
@@ -240,7 +240,7 @@ export async function expectCompactTimes(page, { birthTime } = {}) {
     while (walker.nextNode()) {
       const node = walker.currentNode;
       const element = node.parentElement;
-      if (technical(element) || element.closest('.visually-hidden, script, style, option, .constitution-snapshot[data-kind="current"] time')) continue;
+      if (technical(element) || element.closest('.visually-hidden, script, style, option, .drilldown-time-result__time time, .constitution-snapshot[data-kind="current"] time')) continue;
       if (element.matches('.specified-time-anchors button') && node.textContent === '整点 00:00:00') continue;
       if (element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
         text.push(birthTime && element.closest('.birth-input-summary .num') ? node.textContent.replace(birthTime, '') : node.textContent);
@@ -253,6 +253,7 @@ export async function expectCompactTimes(page, { birthTime } = {}) {
       times: [...main.querySelectorAll('time')].filter(time => !technical(time)).map(time => ({
         dateTime: time.getAttribute('datetime'), text: time.textContent, birthAnchor: Boolean(time.closest('.birth-time-anchors')),
         snapshotTime: Boolean(time.closest('.constitution-snapshot[data-kind="current"]')),
+        analysisTime: Boolean(time.closest('.drilldown-time-result__time')),
         collapsedStage: Boolean(time.closest('.current-stage-row[data-expanded="false"]')),
       })),
     };
@@ -262,7 +263,7 @@ export async function expectCompactTimes(page, { birthTime } = {}) {
   expect(snapshot.text, 'Main text has no milliseconds outside calculation details').not.toMatch(/\.\d{3}/);
   for (const time of snapshot.times) {
     expect(time.dateTime, 'time.dateTime retains full canonical API precision').toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?\+08:00$/);
-    if (time.snapshotTime) {
+    if (time.snapshotTime || time.analysisTime) {
       expect(time.text).toBe(time.dateTime.replace('T', ' ').replace(/\+08:00$/, ''));
       continue;
     }
@@ -291,6 +292,7 @@ export async function expectPanelLayout(page) {
         viewport: { width: innerWidth, height: innerHeight },
         panel: rect(panel), header: rect(panel.querySelector(':scope > header')),
         navigation: rect(panel.querySelector(':scope > .panel-shell__navigation')),
+        underHeader: panel.hasAttribute('data-header-glass'),
         main: rect(main), footer: rect(panel.querySelector(':scope > footer')),
         actions: panel.querySelector(':scope > .panel-shell__actions') ? rect(panel.querySelector(':scope > .panel-shell__actions')) : null,
         mainClientWidth: main.clientWidth, mainScrollWidth: main.scrollWidth,
@@ -306,7 +308,7 @@ export async function expectPanelLayout(page) {
     expect(layout.header.height).toBe(52);
     expect(layout.footer.height).toBe(36);
     expect(layout.footer.bottom).toBe(layout.panel.bottom);
-    expect(layout.main.y).toBe(layout.navigation.bottom);
+    expect(layout.main.y).toBe(layout.underHeader ? layout.header.y : layout.navigation.bottom);
     if (layout.actions) {
       // 1-layout.md: optional action area = 40 button + 12 above and below, fixed between content and footer.
       expect(layout.main.bottom).toBe(layout.actions.y);

@@ -3477,6 +3477,41 @@ for (const identifier of [
   );
 }
 
+test('allows React ref.current in specified-time UI through the imported hook or its alias', async () => {
+  const fixtureRoot = createFixture({
+    relativeSourcePath: 'features/yunqi/time-analysis/components/Stage.tsx',
+    source: `
+      import { useRef, useRef as track } from 'react';
+      export function Stage() {
+        const lock = useRef(false), motion = track('full');
+        lock.current = true;
+        return <p>{motion.current}</p>;
+      }
+    `,
+  });
+  assert.deepEqual(await findWorkbenchGovernanceViolations(fixtureRoot), []);
+});
+
+for (const [description, source] of [
+  ['shadowed ref variable', `import { useRef } from 'react';
+    const slot = useRef(false);
+    function stage(slot) { return slot.current; }`],
+  ['shadowed hook alias', `import { useRef as track } from 'react';
+    function stage(track) { const slot = track(); return slot.current; }`],
+  ['local factory', 'function useRef() { return {}; } const slot = useRef(); slot.current;'],
+  ['other module', "import { useRef } from './factory'; const slot = useRef(); slot.current;"],
+  ['mutable receiver', "import { useRef } from 'react'; let slot = useRef(); slot = stage; slot.current;"],
+  ['stage value stored in a ref', "import { useRef } from 'react'; const slot = useRef(stage); slot.current.current;"],
+]) {
+  test('rejects specified-time stage semantics on a ' + description, async () => {
+    await assertMutationRejected({
+      relativeSourcePath: 'features/yunqi/time-analysis/components/Stage.tsx',
+      source,
+      expected: /Stage\.tsx: time-analysis current-stage semantics are forbidden: current/,
+    });
+  });
+}
+
 test('rejects forbidden medical-decision copy in specified-time UI', async () => {
   await assertMutationRejected({
     relativeSourcePath:

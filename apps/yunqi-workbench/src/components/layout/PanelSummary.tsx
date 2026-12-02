@@ -7,7 +7,10 @@ export const PanelSummaryContext = createContext<
 
 /** Publish only the snapshot already visible in this view. Unmounting or hiding
  * a result releases it; the shell never starts a query to populate the notch. */
-export function PanelSummary({ viewModel }: { readonly viewModel: PanelSummaryViewModel }) {
+export function PanelSummary({ viewModel, source = '当下' }: {
+  readonly viewModel: PanelSummaryViewModel;
+  readonly source?: PanelSummaryViewModel['source'];
+}) {
   const publish = useContext(PanelSummaryContext);
   const { year, ganzhi, annual, yearElement, yearProgress, sitian, sitianElement,
     zaiquan, zaiquanElement, stage, guestQi, guestElement, relation } = viewModel;
@@ -17,12 +20,12 @@ export function PanelSummary({ viewModel }: { readonly viewModel: PanelSummaryVi
   const tone = relation?.tone;
   useEffect(() => {
     publish?.({
-      year, ganzhi, annual, yearElement, yearProgress, sitian, sitianElement,
+      source, year, ganzhi, annual, yearElement, yearProgress, sitian, sitianElement,
       zaiquan, zaiquanElement, stage, guestQi, guestElement,
       relation: label && badgeLabel && explanation && tone ? { label, badgeLabel, explanation, tone } : undefined,
     });
     return () => publish?.(undefined);
-  }, [publish, year, ganzhi, annual, yearElement, yearProgress, sitian, sitianElement,
+  }, [publish, source, year, ganzhi, annual, yearElement, yearProgress, sitian, sitianElement,
     zaiquan, zaiquanElement, stage, guestQi, guestElement, label, badgeLabel, explanation, tone]);
   return null;
 }

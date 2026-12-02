@@ -1,0 +1,134 @@
+import { createOutgoingVisual } from './outgoing-visual';
+
+export interface OutgoingViewTransition {
+  readonly ready: Promise<void>;
+  readonly updateCallbackDone: Promise<void>;
+  readonly finished: Promise<void>;
+  // Only paint that is still visible can seed an interrupted reveal. An input
+  // may already have dismissed it to expose the live control's feedback.
+  readonly currentClipPath?: string;
+  constrainReadingViewport?(top: number, bottom: number): void;
+  skipTransition(): void;
+}
+
+interface ActiveOutgoingTransition extends OutgoingViewTransition {
+  readonly isPlaying: boolean;
+}
+
+let active: ActiveOutgoingTransition | undefined;
+
+/** A history commit dismisses prior paint, while a transition preparing that
+ * same commit must retain ownership until it can mount and play. */
+export function skipActiveOutgoingViewTransition() {
+  if (active?.isPlaying) active.skipTransition();
+}
+
+// Native document transitions intentionally send every pointer hit to HTML
+// while rendering is suppressed, even if no interactive element is captured:
+// https://www.w3.org/TR/css-view-transitions-1/#document-additions
+// A decorative copy preserves the outgoing paint without suspending the live
+// document. Real pointer/focus/drag/default actions need no replay or forwarding.
+export function startOutgoingViewTransition(update: () => void, options?: {
+  readonly scope?: string;
+  readonly variables?: Readonly<Record<string, string>>;
+  readonly retargetControl?: HTMLElement;
+}): OutgoingViewTransition {
+  active?.skipTransition();
+  const html = document.documentElement;
+  const scope = options?.scope ?? html.dataset.viewTransition ?? 'navigation';
+  const visual = createOutgoingVisual(scope);
+  let resolveFinished!: () => void;
+  let resolveReady!: () => void;
+  let rejectReady!: (reason: unknown) => void;
+  const animations: Animation[] = [];
+  const pictureAnimations: Animation[] = [];
+  const dismissPicture = (event: Event) => {
+    // A repeat activation will replace this picture with the complementary
+    // clip. Keep its current boundary until that synchronous replacement.
+    if ((event.type === 'click' || event.type === 'focusin') && event.target instanceof Node &&
+        options?.retargetControl?.contains(event.target)) return;
+    visual.host.style.opacity = '0';
+    // Invisible old paint has no playback tail. Release its animations now,
+    // while any live incoming content keeps its own real completion lifetime.
+    for (const animation of pictureAnimations) animation.cancel();
+    if (animations.length === pictureAnimations.length) finish();
+  };
+  // Touch movement can scroll without a wheel or later click. The native
+  // scroll fallback also catches scrollbar/keyboard/programmatic movement of
+  // a theme's captured page. Route commits restore their own reading position,
+  // so their queued scroll notification must not dismiss a fresh transition.
+  // Keep touchstart/pointerdown available to the theme's retargeting activation.
+  const inputEvents = ['click', 'input', 'focusin', 'wheel', 'touchmove',
+    ...(scope === 'theme' ? ['scroll'] : [])];
+  const ready = new Promise<void>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
+  const finished = new Promise<void>(resolve => { resolveFinished = resolve; });
+  let stopped = false;
+  const finish = () => {
+    if (stopped) return;
+    stopped = true;
+    visual.host.remove();
+    for (const type of inputEvents) document.removeEventListener(type, dismissPicture, true);
+    window.removeEventListener('resize', dismissPicture);
+    if (active === transition) {
+      active = undefined;
+      delete html.dataset.motionPhase;
+    }
+    resolveFinished();
+  };
+  const transition: ActiveOutgoingTransition = {
+    ready,
+    updateCallbackDone: Promise.resolve(),
+    finished,
+    get isPlaying() { return !stopped && animations.length > 0; },
+    get currentClipPath() {
+      return !stopped && active === transition && visual.host.style.opacity !== '0'
+        ? getComputedStyle(visual.picture).clipPath : undefined;
+    },
+    constrainReadingViewport(top, bottom) {
+      if (!stopped) visual.constrainReadingViewport(top, bottom);
+    },
+    skipTransition() {
+      rejectReady(new Error('Decorative transition skipped'));
+      for (const animation of animations) animation.cancel();
+      finish();
+    },
+  };
+  // An interrupted/faulted decoration is not an unhandled application error.
+  void ready.catch(() => {});
+  active = transition;
+  try {
+    for (const [name, value] of Object.entries(options?.variables ?? {})) visual.picture.style.setProperty(name, value);
+    update();
+    // A synchronous update can supersede this transition before its picture
+    // mounts. Never resume a stopped owner over the newer live transition.
+    if (stopped) return transition;
+    visual.mount();
+    html.dataset.motionPhase = 'playing';
+    pictureAnimations.push(...visual.picture.getAnimations());
+    animations.push(...pictureAnimations);
+    if (scope !== 'theme') {
+      for (const node of document.querySelectorAll<HTMLElement>('.panel-shell__content, .panel-shell__drilldown .ds-panel-header__text')) {
+        animations.push(...node.getAnimations().filter(animation => animation instanceof CSSAnimation &&
+          /^(workbench-slide-in|motion-view-)/.test(animation.animationName)));
+      }
+    }
+    if (animations.length === 0) transition.skipTransition();
+    else {
+      // Capture has already passed for the activation that started this motion.
+      // Later edits/controls must paint immediately, without ending the motion
+      // sample between a real pointerdown and its following activation.
+      for (const type of inputEvents) document.addEventListener(type, dismissPicture, { capture: true, passive: true });
+      // The old picture retains captured geometry. New viewport dimensions
+      // invalidate it while any visible live entrance keeps its own lifetime.
+      window.addEventListener('resize', dismissPicture, { passive: true });
+      resolveReady();
+      // Visible CSS lifetimes own completion: dismissing old paint cancels
+      // only its animations, so an overlapping live entrance can still finish.
+      void Promise.allSettled(animations.map(animation => animation.finished)).then(finish);
+    }
+  } catch (error) {
+    transition.skipTransition();
+    throw error;
+  }
+  return transition;
+}

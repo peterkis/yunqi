@@ -1,20 +1,11 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createYunQiCalculationDto } from '../../../test/yunqi-fixtures';
 import { mapCurrentYunQi } from '../presentation/map-current-yunqi';
 import { StageTimeline } from './StageTimeline';
 
 describe('StageTimeline', () => {
-  const scrollIntoView = vi.fn();
-
-  beforeEach(() => {
-    scrollIntoView.mockReset();
-    HTMLElement.prototype.scrollIntoView = function (options) {
-      scrollIntoView(this.id, options);
-    };
-  });
-
   it('defaults to the current step and permits independent multi-expand', async () => {
     const user = userEvent.setup();
     const viewModel = mapCurrentYunQi(createYunQiCalculationDto());
@@ -70,6 +61,8 @@ describe('StageTimeline', () => {
       />,
     );
 
+    const previousHeading = screen.getByRole('heading', { name: '三之气' });
+    expect(previousHeading).toHaveAttribute('data-marked', 'true');
     await user.click(
       screen.getByRole('button', { name: '展开初之气详情' }),
     );
@@ -79,7 +72,6 @@ describe('StageTimeline', () => {
       currentStep: firstDto.sixQi.steps[3],
     };
     const nextViewModel = mapCurrentYunQi(nextDto);
-    scrollIntoView.mockReset();
     rerender(
       <StageTimeline kind="qi"
         steps={nextViewModel.timeline}
@@ -87,6 +79,8 @@ describe('StageTimeline', () => {
       />,
     );
 
+    expect(previousHeading).not.toHaveAttribute('data-marked');
+    expect(screen.getByRole('heading', { name: '四之气' })).toHaveAttribute('data-marked', 'true');
     await waitFor(() =>
       expect(
         screen.getByRole('button', {
@@ -97,10 +91,9 @@ describe('StageTimeline', () => {
     expect(
       screen.getByRole('button', { name: '收起初之气详情' }),
     ).toHaveAttribute('aria-expanded', 'true');
-    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
-  it('reveals and positions a selected rail stage without closing other details or moving focus', async () => {
+  it('reveals a selected rail stage without closing other details or moving focus', async () => {
     const user = userEvent.setup();
     const viewModel = mapCurrentYunQi(createYunQiCalculationDto());
 
@@ -126,9 +119,8 @@ describe('StageTimeline', () => {
     expect(
       screen.getByRole('button', { name: '收起三之气详情' }),
     ).toHaveAttribute('aria-expanded', 'true');
-    expect(scrollIntoView).toHaveBeenCalledWith(
-      expect.stringMatching(/-step-1$/),
-      { block: 'nearest' },
+    expect(document.getElementById(railControl.getAttribute('aria-controls')!)).toContainElement(
+      screen.getByRole('region', { name: '初之气详情' }),
     );
 
     await user.click(railControl);
@@ -136,13 +128,12 @@ describe('StageTimeline', () => {
     expect(railControl).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('button', { name: '展开初之气详情' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('region', { name: '初之气详情' })).not.toBeInTheDocument();
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
     expect(
       screen.getByRole('button', { name: '收起三之气详情' }),
     ).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('keeps ARIA targets and scrolling instance-local when two timelines render', async () => {
+  it('keeps ARIA targets and activation instance-local when two timelines render', async () => {
     const user = userEvent.setup();
     const viewModel = mapCurrentYunQi(createYunQiCalculationDto());
     const { container } = render(
@@ -175,13 +166,7 @@ describe('StageTimeline', () => {
 
     await user.click(secondControl as HTMLButtonElement);
 
-    expect(scrollIntoView).toHaveBeenCalledWith(
-      secondTargetId?.replace(/-details$/, ''),
-      { block: 'nearest' },
-    );
-    expect(scrollIntoView).not.toHaveBeenCalledWith(
-      firstTargetId?.replace(/-details$/, ''),
-      { block: 'nearest' },
-    );
+    expect(document.getElementById(secondTargetId!)?.querySelector('[role="region"]')).toBeVisible();
+    expect(document.getElementById(firstTargetId!)?.querySelector('[role="region"]')).not.toBeVisible();
   });
 });

@@ -1,22 +1,64 @@
 import { test, expect, loadCurrent, scanAccessibility, waitForAnimations, screenshot, expectNoPersonalDataInUrl } from './fixtures.mjs';
 import { fillBirthDate, expectBirthComparison } from './birth-helpers.mjs';
-import { confirmConstitutionDestruction, expectConstitutionResults, rankedDimensions } from './constitution-helpers.mjs';
+import { confirmConstitutionDestruction, expectConstitutionResults, chartDimensions } from './constitution-helpers.mjs';
 import { expectedMotionLevel, expectMotionDurations } from './motion-helpers.mjs';
 
 const ANSWER_HOLD_MS = 240;
 
-test('edition watermark responds to hover according to the motion setting', async ({ page, motionMode }) => {
+test('edition watermark travels down-left to fill the card on hover according to the motion setting', async ({ page, motionMode }) => {
   const editions = page.getByRole('radiogroup', { name: '量表所用性别' });
   async function checkHover(level) {
     await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', level);
     const cards = editions.getByRole('radio');
     await expect(cards).toHaveCount(2);
+    // The questionnaire and current facts load independently; the loading row above the cards is transient.
+    await expect(page.getByRole('complementary', { name: '本次测评对照背景' }).locator('.constitution-context-fact').first()).toBeVisible();
     for (const card of await cards.all()) {
       const watermark = card.locator('.constitution-edition-art svg');
+      await card.scrollIntoViewIfNeeded();
+      await waitForAnimations(page);
+      const measure = () => card.evaluate(node => {
+        const cardBox = node.getBoundingClientRect();
+        const scroller = node.closest('main');
+        const viewport = scroller.getBoundingClientRect();
+        const title = node.querySelector('.constitution-edition-title').getBoundingClientRect();
+        const mark = node.querySelector('.constitution-edition-art svg').getBoundingClientRect();
+        return {
+          card: { x: cardBox.x - viewport.x + scroller.scrollLeft, y: cardBox.y - viewport.y + scroller.scrollTop,
+            width: cardBox.width, height: cardBox.height },
+          title: { x: title.x - cardBox.x, y: title.y - cardBox.y, width: title.width, height: title.height },
+          mark: { cx: mark.x - cardBox.x + mark.width / 2, cy: mark.y - cardBox.y + mark.height / 2,
+            width: mark.width, height: mark.height },
+        };
+      });
       await expect(watermark).toHaveCSS('transform', 'none');
-      if (level === 'full') await expect(watermark).toHaveCSS('transition-property', 'transform');
+      const before = await measure();
       await card.hover();
-      await expect(watermark).toHaveCSS('transform', level === 'full' ? 'matrix(1.1, 0, 0, 1.1, -4, 2)' : 'none');
+      await waitForAnimations(page);
+      const after = await measure();
+      if (level === 'full') {
+        await expect(watermark).toHaveCSS('transition-property', 'transform');
+        await expect(watermark).toHaveCSS('transition-duration', '0.32s');
+        expect(after.mark.cx - before.mark.cx).toBeLessThan(-before.card.width / 4);
+        expect(after.mark.cy - before.mark.cy).toBeGreaterThan(before.card.height * .18);
+        // Measure the visible glyph paths, excluding the empty SVG viewBox margins.
+        const coverage = await watermark.evaluate(svg => {
+          const clip = svg.parentElement.getBoundingClientRect();
+          const ink = [...svg.children].map(path => path.getBoundingClientRect());
+          const left = Math.max(clip.left, Math.min(...ink.map(r => r.left)));
+          const right = Math.min(clip.right, Math.max(...ink.map(r => r.right)));
+          const top = Math.max(clip.top, Math.min(...ink.map(r => r.top)));
+          const bottom = Math.min(clip.bottom, Math.max(...ink.map(r => r.bottom)));
+          return { width: (right - left) / clip.width, height: (bottom - top) / clip.height };
+        });
+        expect(coverage.width).toBeGreaterThan(.84);
+        expect(coverage.height).toBeGreaterThan(.84);
+      } else {
+        await expect(watermark).toHaveCSS('transform', 'none');
+        expect(after.mark).toEqual(before.mark);
+      }
+      expect(after.card).toEqual(before.card);
+      expect(after.title).toEqual(before.title);
       await page.mouse.move(0, 0);
       await expect(watermark).toHaveCSS('transform', 'none');
     }
@@ -88,7 +130,7 @@ async function expectReveal(page, motionMode, testInfo, name, assessment) {
   await testInfo.attach(name, { body: JSON.stringify(sample), contentType: 'application/json' });
   expect(Number.isFinite(sample.paintBoundary)).toBe(true);
   expect(sample.shifts.filter(shift => shift.start >= sample.paintBoundary).reduce((total, shift) => total + shift.value, 0), 'No layout shift after result entry paint, including input-associated shifts').toBe(0);
-  expect(sample.reveal.labels).toEqual(rankedDimensions(assessment).map(type => type.name.replace(/质$/, '')));
+  expect(sample.reveal.labels).toEqual(chartDimensions(assessment).map(type => type.name.replace(/质$/, '')));
   expect(sample.reveal.guides).toEqual(Array(2).fill({ transform: 'none', animations: 0 }));
   const animations = sample.reveal.animations;
   expect(Math.max(0, ...animations.map(animation => animation.end))).toBeLessThanOrEqual(motionMode === 'full' ? 400 : motionMode === 'off' ? 0 : 120);
@@ -124,7 +166,7 @@ for (const input of ['keyboard', 'mouse']) for (const embedded of [false, true])
       const response = page.waitForResponse(item => item.url().endsWith('/learning/birth-comparison'));
       await activate(page, page.getByRole('button', { name: '确认并对照', exact: true }), input);
       await expectBirthComparison(page, (await (await response).json()).data);
-      await activate(page, page.getByRole('button', { name: '同时测评体质', exact: true }), input);
+      await activate(page, page.getByRole('button', { name: '开始体质测评', exact: true }), input);
     }
     const scope = page.locator(embedded ? '.birth-session' : '.constitution-page');
     const form = scope.getByRole('form', { name: '中医体质量表', exact: true });
@@ -152,13 +194,7 @@ for (const input of ['keyboard', 'mouse']) for (const embedded of [false, true])
         await activate(page, page.getByRole('link', { name: '体质量表', exact: true }), input);
         await expect(page).toHaveURL(/\/yunqi\/constitution(?:\?motion=off)?$/);
         await expect(form.locator('.constitution-position')).toHaveText('已答 2 / 26');
-        // Tab navigation intentionally focuses main. Re-enter the retained
-        // question before continuing its local numeric shortcuts.
-        if (input === 'keyboard') {
-          const option = scope.getByRole('radio', { name: '1 没有（根本不）', exact: true });
-          for (let tabs = 0; tabs < 30 && !await option.evaluate(element => element === document.activeElement); tabs += 1) await page.keyboard.press('Tab');
-          await expect(option).toBeFocused();
-        }
+        if (input === 'keyboard') await expect(scope.locator('[data-resume-question]')).toBeFocused();
       }
       if (number === 26) {
         await observeResult(page);
@@ -175,7 +211,7 @@ for (const input of ['keyboard', 'mouse']) for (const embedded of [false, true])
     await expectReveal(page, motionMode, testInfo, 'first-submit-reveal', assessment);
     await expectMotionDurations(page, testInfo, 'M1-c-result-durations');
     const finalAnswer = (26 - 1) % 5 + 1;
-    await activate(page, actions.getByRole('button', { name: '返回修改', exact: true }), input);
+    await activate(page, page.getByRole('button', { name: '返回', exact: true }), input);
     await expect(scope.locator('.constitution-question-title')).toBeFocused();
     await expect(form.locator('.constitution-position')).toHaveAttribute('aria-label', /当前第 26 题/);
     await expect(scope.getByRole('radio', { name: new RegExp(`^${finalAnswer} `) })).toBeChecked();
@@ -203,7 +239,7 @@ for (const input of ['keyboard', 'mouse']) for (const embedded of [false, true])
     await activate(page, tabs.getByRole('link', { name: '体质量表', exact: true }), input);
     await expect(result).toBeVisible();
     await expect(result).toHaveAttribute('data-reveal', 'false');
-    await expect(result.locator('.constitution-bar-score')).toHaveText(rankedDimensions(assessment).map(row => row.score.toFixed(1)));
+    await expect(result.locator('.constitution-bar-score')).toHaveText(chartDimensions(assessment).map(row => row.score.toFixed(1)));
     expect(diagnostics.requests.filter(request => request.url.endsWith('/constitution/assess'))).toHaveLength(2);
     const scan = await scanAccessibility(page);
     expect(scan.violations).toEqual([]);
@@ -244,7 +280,7 @@ test('M1-c off advances, reverses, edits and destroys within the hold plus 50ms 
       // must stop later listeners exactly as it does for a user.
       const key = { key: trigger === 'answer' ? '1' : 'Backspace', bubbles: true, cancelable: true };
       if (trigger === 'answer' || trigger === 'previous') document.querySelector('.constitution-question-title').dispatchEvent(new KeyboardEvent('keydown', key));
-      else [...document.querySelectorAll('button')].find(button => button.textContent.trim() === (trigger === 'destroy' ? '确认销毁' : '‹ 返回修改')).click();
+      else [...document.querySelectorAll('button')].find(button => button.textContent.trim() === (trigger === 'destroy' ? '确认销毁' : '返回')).click();
     }), { trigger, deadline: 2000 });
     (samples[trigger] ??= []).push(elapsed);
   }
@@ -299,6 +335,9 @@ test('M1-c off advances, reverses, edits and destroys within the hold plus 50ms 
 test('M1-c selected state is immediate, full dots stagger and editable shortcuts stay local', async ({ page, motionMode }, testInfo) => {
   await page.goto('/yunqi/constitution');
   await page.getByRole('radio', { name: '男性量表', exact: true }).click();
+  // The edition commits in the native transition callback. Exercise the first
+  // live question as soon as it exists, while preserving the immediate check.
+  await expect(page.locator('.constitution-question-title')).toBeVisible();
   const immediate = await page.evaluate(async () => {
     document.querySelector('.constitution-question-title').dispatchEvent(new KeyboardEvent('keydown', { key: '5', bubbles: true }));
     await new Promise(resolve => queueMicrotask(resolve));

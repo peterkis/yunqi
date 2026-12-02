@@ -56,8 +56,8 @@
 }
 
 .drilldown-year-navigation {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: end;
   gap: var(--space-2);
   margin-top: var(--space-3);
@@ -65,60 +65,156 @@
 
 .drilldown-year-selector {
   display: grid;
+  width: min(260px, 100%);
   min-width: 0;
   gap: var(--space-1);
   color: var(--ink-secondary);
 }
 
+.drilldown-year-selector__control { position: relative; display: block; }
 .drilldown-year-selector select {
   box-sizing: border-box;
   width: 100%;
+  height: 38px;
   min-width: 0;
-  min-height: var(--control-height);
-  padding: var(--space-2) var(--space-3);
-  border: calc(var(--space-0_5) / 2) solid var(--border-strong);
-  border-radius: var(--radius-sm);
+  appearance: none;
+  padding: 0 36px 0 15px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
   background: var(--surface-card);
   color: var(--ink-primary);
   font-family: var(--font-sans);
   font-size: var(--ts-body);
+  font-weight: var(--type-body-strong-weight);
   line-height: var(--type-body-line);
+  cursor: pointer;
 }
-
-.drilldown-year-navigation__steps {
-  display: flex;
-  gap: var(--space-1);
-}
-
-.drilldown-year-selector__control { position: relative; display: block; min-width: 0; }
-.drilldown-year-selector select {
-  appearance: none;
-  height: var(--input-height);
-  min-height: var(--input-height);
-  padding-block: 0;
-  padding-right: var(--segment-height);
-}
+.drilldown-year-selector__value { display: none; }
 .drilldown-year-selector__control > svg {
   position: absolute;
   top: 50%;
-  right: var(--space-2);
+  right: 14px;
   transform: translateY(-50%);
-  width: var(--space-4);
-  height: var(--space-4);
+  width: 16px;
+  height: 16px;
   pointer-events: none;
   fill: none;
   stroke: currentColor;
-  stroke-width: var(--space-0_5);
+  stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
+@supports (appearance: base-select) and selector(::picker(select)) {
+  .drilldown-year-selector select,
+  .drilldown-year-selector select::picker(select) { appearance: base-select; }
+  .drilldown-year-selector select { color: transparent; }
+  .drilldown-year-selector select::picker-icon,
+  .drilldown-year-selector option::checkmark { display: none; }
+  .drilldown-year-selector__value {
+    position: absolute;
+    inset: 0 36px 0 16px;
+    display: flex;
+    align-items: center;
+    color: var(--ink-primary);
+    font-weight: var(--type-body-strong-weight);
+    pointer-events: none;
+  }
+  .drilldown-year-selector select:open { border: 2px solid var(--accent); }
+  .drilldown-year-selector select:open ~ svg { transform: translateY(-50%) rotate(180deg); }
+  .drilldown-year-selector select::picker(select) {
+    box-sizing: border-box;
+    width: anchor-size(width);
+    height: 190px; /* Seven 26px rows plus padding and border. */
+    max-height: 50dvh;
+    margin-block: 6px;
+    padding: 3px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-snap-type: y proximity;
+    scroll-padding-block: 3px;
+    scrollbar-width: thin;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    background: var(--surface-card);
+    color: var(--ink-primary);
+    box-shadow: 0 6px 18px rgb(18 20 28 / 18%);
+    opacity: 0;
+    transform: translateY(-6px);
+    pointer-events: none;
+  }
+  .drilldown-year-selector select:open::picker(select) {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+  .drilldown-year-selector option {
+    box-sizing: border-box;
+    min-height: 26px;
+    scroll-snap-align: start;
+    padding: 0 12px;
+    align-items: center;
+    border-radius: 5px;
+    background: var(--surface-card);
+    color: var(--ink-primary);
+    font: inherit;
+    font-weight: var(--type-body-weight);
+    cursor: pointer;
+  }
+  .drilldown-year-selector option:checked { font-weight: var(--type-body-strong-weight); }
+  .drilldown-year-selector option:is(:hover, :focus) {
+    background: var(--accent-subtle);
+    color: var(--accent);
+    font-weight: var(--type-body-strong-weight);
+  }
+  .drilldown-year-selector option:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+  @keyframes drilldown-year-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  .drilldown-year-selector__value[data-previous]::before {
+    content: attr(data-previous);
+    position: absolute;
+    opacity: 0;
+    animation: drilldown-year-fade 100ms linear reverse;
+  }
+  .drilldown-year-selector__value[data-previous] > span {
+    animation: drilldown-year-fade 100ms linear 120ms backwards;
+  }
+  [data-motion="full"] .drilldown-year-selector select::picker(select) {
+    transition: opacity 150ms var(--motion-ease-in-out-cubic), transform 150ms var(--motion-ease-in-out-cubic),
+      display 150ms allow-discrete, overlay 150ms allow-discrete;
+  }
+  [data-motion="full"] .drilldown-year-selector select:open::picker(select) {
+    transition-duration: 250ms;
+    transition-timing-function: var(--motion-ease-out-cubic);
+  }
+  @starting-style {
+    [data-motion="full"] .drilldown-year-selector select:open::picker(select) {
+      opacity: 0;
+      transform: translateY(-6px);
+    }
+  }
+  [data-motion="full"] .drilldown-year-selector__control > svg {
+    transition: transform 150ms var(--motion-ease-in-out-cubic);
+  }
+  [data-motion="full"] .drilldown-year-selector select:open ~ svg {
+    transition: transform 250ms var(--motion-ease-out-cubic);
+  }
+  @media (forced-colors: active) {
+    .drilldown-year-selector select { color: ButtonText; }
+    .drilldown-year-selector__value { display: none; }
+  }
+}
+.drilldown-year-navigation__steps { display: flex; gap: var(--space-1); }
 .drilldown-year-navigation__steps .ds-button {
   padding-inline: var(--space-2);
   font-size: var(--ts-body);
 }
-
-.drilldown-year-navigation > .drilldown-meta { grid-column: 1 / -1; margin: 0; }
+.drilldown-year-navigation > .drilldown-meta { margin: 0; align-self: end; }
 .drilldown-year-navigation .ds-button:disabled { color: var(--ink-tertiary); }
 
 .drilldown-more {
@@ -278,9 +374,7 @@
 }
 
 .drilldown-stage-selector__range {
-  display: grid;
-  min-width: 0;
-  gap: var(--space-1);
+  white-space: nowrap;
   color: var(--ink-tertiary);
   font-size: var(--ts-small);
   line-height: var(--type-meta-line);
@@ -335,7 +429,7 @@
 .specified-time-picker input { position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 100%; min-width: 0; opacity: 0; cursor: pointer; }
 .specified-time-picker input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: auto; height: auto; margin: 0; cursor: pointer; }
 .panel-shell[data-route="calculate"] :focus-visible { outline: none; }
-.panel-shell[data-route="calculate"] :is(button, a):focus-visible,
+.panel-shell[data-route="calculate"] :is(button, a, .drilldown-time-result [role="status"]):focus-visible,
 .panel-shell[data-route="calculate"] main:focus-visible .specified-time-intro h1 {
   text-decoration-line: underline;
   text-decoration-thickness: var(--space-0_5);
@@ -385,7 +479,7 @@
   .specified-time-form .numeric-keypad { row-gap: 0; }
   .specified-time-form .numeric-keypad button { min-height: calc(var(--control-height) + var(--space-1)); }
 }
-.drilldown-time-result__time { font-size: var(--ts-body); line-height: var(--type-body-line); }
+.drilldown-time-result__time { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-size: var(--ts-body); line-height: var(--type-body-line); }
 
 .drilldown-stage-overview {
   display: grid;

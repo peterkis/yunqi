@@ -149,6 +149,7 @@ export function NotchIsland({ summary, buttonRef, onRestore, onFrame, restoring,
               <span className="yqt-notch__year">
                 <span className="yqt-notch__ganzhi">{summary.ganzhi}</span><Separator />
                 <span>{summary.year} 年度运气</span>
+                {summary.source && <><Separator /><span>{summary.source}</span></>}
               </span>
             </> : <span>运气通</span>}
             <span className="yqt-notch__hint" aria-hidden="true"><span>展开</span><ExpandArrow /></span>

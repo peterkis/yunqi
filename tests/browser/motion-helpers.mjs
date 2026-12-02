@@ -50,20 +50,35 @@ export async function observeOffAction(page, trigger, ready) {
   }, { trigger, ready });
 }
 
-export async function expectTransitionDuration(page, target, token = 'base', pressFeedback = false) {
+export async function expectTransitionDuration(page, target) {
   const level = await page.locator('.theme-root').getAttribute('data-motion');
-  const milliseconds = level === 'off' ? 0 : level === 'reduced' || token === 'fast' ? 120 : 180;
-  if (pressFeedback && level !== 'off') {
-    const properties = ['opacity', 'color', 'background-color', 'border-color', ...(level === 'full' ? ['transform'] : [])];
-    await expect.poll(() => target.evaluate(element => {
-      const style = getComputedStyle(element);
-      return { properties: style.transitionProperty.split(',').map(value => value.trim()),
-        durations: style.transitionDuration.split(',').map(value => Number.parseFloat(value) * 1000) };
-    })).toEqual({ properties, durations: [milliseconds, ...properties.slice(1).map(() => 120)] });
-  } else {
-    await expect.poll(() => target.evaluate(element => getComputedStyle(element).transitionDuration.split(',').map(value => Number.parseFloat(value) * 1000)))
-      .toEqual(Array(level === 'off' ? 1 : token === 'fast' ? level === 'full' ? 4 : 3 : 1).fill(milliseconds));
-  }
+  await expect(target).toHaveCSS('transition-duration', { full: '0.18s', reduced: '0.12s', off: '0s' }[level]);
+}
+
+// Segment labels keep three color transitions; their sibling indicator owns the spring.
+// Scale-option buttons also press, while their key badges animate their shadow.
+export const foundationControlTransitions = [
+  ['.ds-segmented-nav__link', null],
+  ['.ds-segmented-control > button', null],
+  ['.ds-scale-option', 'transform'],
+  ['.ds-scale-option__key', 'box-shadow'],
+];
+
+export async function expectControlTransitions(page, target, fullOnlyProperty) {
+  const level = await page.locator('.theme-root').getAttribute('data-motion');
+  const properties = ['background-color', 'border-color', 'color'];
+  if (level === 'full' && fullOnlyProperty) properties.push(fullOnlyProperty);
+  const expectedProperties = level === 'off' ? ['none'] : properties.sort();
+  await expect.poll(() => target.evaluate(element => {
+    const style = getComputedStyle(element);
+    return {
+      properties: style.transitionProperty.split(',').map(value => value.trim()).sort(),
+      durations: style.transitionDuration.split(',').map(value => value.trim()),
+    };
+  })).toEqual({
+    properties: expectedProperties,
+    durations: expectedProperties.map(() => level === 'off' ? '0s' : '0.12s'),
+  });
 }
 
 export async function expectMotionDurations(page, testInfo, name = 'motion-durations') {
@@ -74,8 +89,7 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
     const illegalReduced = [];
     const cssOverBudget = [];
     const budget = { full: 320, reduced: 120, off: 0 }[level];
-    // The two-state notch has its own measured window/geometry budget. Only
-    // its physical silhouette may exceed the regular page-transition limits.
+    // Full-duration component effects are scoped to their exact targets and properties.
     const notchProperties = new Set(['width', 'height', 'border-radius',
       'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius']);
     function notchBudget(target, pseudo, properties) {
@@ -85,6 +99,32 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
       if (target.dataset.notchMotion === 'light' && level === 'reduced') return { duration: 320, end: 320 };
       return undefined;
     }
+    function componentBudget(target, pseudo, properties, animationName) {
+      if (level !== 'off' && !pseudo && target?.matches?.('.panel-shell__tabs') && properties.length === 1 && properties[0] === 'opacity') {
+        return { duration: 300, end: 300 };
+      }
+      if (level === 'full' && !pseudo && target?.matches?.('[data-motion-picture]') && properties.length) {
+        if (animationName === 'theme-circle-reveal'
+          && properties.every(key => key === 'clipPath')) return { duration: 600, end: 600 };
+        if (animationName === 'workbench-slide-out'
+          && properties.every(key => ['opacity', 'translate', 'transform'].includes(key))) return { duration: 400, end: 400 };
+      }
+      if (level === 'full' && !pseudo && properties.length) {
+        if (target?.matches?.('.panel-shell__content') && animationName === 'workbench-slide-in' &&
+            properties.every(key => ['opacity', 'translate'].includes(key))) return { duration: 400, end: 400 };
+        const sheet = target?.closest?.('.birth-edit-sheet');
+        if (sheet && ((target === sheet && properties.every(key => ['display', 'overlay'].includes(key)))
+          || (target.matches('.birth-edit-sheet > .birth-sheet__panel') && properties.length === 1 && properties[0] === 'transform')
+          || (target.matches('.birth-edit-sheet > .birth-sheet__scrim') && properties.length === 1 && properties[0] === 'opacity'))) {
+          return sheet.open ? { duration: 400, end: 450 } : { duration: 600, end: 600 };
+        }
+        if (target?.matches?.('.current-stage-marker[data-marked]') &&
+            properties.every(key => ['backgroundSize', 'background-size'].includes(key))) {
+          return { duration: 800, end: 800 };
+        }
+      }
+      return notchBudget(target, pseudo, properties);
+    }
     const timelines = document.getAnimations().map(animation => {
       const timing = animation.effect?.getTiming();
       const end = animation.effect?.getComputedTiming().endTime;
@@ -93,32 +133,35 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
       // SVG.className is an SVGAnimatedString and serializes as {}. Preserve
       // the actual element and property when a live downgrade leaves motion.
       return { target: target?.getAttribute?.('class'), tag: target?.tagName, id: target?.id, pseudo: animation.effect?.pseudoElement,
-        notch: notchBudget(target, animation.effect?.pseudoElement, properties),
+        component: componentBudget(target, animation.effect?.pseudoElement, properties, animation.animationName),
         duration: Number(timing?.duration ?? 0), delay: timing?.delay ?? 0, end: Number(end ?? 0), properties };
     });
-    const pageTimelines = timelines.filter(timeline => !timeline.notch);
-    const notchTimelines = timelines.filter(timeline => timeline.notch);
-    for (const timeline of notchTimelines) {
-      if (timeline.duration > timeline.notch.duration || timeline.end > timeline.notch.end) cssOverBudget.push(timeline);
+    const pageTimelines = timelines.filter(timeline => !timeline.component);
+    const componentTimelines = timelines.filter(timeline => timeline.component);
+    for (const timeline of componentTimelines) {
+      if (timeline.duration > timeline.component.duration || timeline.end > timeline.component.end) cssOverBudget.push(timeline);
     }
     samples.push(...pageTimelines.map(timeline => timeline.duration));
     if (level === 'reduced') for (const timeline of pageTimelines) {
       if (timeline.properties.some(property => !['opacity', 'color', 'backgroundColor', 'borderColor', 'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor'].includes(property))) illegalReduced.push(timeline);
     }
-    // Include live browser-generated snapshot groups, not just DOM elements.
-    const viewTransitions = document.getAnimations().filter(animation => animation.effect?.pseudoElement?.startsWith('::view-transition'))
-      .map(animation => ({ pseudo: animation.effect.pseudoElement, duration: animation.effect.getTiming().duration }));
-    samples.push(...viewTransitions.map(sample => Number(sample.duration)));
+    const viewTransitions = timelines.filter(timeline => timeline.component)
+      .map(({ target, duration, properties }) => ({ target, duration, properties }));
     for (const element of document.querySelectorAll('*')) {
       for (const pseudo of [null, '::before', '::after', ...(element.tagName === 'DETAILS' ? ['::details-content'] : [])]) {
         const style = getComputedStyle(element, pseudo);
         const durations = [style.transitionDuration, style.animationDuration].flatMap(value => value.split(',').map(part => Number.parseFloat(part) * (part.trim().endsWith('ms') ? 1 : 1000)));
         const properties = style.transitionProperty.split(',').map(value => value.trim());
-        const notch = style.animationName === 'none' && notchBudget(element, pseudo, properties);
-        if (!notch) samples.push(...durations);
-        if (durations.some(value => value > (notch ? notch.duration : budget))) cssOverBudget.push({ tag: element.tagName, element: element.getAttribute('class'), id: element.id, pseudo,
+        const animationProperties = { 'workbench-slide-in': ['opacity', 'translate'],
+          'workbench-slide-out': ['opacity', 'translate'], 'theme-circle-reveal': ['clipPath'],
+          'birth-sheet-dismiss': ['transform'], 'birth-sheet-scrim-dismiss': ['opacity'] }[style.animationName];
+        const component = animationProperties
+          ? componentBudget(element, pseudo, animationProperties, style.animationName)
+          : style.animationName === 'none' && componentBudget(element, pseudo, properties);
+        if (!component) samples.push(...durations);
+        if (durations.some(value => value > (component ? component.duration : budget))) cssOverBudget.push({ tag: element.tagName, element: element.getAttribute('class'), id: element.id, pseudo,
           transitionProperty: style.transitionProperty, transitionDuration: style.transitionDuration, animation: style.animationName, animationDuration: style.animationDuration });
-        if (level === 'reduced' && !notch && durations.some(value => value > 0)) {
+        if (level === 'reduced' && !component && durations.some(value => value > 0)) {
           if (properties.some(property => !allowed.includes(property))) illegalReduced.push({ element: element.className, pseudo, properties });
           if (style.animationName !== 'none') illegalReduced.push({ element: element.className, pseudo, animation: style.animationName });
         }
@@ -148,44 +191,40 @@ export async function expectIndicatorAligned(page, track) {
   }, { message: 'The settled indicator and selected button must align within 1px' }).toBeLessThanOrEqual(1);
 }
 
-/** Observe the real API without replacing its animation or waiting for it. */
+/** Observe the live DOM and actual decorative layer without replacing or
+ * pausing its animation. Input snapshots are captured before React commits. */
 export async function observeViewTransitions(page) {
   await page.evaluate(() => {
     window.motionTransitions = [];
-    const start = document.startViewTransition;
-    if (typeof start !== 'function') return;
-    document.startViewTransition = function (update) {
-      const sample = { scope: document.documentElement.dataset.viewTransition,
-        direction: document.documentElement.dataset.navigationDirection };
-      const main = document.querySelector('main');
-      const retainedVisibility = () => [...document.querySelectorAll('main .retained-session')].map(session => ({
-        hidden: session.hidden, inert: session.inert,
-        // Geometry is checked after convergence by the flow. Keep this
-        // synchronous snapshot probe limited to visibility state and names.
-        namedDescendants: [...session.querySelectorAll('*')].filter(element => getComputedStyle(element).viewTransitionName !== 'none').length,
-      }));
-      sample.before = main?.innerText;
-      sample.beforeSessions = retainedVisibility();
-      window.motionTransitions.push(sample);
-      return start.call(document, () => {
-        update();
-        const root = document.querySelector('.theme-root');
-        sample.after = document.querySelector('main')?.innerText;
-        sample.afterSessions = retainedVisibility();
-        sample.names = {
-          root: getComputedStyle(document.documentElement).viewTransitionName,
-          main: getComputedStyle(document.querySelector('main')).viewTransitionName,
-          title: document.querySelector('.panel-shell__drilldown .ds-panel-header__text')
-            ? getComputedStyle(document.querySelector('.panel-shell__drilldown .ds-panel-header__text')).viewTransitionName : undefined,
-          header: getComputedStyle(document.querySelector('.panel-shell > .ds-panel-header')).viewTransitionName,
-          footer: getComputedStyle(document.querySelector('.panel-shell__footer')).viewTransitionName,
-        };
-        sample.theme = root.dataset.theme;
-        sample.switching = root.hasAttribute('data-theme-switching');
-        sample.transitionsSuppressed = [...root.querySelectorAll('*')].every(element =>
-          getComputedStyle(element).transitionDuration.split(',').every(duration => Number.parseFloat(duration) === 0));
+    const retainedVisibility = () => [...document.querySelectorAll('main .retained-session')]
+      .map(session => ({ hidden: session.hidden, inert: session.inert }));
+    const readLive = () => ({ text: document.querySelector('main')?.innerText, sessions: retainedVisibility() });
+    let before = readLive();
+    for (const event of ['click', 'keydown', 'popstate']) {
+      window.addEventListener(event, () => { before = readLive(); }, true);
+    }
+    const seen = new WeakSet();
+    const observe = () => {
+      if (document.documentElement.dataset.motionPhase !== 'playing') return;
+      const outgoing = document.querySelector('[data-motion-outgoing]');
+      if (!outgoing || seen.has(outgoing)) return;
+      seen.add(outgoing);
+      const root = document.querySelector('.theme-root');
+      const after = readLive();
+      window.motionTransitions.push({ scope: document.documentElement.dataset.viewTransition,
+        direction: document.documentElement.dataset.navigationDirection,
+        before: before.text, after: after.text, beforeSessions: before.sessions, afterSessions: after.sessions,
+        outgoing: { scope: outgoing.dataset.motionOutgoing, inert: outgoing.inert,
+          ariaHidden: outgoing.getAttribute('aria-hidden'), pointerEvents: getComputedStyle(outgoing).pointerEvents,
+          pictures: outgoing.querySelectorAll('[data-motion-picture]').length },
+        theme: root.dataset.theme, switching: root.hasAttribute('data-theme-switching'),
+        transitionsSuppressed: [...root.querySelectorAll('*')].every(element =>
+          getComputedStyle(element).transitionDuration.split(',').every(duration => Number.parseFloat(duration) === 0)),
       });
     };
+    new MutationObserver(observe).observe(document.documentElement, {
+      attributes: true, attributeFilter: ['data-motion-phase', 'data-view-transition'], childList: true, subtree: true,
+    });
   });
 }
 

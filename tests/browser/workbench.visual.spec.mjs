@@ -2,7 +2,7 @@ import { expectSelectedTimeLayout, fillAnalysisTime } from './time-analysis-help
 import { fillBirthDate, expectBirthMirror, expectBirthDetailSegments } from './birth-helpers.mjs';
 import { test, expect, settle, screenshot, expectPanelLayout, expectTypeScale, expectCompactTimes, scanAccessibility } from './fixtures.mjs';
 import { answerConstitution, constitutionResultValues, expectConstitutionAnswerLayout, expectConstitutionResults, expectConstitutionResultLayout, expectConstitutionDisclosures, expectConstitutionSegments, expectSnapshotInkAlignment } from './constitution-helpers.mjs';
-import { expectClassicsCards, expectFocusRings, expectViewControls } from './visual-assertions.mjs';
+import { expectClassicsCards, expectContinuousLeftEdge, expectFocusRings, expectViewControls } from './visual-assertions.mjs';
 import { expectClassicsAlignment, expectMoreRows, expectNotchGeometry } from './consistency-helpers.mjs';
 import { expectCurrentStageFacts, useCalculatedCurrentSnapshot } from './stage-facts-helpers.mjs';
 
@@ -67,9 +67,8 @@ for (const state of cases) {
     else await expect(page.getByRole('main').getByRole('heading', { name: state.ready, exact: true })).toBeVisible();
     if (state.name === 'annual-entry') {
       await expect(page.locator('.drilldown-annual-summary')).toBeVisible();
-      const inputHeight = await page.locator(':root').evaluate(root => getComputedStyle(root).getPropertyValue('--input-height').trim());
-      await expect(page.getByRole('combobox', { name: '分析年份' })).toHaveCSS('height', inputHeight);
-      await expect(page.getByRole('combobox', { name: '分析年份' })).toHaveCSS('appearance', 'none');
+      await expect(page.getByRole('combobox', { name: '分析年份' })).toHaveCSS('height', '38px');
+      await expect(page.getByRole('combobox', { name: '分析年份' })).toHaveCSS('appearance', 'base-select');
     }
     if (state.name === 'constitution-entry') {
       const editions = page.getByRole('radiogroup', { name: '量表所用性别' });
@@ -128,6 +127,7 @@ for (const state of cases) {
       await expect(page.getByRole('button', { name: '仅按年份对照' })).toBeInViewport({ ratio: 1 });
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expectPanelLayout(page);
+      await expectContinuousLeftEdge(page);
       expect((await scanAccessibility(page)).violations).toEqual([]);
       await screenshot(page, testInfo, state.name);
       return;
@@ -147,6 +147,7 @@ for (const state of cases) {
         if (response) await expectSelectedTimeLayout(result, (await (await response).json()).data);
       }
       if (state.dirty) {
+        await page.getByRole('button', { name: '修改分析时点' }).click();
         await fillAnalysisTime(page, '2024-01-21T22:07:22');
         await expect(page.getByRole('status')).toHaveText('输入已修改，请重新分析');
         await expect(page.getByRole('region', { name: '指定时点分析结果', exact: true })).toHaveCount(0);
@@ -178,7 +179,7 @@ for (const state of cases) {
       }
     }
     if (state.birthAssessment) {
-      await page.getByRole('button', { name: '同时测评体质', exact: true }).click();
+      await page.getByRole('button', { name: '开始体质测评', exact: true }).click();
     }
     if (state.questionnaire) {
       if (state.constitutionLastQuestion || state.constitutionResult) {
@@ -224,6 +225,7 @@ for (const state of cases) {
     }
     await expectCompactTimes(page);
     const panelLayout = await expectPanelLayout(page);
+    if (state.name === 'current' || state.name === 'constitution-entry') await expectContinuousLeftEdge(page);
     if (state.current) {
       // Recheck the solid year-wheel segments and all seven aligned grid rows
       // in the selected theme, alongside the existing
@@ -296,6 +298,10 @@ for (const state of cases) {
     }
     if (state.current && panelLayout.viewport.height === 640) {
       const main = page.getByRole('main');
+      await main.evaluate(content => { content.scrollTop = 0; });
+      for (const value of await page.locator('.current-period-cell--value .ds-element').all()) {
+        await expect(value, 'All four host and guest values fit on the first short screen').toBeInViewport({ ratio: 1 });
+      }
       await main.evaluate(content => { content.scrollTop = content.scrollHeight; });
       expect(await main.evaluate(content => content.scrollTop), 'Minimum-height panel scrolls its content').toBeGreaterThan(0);
       const scrolled = await expectPanelLayout(page);
@@ -307,7 +313,7 @@ for (const state of cases) {
     }
     const controls = await expectViewControls(page, testInfo);
     if (state.name.startsWith('birth') && !state.birthClassics) {
-      const labels = state.birthAssessment ? [] : state.birth ? ['同时测评体质'] : ['查看对照'];
+      const labels = state.birthAssessment ? [] : state.birth ? ['开始体质测评'] : ['查看对照'];
       expect(controls.primary.map(control => control.label)).toEqual(labels);
     }
     if (state.birthAssessment || state.name.startsWith('constitution')) {
@@ -413,7 +419,6 @@ for (const state of cases) {
           return rect.left < -1 || rect.right > document.documentElement.clientWidth + 1 || element.scrollWidth > element.clientWidth + 1;
         }).map(element => ({ tag: element.tagName, label: element.getAttribute('aria-label') || element.id || element.textContent.trim(), clientWidth: element.clientWidth, scrollWidth: element.scrollWidth })),
         yearSelect: measure('select[aria-label="分析年份"]'),
-        inputHeight: Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--input-height')),
         stageNames: measure('.drilldown-stage-selector__option strong'),
         stageTimes: measure('.drilldown-stage-selector__range time'),
         currentTitle: measure('.current-year-heading h3'),
@@ -443,7 +448,7 @@ for (const state of cases) {
     expect.soft(layout.documentWidth, 'Page must not overflow horizontally').toBeLessThanOrEqual(layout.viewportWidth + 1);
     expect.soft(layout.overflowingControls, 'Controls must fit and keep their content readable').toEqual([]);
     for (const control of layout.yearSelect) {
-      expect.soft(Math.abs(control.height - layout.inputHeight), 'Year selector height equals the computed --input-height token (±1 px)').toBeLessThanOrEqual(1);
+      expect.soft(Math.abs(control.height - 38), 'The year field retains the reference height (±1 px)').toBeLessThanOrEqual(1);
     }
     for (const name of layout.stageNames) expect.soft(name.lines, `Stage name remains readable: ${name.text}`).toBe(1);
     for (const time of layout.stageTimes) expect.soft(time.lines, `Stage time remains on one line: ${time.text}`).toBe(1);
@@ -531,7 +536,7 @@ test('@visual constitution snapshot cards retain each element and the leap-day i
   await page.goto('/yunqi/birth');
   await fillBirthDate(page, '1980-02-29');
   await page.getByRole('button', { name: '确认并对照', exact: true }).click();
-  await page.getByRole('button', { name: '同时测评体质', exact: true }).click();
+  await page.getByRole('button', { name: '开始体质测评', exact: true }).click();
   if (acceptanceTheme === 'dark') await page.getByRole('button', { name: '切换至深色主题' }).click();
   const details = page.locator('.constitution-context-details');
   await details.locator('summary').click();

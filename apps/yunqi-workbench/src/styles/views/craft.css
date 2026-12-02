@@ -42,8 +42,7 @@
 }
 
 :is([data-motion="full"], [data-motion="reduced"]) :is(
-  .panel-shell, .birth-input, .birth-input-summary,
-  .current-stage-row > [role="region"]
+  .panel-shell, .birth-input, .birth-input-summary
 ) {
   /* Arriving content is visible by default. Hidden/unmounted content leaves
      layout immediately; no focus or state update waits for an animation. */
@@ -52,9 +51,15 @@
 
 @starting-style {
   :is([data-motion="full"], [data-motion="reduced"]) :is(
-    .panel-shell, .birth-input, .birth-input-summary,
-    .current-stage-row > [role="region"]
+    .panel-shell, .birth-input, .birth-input-summary
   ) { opacity: 0; }
+}
+
+[data-motion="reduced"] [data-disclosure-panel],
+[data-motion="reduced"] details::details-content { transition: opacity var(--motion-base) var(--ease-linear); }
+[data-motion="reduced"] details:not([open])::details-content { opacity: 0; }
+@starting-style {
+  [data-motion="reduced"] [data-disclosure-panel]:not([hidden]) { opacity: 0; }
 }
 
 /* Only full motion interpolates intrinsic height. All other modes retain
@@ -72,6 +77,22 @@
       content-visibility var(--motion-base) var(--ease-standard) allow-discrete;
   }
   [data-motion="full"] details[open]::details-content { block-size: auto; opacity: 1; }
+  /* Button-controlled panels use the same intrinsic-height reveal as native details.
+     Keep hidden and inert as the source of truth for keyboard and screen-reader access. */
+  [data-motion="full"] [data-disclosure-panel] {
+    interpolate-size: allow-keywords;
+    block-size: auto;
+    overflow: clip;
+    overflow-clip-margin: var(--space-2);
+    transition-property: block-size, opacity, display;
+    transition-duration: var(--motion-base);
+    transition-timing-function: var(--ease-standard), var(--ease-linear), linear;
+    transition-behavior: normal, normal, allow-discrete;
+  }
+  [data-motion="full"] [data-disclosure-panel][hidden] { block-size: 0; opacity: 0; }
+  @starting-style {
+    [data-motion="full"] [data-disclosure-panel]:not([hidden]) { block-size: 0; opacity: 0; }
+  }
   /* Keep the height animation clipped while letting rounded snapshot shadows fade into the panel gutter. */
   [data-motion="full"] .constitution-context-details::details-content { overflow-clip-margin: var(--space-4); }
 }

@@ -115,7 +115,7 @@ test('current cards retain real API facts, folded stages and sourced original re
   await expect(page.getByRole('main')).toBeFocused();
   await expect(page.getByRole('button', { name: '当下阶段', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: '当下阶段', exact: true })).toHaveCSS('height', '30px');
-  await expect(page.getByText('正在此段', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: '当下阶段原文', exact: true }).getByText('正在此段', { exact: true })).toBeVisible();
   await expect(page.getByText('原 文', { exact: true })).toBeVisible();
   await expect(page.getByText('释 义', { exact: true })).toBeVisible();
   await expect(page.locator('.classics-card--current')).toHaveCount(data.currentPassages.length);
@@ -130,7 +130,7 @@ test('current cards retain real API facts, folded stages and sourced original re
   await annualScope.focus();
   await page.keyboard.press('Enter');
   await expect(annualScope).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByText('正在此段', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: '全年原文', exact: true }).getByText('正在此段', { exact: true })).toHaveCount(0);
   const cards = page.locator('.current-classics__readings > .classics-card');
   await expect(cards).toHaveCount(data.annualPassages.length);
   await expect(cards.locator('.classics-card__badge')).toHaveText(data.annualPassages.map(() => '全年适用'));
@@ -252,6 +252,7 @@ test('birth comparison submits only requested precision, displays both contexts 
   await expectBirthComparison(page, exact);
   expect(JSON.parse(diagnostics.requests.filter(request => request.url.endsWith('/learning/birth-comparison')).at(-1).body)).toEqual({ birthDate: '1990-03-21', birthTime: '09:30:21' });
   await page.getByRole('button', { name: '清空本次资料' }).click();
+  await page.getByRole('button', { name: '确认清空' }).click();
   await expect(result).toHaveCount(0);
   await expectBirthDate(page, '');
   await expect(page.getByRole('button', { name: /补录时刻/ })).toHaveCount(0);
@@ -294,8 +295,20 @@ test('constitution workflow keeps its snapshot, prevents partial scoring and pre
   await result.scrollIntoViewIfNeeded();
   await checkAccessibility(page, testInfo);
   await screenshot(page, testInfo, 'constitution-nine-dimensions');
-  await page.locator('.panel-shell__actions').getByRole('button', { name: '返回修改', exact: true }).click();
-  await expect(page.locator('.constitution-sex-summary')).toHaveText('体质维度 · 男性版更换');
+  await page.getByRole('button', { name: '核对作答' }).click();
+  await page.getByRole('button', { name: /^第 4 题.*耐受不了寒冷/ }).click();
+  await expect(page.getByRole('radio', { name: /^1 / })).toBeChecked();
+  await page.getByRole('radio', { name: /^4 / }).click();
+  const rescored = page.waitForRequest(request => request.url().endsWith('/constitution/assess'));
+  await page.getByRole('button', { name: '保存并重新计分' }).click();
+  const correction = await rescored;
+  expect(correction.postDataJSON()).toEqual({ ...body, answers: { ...body.answers, cold_intolerance: 4 } });
+  const corrected = await correction.response();
+  expect(corrected.status()).toBe(200);
+  await expectConstitutionResults(page, (await corrected.json()).data);
+  await expect(result.locator('.constitution-result-title')).toBeFocused();
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(page.locator('.constitution-sex-summary')).toHaveText('体质维度男性版更换');
   await changeConstitutionSex(page, '女', 26);
   await expect(result).toHaveCount(0);
   await expect(page.getByRole('img', { name: /已答 0 \/ 26/ })).toBeVisible();
@@ -321,9 +334,10 @@ for (const theme of ['light', 'dark']) {
     await checkAccessibility(page, testInfo);
     await gender.getByRole('radio', { name: '男性量表', exact: true }).click();
     await expect(gender).toHaveCount(0);
-    await expect(page.locator('.constitution-sex-summary')).toHaveText('体质维度 · 男性版更换');
+    await expect(page.locator('.constitution-sex-summary')).toHaveText('体质维度男性版更换');
     const edition = page.locator('.constitution-edition-badge');
     await expect(edition).toHaveText('男性版');
+    await waitForAnimations(page);
     await expectTextContrast(edition);
     const maleTint = await edition.evaluate(element => getComputedStyle(element).backgroundColor);
     const context = page.getByRole('complementary', { name: '本次测评对照背景' });
@@ -337,7 +351,7 @@ for (const theme of ['light', 'dark']) {
     expect(target.height).toBeGreaterThanOrEqual(32);
     await changeConstitutionSex(page, '女', 0);
     await expect(page.getByRole('button', { name: '确认', exact: true })).toHaveCount(0);
-    await expect(page.locator('.constitution-sex-summary')).toHaveText('体质维度 · 女性版更换');
+    await expect(page.locator('.constitution-sex-summary')).toHaveText('体质维度女性版更换');
     await expect(edition).toHaveText('女性版');
     await expectTextContrast(edition);
     await expect(edition).not.toHaveCSS('background-color', maleTint);
@@ -353,9 +367,13 @@ for (const theme of ['light', 'dark']) {
       }, { passive: true });
     });
     for (const method of ['button', 'Escape', 'outside']) {
+      // Measure the resting question, after its page entrance and prior action.
+      await waitForAnimations(page);
       const before = await question.boundingBox();
       await change.click();
       await expect(confirmation).toBeVisible();
+      await expect(confirmation).toHaveAttribute('popover', 'auto');
+      expect(await confirmation.evaluate(node => node.matches(':popover-open'))).toBe(true);
       await expect(page.getByRole('button', { name: '取消', exact: true })).toBeFocused();
       await waitForAnimations(page);
       if (testInfo.project.use.motionMode === 'full') await expect(confirmation).toHaveAttribute('data-test-saw-expansion', 'yes');
@@ -376,6 +394,10 @@ for (const theme of ['light', 'dark']) {
       await expect(page.getByRole('form', { name: '中医体质量表', exact: true }).locator('.constitution-position')).toHaveAttribute('aria-label', /当前第 2 题/);
       await expect(page.getByRole('img', { name: /已答 1 \/ 26/ })).toBeVisible();
     }
+    await change.click();
+    await expect(confirmation).toBeVisible();
+    await change.click();
+    await expect(confirmation).toHaveCount(0);
     await change.click();
     const option = page.getByRole('radio', { name: '4 经常（相当）', exact: true });
     await option.click();

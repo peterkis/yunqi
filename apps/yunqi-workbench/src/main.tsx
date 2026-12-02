@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { PanelBrowserRouter } from './app/PanelBrowserRouter';
 import { App } from './app/App';
 import { AppProviders } from './providers/AppProviders';
 import { connectDesktop, trackDesktopFoldedWindow } from './providers/desktop-host';
@@ -24,6 +24,7 @@ import './styles/views/motion-flows.css';
 import './styles/views/constitution-motion.css';
 import './styles/views/current-motion.css';
 import './styles/views/panel-motion.css';
+import './styles/views/slide-fade.css';
 import './styles/background-surface.css';
 
 if (import.meta.env.DEV) {
@@ -40,10 +41,10 @@ if (desktop) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter useTransitions={false}>
-      <AppProviders yunqiClient={desktop?.client} queryClient={desktop?.queryClient}>
+    <AppProviders yunqiClient={desktop?.client} queryClient={desktop?.queryClient}>
+      <PanelBrowserRouter>
         <App host={desktop} />
-      </AppProviders>
-    </BrowserRouter>
+      </PanelBrowserRouter>
+    </AppProviders>
   </StrictMode>,
 );

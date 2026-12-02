@@ -35,7 +35,7 @@ describe('constitution result and snapshot', () => {
     expect(formula).not.toBeVisible();
     expect(result.querySelector('.constitution-result-navigation')).toBeNull();
     expect(within(result).queryByRole('button', { name: '返回修改' })).not.toBeInTheDocument();
-    expect([...result.querySelectorAll('.constitution-bar-label')].map((node) => node.textContent)).toEqual(['平和', '气虚', '阳虚', '阴虚', '痰湿', '湿热', '血瘀', '气郁', '特禀']);
+    expect([...result.querySelectorAll('.constitution-bar-label')].map((node) => node.textContent)).toEqual(['气虚', '阳虚', '阴虚', '痰湿', '湿热', '血瘀', '气郁', '特禀', '平和']);
     for (const item of assessment.results) {
       const chart = within(result).getByRole('img', { name: item.chartLabel });
       expect(chart).toBeVisible();
@@ -43,6 +43,10 @@ describe('constitution result and snapshot', () => {
       expect(chart.closest('li')?.children).toHaveLength(3);
     }
     expect(result.querySelectorAll('.constitution-chart-guide')).toHaveLength(2);
+    const balanced = within(result).getByRole('list', { name: '平和质转化分' });
+    expect(balanced.closest('.constitution-chart-plot')).toBeNull();
+    expect(within(balanced).getByRole('img')).toHaveAccessibleName(/参考刻度60，还需结合其余八项/);
+    expect(result.querySelector('.constitution-chart-plot')).not.toContainElement(balanced);
     expect(result.querySelectorAll('[data-tone="primary"]')).toHaveLength(2);
     expect(result.querySelectorAll('[data-tone="secondary"]')).toHaveLength(2);
     expect(result.querySelectorAll('[data-tone="neutral"]')).toHaveLength(5);
@@ -91,7 +95,7 @@ describe('constitution result and snapshot', () => {
     expect(screen.getByRole('heading', { name: '基本是平和质' })).toBeVisible();
     expect(document.querySelector('.constitution-matched-types')).toBeNull();
     expect(document.querySelector('.constitution-tendency-types .ds-relation__chip')).toHaveTextContent('气虚 倾向');
-    expect(document.querySelector('.constitution-bar[data-tone="neutral"] .constitution-bar-label')).toHaveTextContent('平和');
+    expect(document.querySelector('.constitution-bar[data-balanced][data-tone="neutral"] .constitution-bar-label')).toHaveTextContent('平和');
     expect(screen.queryByText('本次量表版本')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '更换' })).not.toBeInTheDocument();
   });

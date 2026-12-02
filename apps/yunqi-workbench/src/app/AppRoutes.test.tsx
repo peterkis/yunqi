@@ -270,6 +270,31 @@ describe('AppRoutes', () => {
     expect(client.calculate).not.toHaveBeenCalled();
   });
 
+  it.each(['/yunqi/inquiry', '/yunqi/year', '/yunqi/year/2024'])(
+    'returns inquiry planning to current from %s',
+    async (entry) => {
+      const user = userEvent.setup();
+      const client = createClient({
+        getLearningCurrent: vi.fn(() => new Promise<ReturnType<typeof createLearningDto>>(() => {})),
+        getYear: vi.fn().mockResolvedValue({ ...createYunQiYearDto(), year: 2024 }),
+      });
+      renderAppAt(entry, client);
+      if (entry !== '/yunqi/inquiry') {
+        await user.click(screen.getByRole('link', { name: '问诊规划 ›' }));
+      }
+      expect(screen.getByLabelText('测试路径')).toHaveTextContent(/^\/yunqi\/inquiry$/);
+      const requestCount = vi.mocked(client.getLearningCurrent).mock.calls.length;
+      expect(client.calculate).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: '返回' }));
+
+      expect(screen.getByLabelText('测试路径')).toHaveTextContent(/^\/yunqi\/current$/);
+      expect(screen.getByRole('main')).toHaveAccessibleName('当下运气');
+      expect(screen.getByRole('main')).toHaveFocus();
+      expect(client.getLearningCurrent).toHaveBeenCalledTimes(requestCount || 1);
+    },
+  );
+
   it('makes the control-free inquiry content reachable by Tab', async () => {
     const user = userEvent.setup();
     renderAppAt('/yunqi/inquiry', createClient());
@@ -313,6 +338,22 @@ describe('AppRoutes', () => {
     await user.click(screen.getByRole('button', { name: next }));
     expect(screen.getByLabelText('测试路径')).toHaveTextContent(`/yunqi/year/${year === 1900 ? 1901 : 2099}`);
     expect(screen.getByRole('button', { name: next })).toHaveFocus();
+  });
+
+  it('still returns specified-time analysis to its source annual year', async () => {
+    const user = userEvent.setup();
+    const client = createClient({
+      getYear: vi.fn().mockResolvedValue({ ...createYunQiYearDto(), year: 2024 }),
+    });
+    renderAppAt('/yunqi/year/2024', client);
+    await user.click(screen.getByRole('link', { name: '指定时点 ›' }));
+    expect(screen.getByLabelText('测试路径')).toHaveTextContent(/^\/yunqi\/calculate$/);
+
+    await user.click(screen.getByRole('button', { name: '返回' }));
+
+    expect(screen.getByLabelText('测试路径')).toHaveTextContent(/^\/yunqi\/year\/2024$/);
+    expect(screen.getByRole('combobox', { name: '分析年份' })).toHaveValue('2024');
+    expect(client.calculate).not.toHaveBeenCalled();
   });
 
   it('renders the specified-time entry and keeps the initial state request-free', () => {
@@ -428,6 +469,8 @@ describe('AppRoutes', () => {
     expect(client.calculate).toHaveBeenCalledExactlyOnceWith({
       dateTime: '2026-05-20T13:30:00+08:00',
     });
+    fireEvent.click(screen.getByRole('button', { name: '修改分析时点' }));
+    expect(screen.getByLabelText('年', { exact: true })).toHaveFocus();
     changeAnalysisTime('2026-05-21T13:30');
     expect(screen.getByText('输入已修改，请重新分析')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '指定时点分析结果' })).not.toBeInTheDocument();
@@ -464,9 +507,11 @@ describe('AppRoutes', () => {
     });
     const result = await screen.findByRole('region', { name: '指定时点分析结果' });
     expect(result).toBeVisible();
-    const compactTime = result.querySelector('.drilldown-time-result__time time');
-    expect(compactTime).toHaveTextContent('06-19 12:00');
-    expect(compactTime).toHaveAttribute('datetime', dto.input.localTime);
+    expect(within(result).getByRole('status')).toHaveFocus();
+    expect(screen.queryByRole('form', { name: '指定时点分析表单' })).not.toBeInTheDocument();
+    const canonicalTime = result.querySelector('.drilldown-time-result__time time');
+    expect(canonicalTime).toHaveTextContent('2026-06-19 12:00:00');
+    expect(canonicalTime).toHaveAttribute('datetime', dto.input.localTime);
     expect(within(result).queryByText('计算说明与版本')).not.toBeInTheDocument();
   });
 
@@ -495,6 +540,8 @@ describe('AppRoutes', () => {
       }),
     ).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('button', { name: '修改分析时点' }));
+    expect(screen.getByLabelText('年', { exact: true })).toHaveFocus();
     changeAnalysisTime('2026-05-21T13:30');
     await waitFor(() =>
       expect(screen.getByLabelText('选择日期')).toHaveValue('2026-05-21'),

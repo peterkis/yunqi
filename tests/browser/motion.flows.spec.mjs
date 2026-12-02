@@ -107,7 +107,7 @@ test('motion matrix preserves current, drilldown, birth, scoring, edit, destruct
   await expect(page.getByRole('textbox', { name: '年', exact: true })).toBeFocused();
   await fillBirthDate(page, '1990-05-12');
   await page.getByRole('button', { name: '确认并对照', exact: true }).click();
-  const start = page.getByRole('button', { name: '同时测评体质', exact: true });
+  const start = page.getByRole('button', { name: '开始体质测评', exact: true });
   await start.click();
   const session = page.getByRole('region', { name: '本次对照体质测评', exact: true });
   const scored = await answerConstitution(page, session, { values: constitutionResultValues });
@@ -121,7 +121,7 @@ test('motion matrix preserves current, drilldown, birth, scoring, edit, destruct
   await expectTypeScale(page, testInfo, 'motion-result');
   const scan = await scanAccessibility(page);
   expect(scan.violations).toEqual([]);
-  await actions.getByRole('button', { name: '返回修改', exact: true }).press('Enter');
+  await page.getByRole('button', { name: '返回', exact: true }).press('Enter');
   await expect(session.locator('.constitution-question-title')).toBeFocused();
   await page.keyboard.press(String(constitutionResultValues[25]));
   await expect(session.locator('.constitution-decision h4')).toBeFocused();
@@ -199,9 +199,13 @@ test.describe('first-run motion preference', () => {
     const chevron = settings.locator('.current-more__chevron');
     await expect(chevron).toHaveCSS('transition-duration', initialLevel === 'full' ? '0.18s' : '0s');
     const main = page.getByRole('main');
+    // A real keyboard action takes over from the disclosure reveal before
+    // measuring the next wheel notch from the top of the panel.
+    await main.focus();
+    await page.keyboard.press('Control+Home');
+    await expect.poll(() => main.evaluate(node => node.scrollTop)).toBe(0);
     await main.hover();
     await main.evaluate(node => {
-      node.scrollTop = 0;
       window.firstRunWheel = new Promise(resolve => document.addEventListener('wheel', event => {
         resolve(event.defaultPrevented && node.classList.contains('lenis-smooth'));
       }, { once: true, passive: true }));
@@ -217,6 +221,71 @@ test.describe('first-run motion preference', () => {
     await settings.locator('summary').click();
     await expect(automatic).toBeChecked();
     await expect(root).toHaveAttribute('data-motion', motionMode === 'off' ? 'off' : 'reduced');
+  });
+});
+
+test.describe('automatic motion during transition playback', () => {
+  test.use({ inFlightProbe: true });
+
+  test('records a first theme or history transition only after actual playback', async ({ page, motionMode }) => {
+    test.skip(motionMode !== 'full', 'Only standard automatic mode samples transitions.');
+    await page.addInitScript(() => {
+      if (location.pathname === '/yunqi/calculate') {
+        history.replaceState({ idx: 0 }, '', '/yunqi/current');
+        history.pushState({ idx: 1 }, '', '/yunqi/calculate');
+      }
+    });
+    for (const first of ['theme', 'history']) {
+      await page.goto(first === 'theme' ? '/yunqi/birth' : '/yunqi/calculate');
+      await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', 'full');
+      await page.evaluate(() => {
+        window.motionWrites = [];
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (key === 'yunqi-motion-frame-in-flight') {
+            window.motionWrites.push({ value, playing: document.documentElement.dataset.motionPhase === 'playing' });
+          }
+          return set.call(this, key, value);
+        };
+      });
+      if (first === 'theme') await page.locator('[data-theme-toggle]').click();
+      else await page.goBack();
+      await expect.poll(() => page.evaluate(() => window.motionWrites)).toEqual([
+        { value: expect.stringMatching(/^(full|frame-in-flight)$/), playing: false },
+      ]);
+    }
+  });
+
+  test('defers the tab and edition sample until the later slide has finished', async ({ page, motionMode }) => {
+    test.skip(motionMode !== 'full', 'Only standard automatic mode samples transitions.');
+    await page.goto('/yunqi/birth');
+    await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', 'full');
+    await page.evaluate(() => {
+      window.motionOrder = [];
+      const seen = new WeakSet();
+      new MutationObserver(() => {
+        if (document.documentElement.dataset.motionPhase !== 'playing') return;
+        const layer = document.querySelector('[data-motion-outgoing="slide-fade"]');
+        if (!layer || seen.has(layer)) return;
+        const outgoing = document.getAnimations().find(a => a.animationName === 'workbench-slide-out');
+        if (!outgoing) return;
+        seen.add(layer);
+        // Guarantee that the second slide outlives the tab spring on every runner.
+        outgoing.updatePlaybackRate(0.2);
+        window.motionOrder.push('edition ready');
+        void outgoing.finished.then(() => window.motionOrder.push('edition finished'));
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion-phase'], childList: true, subtree: true });
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'yunqi-motion-frame-in-flight') window.motionOrder.push('sample saved');
+        return set.call(this, key, value);
+      };
+    });
+    await page.getByRole('link', { name: '体质量表', exact: true }).press('Enter');
+    await page.getByRole('radio', { name: '男性量表', exact: true }).press('Enter');
+    await expect.poll(() => page.evaluate(() => window.motionOrder)).toEqual([
+      'edition ready', 'edition finished', 'sample saved',
+    ]);
   });
 });
 
@@ -281,6 +350,89 @@ test.describe('M1-e environment-related CPU sampling', () => {
   });
 });
 
+test('tab feedback settles on the latest selection when reversed mid-flight', async ({ page, motionMode }, testInfo) => {
+  await page.goto('/src/test/design-foundations.html');
+  const nav = page.getByRole('navigation', { name: '视图', exact: true });
+  await expectIndicatorAligned(page, nav);
+  const last = nav.getByRole('link', { name: '体质量表' });
+  const indicator = nav.locator('.motion-segment-indicator');
+  if (motionMode !== 'full') {
+    await last.press('Enter');
+    await expect(last).toHaveAttribute('aria-current', 'page');
+    await expect(nav).toHaveAttribute('data-indicator-animated', 'false');
+    await expectIndicatorAligned(page, nav);
+    return;
+  }
+  // Sample the rendered edges in the same frame. Reverse before reaching the
+  // far target, then verify the thumb retains momentum and the latest selection.
+  const trace = await nav.evaluateHandle(track => {
+    const pill = track.querySelector('.motion-segment-indicator');
+    const links = [...track.querySelectorAll('a')];
+    const home = links[0].getBoundingClientRect();
+    const frames = [];
+    let reversed = false;
+    function sample() {
+      const rect = pill.getBoundingClientRect();
+      frames.push({ x: rect.left - home.left, width: rect.width, height: rect.height,
+        selected: track.querySelector('[aria-current="page"]').textContent });
+      if (!reversed && frames.at(-1).x > 24) {
+        reversed = true;
+        links[0].click();
+      }
+      if (frames.length < 240 && (!reversed || track.dataset.indicatorAnimated === 'true')) requestAnimationFrame(sample);
+    }
+    requestAnimationFrame(sample);
+    return { frames, width: home.width, height: home.height };
+  });
+  try {
+    await last.press('Enter');
+    await expect(nav.getByRole('link', { name: '当下运气' })).toHaveAttribute('aria-current', 'page');
+    await expect.poll(() => trace.evaluate(t => t.frames.some(f => f.selected === '体质量表'))).toBe(true);
+    await expect(nav).toHaveAttribute('data-indicator-animated', 'false');
+    await expectIndicatorAligned(page, nav);
+    const { frames, width, height } = await trace.jsonValue();
+    await testInfo.attach('tab-rebound-frames', { body: JSON.stringify(frames), contentType: 'application/json' });
+    expect(frames.some(f => f.width > width * 1.05 && f.height < height * .99)).toBe(true);
+    const returned = frames.filter(f => f.selected === '当下运气' && f.x > 5);
+    expect(returned.length).toBeGreaterThan(1);
+    expect(Math.max(...returned.map(f => f.x))).toBeGreaterThan(returned[0].x);
+    await last.hover();
+    await page.mouse.down();
+    try {
+      await expect.poll(async () => (await indicator.boundingBox()).height / height).toBeLessThan(.975);
+    } finally { await page.mouse.up(); }
+    await expect(nav).toHaveAttribute('data-indicator-animated', 'false');
+    await expectIndicatorAligned(page, nav);
+    const bounds = await nav.evaluate(async track => {
+      const links = [...track.querySelectorAll('a')];
+      const pill = track.querySelector('.motion-segment-indicator');
+      const rail = track.getBoundingClientRect();
+      const samples = [];
+      async function move(index, interrupt) {
+        const target = links[index];
+        target.click();
+        for (let i = 0; i < 200; i++) {
+          await new Promise(requestAnimationFrame);
+          const rect = pill.getBoundingClientRect();
+          samples.push({ left: rect.left - rail.left, right: rail.right - rect.right });
+          if (target.getAttribute('aria-current') !== 'page') continue;
+          if (interrupt ? rect.left < rail.x + rail.width / 2 : track.dataset.indicatorAnimated === 'false') return;
+        }
+        throw new Error('Segment travel did not reach its expected position');
+      }
+      await move(0, false);
+      await move(2, false);
+      await move(0, true);
+      await move(2, false);
+      return { minLeft: Math.min(...samples.map(v => v.left)), minRight: Math.min(...samples.map(v => v.right)), frames: samples.length };
+    });
+    await testInfo.attach('tab-track-bounds', { body: JSON.stringify(bounds), contentType: 'application/json' });
+    expect(bounds.minLeft).toBeGreaterThanOrEqual(0);
+    expect(bounds.minRight).toBeGreaterThanOrEqual(0);
+    await expectIndicatorAligned(page, nav);
+  } finally { await trace.dispose(); }
+});
+
 test('segmented indicators align after selection and narrow resize across tabs, reading scopes and sex', async ({ page, motionMode }, testInfo) => {
   async function checkResize(track) {
     await expectIndicatorAligned(page, track);
@@ -301,8 +453,9 @@ test('segmented indicators align after selection and narrow resize across tabs, 
       await expect(page.getByRole('textbox', { name: '年龄' })).toBeFocused();
     } else await expect(page.getByRole('main')).toBeFocused();
     await expect.poll(() => page.getByRole('main').evaluate(element => element.scrollTop)).toBe(0);
-    await expect(tabs.locator('.motion-segment-indicator')).toHaveCSS('transition-duration', motionMode === 'full' ? '0.18s, 0.18s' : '0s');
+    await expect(tabs.locator('.motion-segment-indicator')).toBeVisible();
     await checkResize(tabs);
+    await expect(tabs).toHaveAttribute('data-indicator-animated', 'false');
     // Inspect retained-session rectangles after navigation and resize settle.
     await waitForAnimations(page);
     const hiddenSessions = page.locator('.retained-session[hidden]');
@@ -324,10 +477,10 @@ test('segmented indicators align after selection and narrow resize across tabs, 
   if (motionMode === 'full') {
     expect(transitions.map(sample => sample.direction)).toEqual(['forward', 'forward', 'backward', 'backward']);
     for (const sample of transitions) {
-      expect(sample.names).toMatchObject({ root: 'none', main: 'workbench-main', header: 'none', footer: 'none' });
+      expect(sample.outgoing).toEqual({ scope: 'navigation', inert: true, ariaHidden: 'true', pointerEvents: 'none', pictures: 1 });
       expect(sample.after).not.toBe(sample.before);
       for (const session of [...sample.beforeSessions, ...sample.afterSessions].filter(session => session.hidden)) {
-        expect(session).toMatchObject({ inert: true, namedDescendants: 0 });
+        expect(session).toMatchObject({ inert: true });
       }
     }
   } else expect(transitions).toEqual([]);
@@ -411,7 +564,7 @@ test('drilldown returns restore scroll within 2px and the original entry for mou
   if (motionMode === 'full') {
     expect(transitions.map(sample => sample.direction)).toEqual(Array.from({ length: 6 }, () => ['forward', 'backward']).flat());
     for (const sample of transitions.filter(sample => sample.direction === 'forward')) {
-      expect(sample.names).toEqual({ root: 'none', main: 'workbench-main', title: 'panel-title', header: 'none', footer: 'none' });
+      expect(sample.outgoing).toEqual({ scope: sample.scope, inert: true, ariaHidden: 'true', pointerEvents: 'none', pictures: 1 });
     }
   } else expect(transitions).toEqual([]);
   await testInfo.attach('drilldown-restoration', { body: JSON.stringify({ mode: motionMode, observations, transitions }), contentType: 'application/json' });
@@ -419,31 +572,85 @@ test('drilldown returns restore scroll within 2px and the original entry for mou
   expect(scan.violations).toEqual([]);
 });
 
-test('theme colors commit together, suppress element transitions and use only the full root crossfade', async ({ page, motionMode }, testInfo) => {
+test('theme colors commit together, suppress element transitions and reveal the dark palette around the toggle', async ({ page, motionMode }, testInfo) => {
   await loadCurrent(page);
   await waitForAnimations(page);
   await observeViewTransitions(page);
   const direct = [];
+  const toggle = page.locator('[data-theme-toggle]');
+  if (motionMode === 'full') await page.evaluate(() => {
+    window.observeThemeReveal = () => new Promise(resolve => {
+      const observer = new MutationObserver(() => {
+        const html = document.documentElement;
+        if (html.dataset.motionPhase !== 'playing' || html.dataset.viewTransition !== 'theme') return;
+        const direction = html.dataset.themeReveal;
+        const effect = document.getAnimations().find(animation => animation.animationName === 'theme-circle-reveal');
+        if (!effect) return;
+        observer.disconnect();
+        const picture = effect.effect.target;
+        const frames = effect.effect.getKeyframes();
+        // Freeze a real intermediate frame so the evidence shows both palettes.
+        effect.pause();
+        effect.currentTime = 240;
+        window.themeRevealAnimation = effect;
+        resolve({ direction, active: picture.hasAttribute('data-motion-picture'), clips: frames.map(frame => frame.clipPath),
+          duration: effect.effect.getTiming().duration, easing: getComputedStyle(picture).animationTimingFunction,
+          blend: getComputedStyle(picture).mixBlendMode });
+      });
+      observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion-phase'], childList: true, subtree: true });
+    });
+  });
   for (const theme of ['dark', 'light']) {
     // Read the direct fallback in the click's own task, before its two-frame
     // marker cleanup. Full mode records the same facts in the real callback.
-    direct.push(await page.evaluate(() => {
-      document.querySelector('.panel-shell > .ds-panel-header button').click();
+    if (motionMode === 'full') {
+      await page.evaluate(() => { window.themeSample = window.observeThemeReveal(); });
+      await toggle.press(theme === 'dark' ? 'Enter' : 'Space');
+      await expect(toggle).toBeFocused();
+    } else direct.push(await page.evaluate(() => {
+      document.querySelector('[data-theme-toggle]').click();
       const root = document.querySelector('.theme-root');
       return { theme: root.dataset.theme, switching: root.hasAttribute('data-theme-switching'),
         suppressed: [...root.querySelectorAll('*')].every(element => getComputedStyle(element).transitionDuration.split(',').every(duration => Number.parseFloat(duration) === 0)) };
     }));
     await expect(page.locator('.theme-root')).toHaveAttribute('data-theme', theme);
+    await expect(toggle).toHaveAttribute('aria-pressed', String(theme === 'dark'));
+    if (motionMode === 'full') {
+      const sample = await page.evaluate(() => window.themeSample);
+      const bounds = await toggle.boundingBox();
+      const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+      const { width, height } = page.viewportSize();
+      const radius = Math.hypot(Math.max(x, width - x), Math.max(y, height - y));
+      const clips = sample.clips.map(clip => {
+        if (theme === 'light') return [...clip.matchAll(/(-?[\d.]+)px/g)].map(match => Number(match[1]));
+        // The old light picture has a circular cutout. Chromium serializes its
+        // two semicircles as absolute SVG arc commands.
+        const [, left, cy, r] = clip.match(/Z M ([-.\d]+) ([-.\d]+) A ([.\d]+) /);
+        return [Number(r), Number(left) + Number(r), Number(cy)];
+      });
+      const expected = theme === 'dark' ? [0, radius] : [radius, 0];
+      for (const [index, [size, cx, cy]] of clips.entries()) {
+        expect(size).toBeCloseTo(expected[index], 2);
+        expect(cx).toBeCloseTo(x, 2); expect(cy).toBeCloseTo(y, 2);
+      }
+      expect(sample).toMatchObject({ direction: theme, active: true,
+        duration: 600, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', blend: 'normal' });
+      const path = testInfo.outputPath(`theme-circle-${theme}-240ms.png`);
+      await page.screenshot({ path });
+      await testInfo.attach(`theme-circle-${theme}-240ms`, { path, contentType: 'image/png' });
+      await page.evaluate(() => window.themeRevealAnimation.play());
+    }
     await expectMotionDurations(page, testInfo, `theme-${theme}`);
     await waitForAnimations(page);
     await expect(page.locator('.theme-root')).not.toHaveAttribute('data-theme-switching');
+    await expect(page.locator('html')).not.toHaveAttribute('data-theme-reveal');
   }
   const transitions = await page.evaluate(() => window.motionTransitions);
   if (motionMode === 'full') {
     expect(transitions.map(sample => sample.theme)).toEqual(['dark', 'light']);
     for (const sample of transitions) {
       expect(sample.scope).toBe('theme');
-      expect(sample.names).toMatchObject({ root: 'root', main: 'none', header: 'none', footer: 'none' });
+      expect(sample.outgoing).toEqual({ scope: 'theme', inert: true, ariaHidden: 'true', pointerEvents: 'none', pictures: 1 });
       expect(sample.switching).toBe(true);
       expect(sample.transitionsSuppressed).toBe(true);
     }
@@ -454,6 +661,25 @@ test('theme colors commit together, suppress element transitions and use only th
   await testInfo.attach('theme-transition-snapshots', { body: JSON.stringify({ direct, transitions }), contentType: 'application/json' });
   const scan = await scanAccessibility(page);
   expect(scan.violations).toEqual([]);
+});
+
+test.describe('standard motion with a system reduced-motion preference', () => {
+  test.use({ motionPreference: 'full' });
+  test('theme toggle changes immediately with Enter and Space', async ({ page, motionMode }) => {
+    test.skip(motionMode !== 'full', 'Tests the explicit standard preset on a browser with native transitions.');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await loadCurrent(page);
+    await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', 'full');
+    await observeViewTransitions(page);
+    const toggle = page.locator('[data-theme-toggle]');
+    for (const [key, pressed] of [['Enter', 'true'], ['Space', 'false']]) {
+      await toggle.press(key);
+      await expect(toggle).toBeFocused();
+      await expect(toggle).toHaveAttribute('aria-pressed', pressed);
+      await expect(page.locator('.theme-root')).toHaveAttribute('data-theme', pressed === 'true' ? 'dark' : 'light');
+    }
+    expect(await page.evaluate(() => window.motionTransitions)).toEqual([]);
+  });
 });
 
 test('workbench segments keep their surface while pressed', async ({ page }) => {
@@ -511,14 +737,14 @@ test('press feedback scales full controls only and leaves text buttons and focus
     await target.hover();
     await waitForAnimations(page);
     await expect.poll(() => target.evaluate(element => getComputedStyle(element).transitionProperty.split(',').map(value => value.trim()).includes('transform')))
-      .toBe(motionMode === 'full' && !isText);
+      .toBe(motionMode === 'full' && !isText && target !== segment);
     const before = await target.evaluate(element => ({ background: getComputedStyle(element).backgroundColor, color: getComputedStyle(element).color }));
     await page.mouse.down();
     try {
       await expect.poll(() => target.evaluate(element => {
         const transform = getComputedStyle(element).transform;
         return transform === 'none' ? 1 : Number(transform.match(/matrix\(([^,]+)/)[1]);
-      })).toBe(motionMode === 'full' && !isText ? 0.98 : 1);
+      })).toBe(motionMode === 'full' && !isText && target !== segment ? 0.98 : 1);
       if (isText) {
         await expect(target).toHaveCSS('background-color', before.background);
         await expect.poll(() => target.evaluate(element => getComputedStyle(element).color)).not.toBe(before.color);
