@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { animateMotion } from '../../../../lib/motion';
 import { useMotionLevel } from '../../../../providers/MotionProvider';
 import { Delete, X } from 'lucide-react';
@@ -119,6 +119,17 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+  useLayoutEffect(() => {
+    if (variant !== 'sheet') return;
+    // The sheet can reverse its exit without unmounting the form. Each opening
+    // starts a fresh edit of the parent's restored draft, not its old UI intent.
+    enterIntent.current = undefined;
+    focusAfterSwitch.current = false;
+    if (closing) return;
+    setFeedback(undefined);
+    setDateChanged(false);
+    setModeConversion(undefined);
+  }, [variant, closing]);
   useEffect(() => {
     // The router may already have restored a field on a remounted inline form.
     if (!closing && (variant === 'sheet' || !inputs.current.primary?.form?.contains(document.activeElement))) focus(initialFocus);

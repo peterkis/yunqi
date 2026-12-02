@@ -13,7 +13,10 @@ import { startOutgoingViewTransition } from '../lib/outgoing-view-transition';
 import { MotionProvider, useMotion, useMotionInFlightObserver, type MotionContextValue } from './MotionProvider';
 import { ThemeProvider, useTheme } from './ThemeProvider';
 
-vi.mock('../lib/outgoing-view-transition', () => ({ startOutgoingViewTransition: vi.fn() }));
+vi.mock('../lib/outgoing-view-transition', () => ({
+  startOutgoingViewTransition: vi.fn(),
+  skipActiveOutgoingViewTransition: vi.fn(),
+}));
 
 const originalTransition = Object.getOwnPropertyDescriptor(document, 'startViewTransition');
 const originalAnimate = Object.getOwnPropertyDescriptor(Element.prototype, 'animate');

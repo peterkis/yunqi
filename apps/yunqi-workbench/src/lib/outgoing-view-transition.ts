@@ -53,7 +53,13 @@ export function startOutgoingViewTransition(update: () => void, options?: {
     for (const animation of pictureAnimations) animation.cancel();
     if (animations.length === pictureAnimations.length) finish();
   };
-  const inputEvents = ['click', 'input', 'focusin', 'wheel'] as const;
+  // Touch movement can scroll without a wheel or later click. The native
+  // scroll fallback also catches scrollbar/keyboard/programmatic movement of
+  // a theme's captured page. Route commits restore their own reading position,
+  // so their queued scroll notification must not dismiss a fresh transition.
+  // Keep touchstart/pointerdown available to the theme's retargeting activation.
+  const inputEvents = ['click', 'input', 'focusin', 'wheel', 'touchmove',
+    ...(scope === 'theme' ? ['scroll'] : [])];
   const ready = new Promise<void>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
   const finished = new Promise<void>(resolve => { resolveFinished = resolve; });
   let stopped = false;
@@ -62,6 +68,7 @@ export function startOutgoingViewTransition(update: () => void, options?: {
     stopped = true;
     visual.host.remove();
     for (const type of inputEvents) document.removeEventListener(type, dismissPicture, true);
+    window.removeEventListener('resize', dismissPicture);
     if (active === transition) {
       active = undefined;
       delete html.dataset.motionPhase;
@@ -111,6 +118,9 @@ export function startOutgoingViewTransition(update: () => void, options?: {
       // Later edits/controls must paint immediately, without ending the motion
       // sample between a real pointerdown and its following activation.
       for (const type of inputEvents) document.addEventListener(type, dismissPicture, { capture: true, passive: true });
+      // The old picture retains captured geometry. New viewport dimensions
+      // invalidate it while any visible live entrance keeps its own lifetime.
+      window.addEventListener('resize', dismissPicture, { passive: true });
       resolveReady();
       // Visible CSS lifetimes own completion: dismissing old paint cancels
       // only its animations, so an overlapping live entrance can still finish.

@@ -62,7 +62,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
     pendingReadingVisit.current = { anchor, opener: new WeakRef(event.currentTarget) };
   }
   const impactSequence = useRef(0);
-  const [impact, setImpact] = useState<{ id: number; confirmed?: boolean; request?: BirthSubmission; reference?: string }>();
+  const [impact, setImpact] = useState<{ id: number; decided?: boolean; request?: BirthSubmission; reference?: string }>();
   function openImpact(request?: BirthSubmission, reference?: string) {
     setImpact({ id: ++impactSequence.current, request, reference });
   }
@@ -142,7 +142,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
     wasShowingForm.current = showForm;
   }, [showForm, visible, reading]);
   function submit(request: BirthSubmission, confirmationReferenceDate?: string) {
-    if (submitting.current || (impact && !impact.confirmed)) return;
+    if (submitting.current || (impact && !impact.decided)) return;
     if (submitted && sameBirthSubmission(request, submitted)) {
       // The annual request can stay identical while the confirmed form gains a month.
       comparison.resetStatus();
@@ -195,15 +195,16 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
     <div className={reading ? 'birth-page birth-page--reading' : result ? 'birth-page' : 'birth-page birth-page--entry'}>
       {result && <PanelSummary source="先天对照时的当下" viewModel={result.summary} />}
       {!reading && result && <PanelView actions={<div className="birth-actions" inert={editing || undefined} aria-hidden={editing || undefined}>
-        <Button disabled={editing} variant={editing ? 'secondary' : 'primary'} onClick={onAssess}>{assessmentLabel}</Button>
+        <Button data-return-focus="birth-assessment-entry" disabled={editing} variant={editing ? 'secondary' : 'primary'} onClick={onAssess}>{assessmentLabel}</Button>
       </div>} />}
       {(showForm || leaving) && visible && !reading && <BirthEntryForm key={entryVersion} variant={editing || leaving ? 'sheet' : 'inline'} closing={leaving} onExited={finishExit} initialFocus={editor?.focus} draft={draft} onEdit={edit}
         onClear={editing ? clearDraft : () => openImpact()} cleared={cleared} onConfirm={submit} pending={pending} error={error} comparisonDateChanged={comparisonDateChanged}
         onReturn={editing ? cancelEdit : undefined} />}
       {impact && visible && !reading && <BirthImpactDialog key={'impact-' + impact.id} replacing={!!impact.request} completed={completed}
         onExit={() => setImpact(current => current?.id === impact.id ? undefined : current)}
+        onCancel={() => setImpact(current => current?.id === impact.id ? { ...current, decided: true } : current)}
         onConfirm={() => {
-          setImpact(current => current?.id === impact.id ? { ...current, confirmed: true } : current);
+          setImpact(current => current?.id === impact.id ? { ...current, decided: true } : current);
           if (impact.request) submitComparison(impact.request, impact.reference);
           else clearSession();
         }} />}

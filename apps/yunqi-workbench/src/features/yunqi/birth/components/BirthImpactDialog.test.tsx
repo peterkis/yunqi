@@ -72,7 +72,7 @@ describe('birth impact dialog decision and visual exit', () => {
     if (action === 'escape') fireEvent.keyDown(dialog, { key: 'Escape' });
     if (action === 'native-cancel') fireEvent(dialog, new Event('cancel', { bubbles: true, cancelable: true }));
     if (action === 'backdrop') fireEvent.click(dialog);
-    fireEvent.click(within(dialog).getByRole('button', { name: '确认清空' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认清空', hidden: true }));
     expect(confirm).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(280); });
     expect(confirm).not.toHaveBeenCalled();
@@ -112,6 +112,34 @@ describe('birth impact dialog decision and visual exit', () => {
 });
 
 describe('birth impact dialog releases modal ownership', () => {
+  it.each(['button', 'close', 'escape', 'native-cancel', 'backdrop'] as const)('releases cancellation via %s immediately and does not steal subsequent focus', action => {
+    const confirm = vi.fn(), exit = vi.fn();
+    render(<><Host replacing={false} onConfirm={confirm} onExit={exit} /><input aria-label="接着输入" /></>);
+    const { opener, dialog } = openDialog();
+    if (action === 'button') fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    if (action === 'close') fireEvent.click(within(dialog).getByRole('button', { name: '关闭确认框' }));
+    if (action === 'escape') fireEvent.keyDown(dialog, { key: 'Escape' });
+    if (action === 'native-cancel') fireEvent(dialog, new Event('cancel', { bubbles: true, cancelable: true }));
+    if (action === 'backdrop') fireEvent.click(dialog);
+
+    expect(dialog).not.toHaveAttribute('open');
+    expect(dialog).toHaveAttribute('inert');
+    expect(dialog).toHaveAttribute('aria-hidden', 'true');
+    expect(opener).toHaveFocus();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(exit).not.toHaveBeenCalled();
+
+    act(() => { vi.advanceTimersByTime(100); });
+    const next = screen.getByRole('textbox', { name: '接着输入' });
+    next.focus();
+    fireEvent.change(next, { target: { value: '继续' } });
+    expect(next).toHaveValue('继续');
+    act(() => { vi.advanceTimersByTime(180); });
+    expect(exit).toHaveBeenCalledOnce();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(next).toHaveFocus();
+  });
+
   it('releases the modal before the confirmed operation can mount its focus target', () => {
     let openAtConfirmation: boolean | undefined;
     const confirm = vi.fn(() => { openAtConfirmation = (document.querySelector('.birth-impact') as HTMLDialogElement).open; });

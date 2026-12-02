@@ -13,7 +13,7 @@ let motion: MotionContextValue;
 function Controls() {
   const { toggleTheme } = useTheme();
   motion = useMotion();
-  return <><button onClick={toggleTheme}>切换主题</button><input aria-label="实时编辑" /></>;
+  return <><button onClick={toggleTheme}>切换主题</button><main className="panel-shell__content"><input aria-label="实时编辑" /></main></>;
 }
 function frame(timestamp: number) {
   act(() => {
@@ -63,11 +63,13 @@ afterEach(async () => {
 });
 
 describe('theme sampling follows visible playback', () => {
-  it.each(['wheel', 'input', 'focusin', 'click'])('ignores slow invisible tail frames after %s reveals the live page', async event => {
+  it.each(['wheel', 'touchmove', 'scroll', 'input', 'focusin', 'click'])('ignores slow invisible tail frames after %s reveals the live page', async event => {
     await toggle();
     for (const time of [0, 16, 32, 48, 64]) frame(time);
     const field = screen.getByRole('textbox', { name: '实时编辑' });
-    await act(async () => fireEvent(field, new Event(event, { bubbles: true })));
+    const target = event === 'scroll' ? field.parentElement! : field;
+    if (event === 'scroll') target.scrollTop = 189;
+    await act(async () => fireEvent(target, new Event(event, { bubbles: event !== 'scroll' })));
     // The slow work begins after input has removed the decorative old paint.
     // It must not be charged to an animation that no longer renders.
     for (const time of [128, 192, 256, 320, 384, 448]) frame(time);
@@ -77,10 +79,12 @@ describe('theme sampling follows visible playback', () => {
     expect(frames.size).toBe(0);
   });
 
-  it.each([0, 1])('rearms an input-dismissed reveal with %s timestamps and still detects the next visible slow load', async timestamps => {
+  it.each([{ event: 'wheel', timestamps: 0 }, { event: 'wheel', timestamps: 1 },
+    { event: 'touchmove', timestamps: 0 }, { event: 'touchmove', timestamps: 1 }])(
+    'rearms a $event-dismissed reveal with $timestamps timestamps and detects the next visible slow load', async ({ event, timestamps }) => {
     await toggle();
     if (timestamps) frame(0);
-    await act(async () => fireEvent.wheel(screen.getByRole('textbox', { name: '实时编辑' })));
+    await act(async () => fireEvent(screen.getByRole('textbox', { name: '实时编辑' }), new Event(event, { bubbles: true })));
     expectFull();
     expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBeNull();
     frame(80); frame(160);

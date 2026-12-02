@@ -4,11 +4,12 @@ import { Button } from '../../../../components/design/Button';
 import { motionMilliseconds } from '../../../../lib/motion';
 import { useMotionLevel } from '../../../../providers/MotionProvider';
 
-export function BirthImpactDialog({ replacing, completed, onExit, onConfirm }: {
+export function BirthImpactDialog({ replacing, completed, onExit, onConfirm, onCancel }: {
   readonly replacing: boolean;
   readonly completed: number;
   readonly onExit: () => void;
   readonly onConfirm: () => void;
+  readonly onCancel?: () => void;
 }) {
   const title = useId();
   const description = useId();
@@ -16,7 +17,7 @@ export function BirthImpactDialog({ replacing, completed, onExit, onConfirm }: {
   const cancel = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const decided = useRef(false);
-  const [closing, setClosing] = useState<{ replacing: boolean; completed: number; confirmed: boolean; finish: () => void }>();
+  const [closing, setClosing] = useState<{ replacing: boolean; completed: number; finish: () => void }>();
   const motion = useMotionLevel();
   const display = closing ?? { replacing, completed };
   function releaseModal(node: HTMLDialogElement) {
@@ -45,21 +46,19 @@ export function BirthImpactDialog({ replacing, completed, onExit, onConfirm }: {
     decided.current = true;
     // Keep the exiting text stable when the accepted operation changes its props.
     // Only visual removal can be cancelled by a route change or motion setting.
-    const confirmed = choice === 'confirm';
-    setClosing({ replacing, completed, confirmed, finish: onExit });
-    if (confirmed) {
-      // Release native modal focus before the operation mounts its next target.
-      // The display/overlay transition retains only non-interactive exit pixels.
-      const node = dialog.current!;
-      node.dataset.closing = 'true';
-      releaseModal(node);
-      onConfirm();
-    }
+    setClosing({ replacing, completed, finish: onExit });
+    // Every accepted choice releases input and focus immediately. The remaining
+    // display/overlay transition only retains non-interactive exit pixels.
+    const node = dialog.current!;
+    node.dataset.closing = 'true';
+    releaseModal(node);
+    if (choice === 'confirm') onConfirm();
+    else onCancel?.();
   }
 
   return <dialog ref={dialog} className="birth-impact" data-closing={closing ? true : undefined}
-    inert={closing?.confirmed || undefined} aria-hidden={closing?.confirmed || undefined}
-    role="alertdialog" aria-modal={closing?.confirmed ? undefined : true} aria-labelledby={title} aria-describedby={description}
+    inert={closing ? true : undefined} aria-hidden={closing ? true : undefined}
+    role="alertdialog" aria-modal={closing ? undefined : true} aria-labelledby={title} aria-describedby={description}
     onCancel={event => { event.preventDefault(); close('cancel'); }}
     onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); close('cancel'); } }}
     onClick={event => { if (event.target === event.currentTarget) close('cancel'); }}>

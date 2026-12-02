@@ -1,6 +1,10 @@
+import { pruneClosedDisclosureBodies } from './outgoing-closed-disclosures';
+import { boundOutgoingLayout } from './outgoing-layout';
+import { freezeNativeDisclosures } from './outgoing-native-disclosure';
+
 // A short-lived paint-only copy. Its closed shadow tree isolates IDs, form
-// controls and DOM queries from the live React tree. Styles are already local
-// and loaded: no resource requests or per-node computed-style walk are needed.
+// controls and DOM queries from the live React tree. Shared local styles and
+// bounded reading branches keep preparation limited to the visible picture.
 const sheets = new WeakMap<CSSStyleSheet, CSSStyleSheet>();
 const SCROLLERS = 'main, [data-panel-scroll], .birth-entry--sheet, textarea, select';
 const HIDDEN_SESSION = '.retained-session[hidden]';
@@ -115,8 +119,10 @@ export function createOutgoingVisual(scope: string) {
   shadow.append(branch);
   host.append(picture);
 
+  const skipped = boundOutgoingLayout(source, node => counterpart(source, copy, node) as HTMLElement);
   const scrollers = [...source.querySelectorAll<HTMLElement>(SCROLLERS)]
-    .filter(node => !node.closest('[hidden], details:not([open])'))
+    .filter(node => !node.closest('[hidden], details:not([open])') &&
+      ![...skipped].some(ancestor => ancestor.contains(node)))
     .map(node => ({ node: counterpart(source, copy, node) as HTMLElement, top: node.scrollTop, left: node.scrollLeft }));
   for (const field of source.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select')) {
     if (field.closest(HIDDEN_SESSION)) continue;
@@ -142,8 +148,8 @@ export function createOutgoingVisual(scope: string) {
       mirror.style.setProperty(property, computed.getPropertyValue(property), 'important');
     }
   }
-  // Freeze only elements that actually have an animation in flight. Static
-  // text and collapsed bodies never incur a geometry/computed-style walk.
+  // Freeze animated properties only for elements with motion in flight;
+  // the remaining copy continues to use the shared stylesheet cache.
   let frozenId = 0;
   for (const animation of document.getAnimations()) {
     const effect = animation.effect;
@@ -171,6 +177,8 @@ export function createOutgoingVisual(scope: string) {
     }
   }
 
+  freezeNativeDisclosures(source, node => counterpart(source, copy, node), frozen);
+
   if (scope !== 'theme') {
     (branch as HTMLElement).style.visibility = 'hidden';
     copy.style.visibility = 'hidden';
@@ -186,6 +194,8 @@ export function createOutgoingVisual(scope: string) {
       if (title) title.style.visibility = 'visible';
     }
   }
+
+  pruneClosedDisclosureBodies(source, node => counterpart(source, copy, node));
 
   return { host, picture, constrainReadingViewport(top: number, bottom: number) {
     if (!readingCopy || !readingBounds) return;

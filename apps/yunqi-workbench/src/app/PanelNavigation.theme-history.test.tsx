@@ -5,6 +5,7 @@ import { PanelNavigation } from './PanelNavigation';
 import { MotionProvider } from '../providers/MotionProvider';
 import { ThemeProvider, useTheme } from '../providers/ThemeProvider';
 import * as visuals from '../lib/outgoing-visual';
+import { skipActiveOutgoingViewTransition } from '../lib/outgoing-view-transition';
 
 const originalTransition = Object.getOwnPropertyDescriptor(document, 'startViewTransition');
 let navigate: ReturnType<typeof useNavigate>;
@@ -20,7 +21,7 @@ function YearView() {
     <button onClick={toggleTheme}>切换主题</button>
     <main id="workbench-content" tabIndex={-1}>
       <output aria-label="年度路由">{location.pathname}</output>
-      <h2>{location.pathname.endsWith('2025') ? '乙巳 · 2025' : '甲辰 · 2024'}</h2>
+      <h2>{location.pathname === '/yunqi/year' ? '请选择年份' : location.pathname.endsWith('2025') ? '乙巳 · 2025' : '甲辰 · 2024'}</h2>
     </main>
   </>;
 }
@@ -47,6 +48,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  skipActiveOutgoingViewTransition();
   cleanup();
   await Promise.resolve();
   host?.remove();
@@ -60,6 +62,35 @@ afterEach(async () => {
 });
 
 describe('theme picture across same-area history', () => {
+  it.each(['push', 'replace'] as const)('keeps a navigation picture preparing its own %s commit alive', async method => {
+    render(<MotionProvider><ThemeProvider><MemoryRouter initialEntries={['/yunqi/year/2024']} useTransitions={false}>
+      <PanelNavigation><YearView /></PanelNavigation>
+    </MemoryRouter></ThemeProvider></MotionProvider>);
+    await act(async () => { void navigate('/yunqi/current', { replace: method === 'replace' }); });
+    expect(screen.getByLabelText('年度路由')).toHaveTextContent('/yunqi/current');
+    expect(host.dataset.motionOutgoing).toBe('navigation');
+    expect(host.isConnected, 'The picture prepared for this commit must reach playback').toBe(true);
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it.each(['memory', 'browser'] as const)('removes the pending-year theme picture when a %s replace commits the resolved year', async router => {
+    const contents = <PanelNavigation><YearView /></PanelNavigation>;
+    window.history.replaceState({ idx: 0, key: 'pending-year', usr: null }, '', '/yunqi/year');
+    render(<MotionProvider><ThemeProvider>{router === 'memory'
+      ? <MemoryRouter initialEntries={['/yunqi/year']} useTransitions={false}>{contents}</MemoryRouter>
+      : <BrowserRouter useTransitions={false}>{contents}</BrowserRouter>}
+    </ThemeProvider></MotionProvider>);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '切换主题' })));
+    expect(picture).toHaveTextContent('请选择年份');
+    expect(host.isConnected).toBe(true);
+    await act(async () => { void navigate('/yunqi/year/2024', { replace: true }); });
+    expect(screen.getByLabelText('年度路由')).toHaveTextContent('/yunqi/year/2024');
+    expect(screen.getByRole('heading')).toHaveTextContent('甲辰 · 2024');
+    expect(host.isConnected, 'A committed year cannot remain covered by the pending-year theme picture').toBe(false);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(document.documentElement).not.toHaveAttribute('data-theme-reveal');
+  });
+
   it.each(['memory', 'browser'] as const)('removes the 2025 theme picture before a %s POP paints 2024', async router => {
     const contents = <PanelNavigation><YearView /></PanelNavigation>;
     window.history.replaceState({ idx: 0, key: 'year-2024', usr: null }, '', '/yunqi/year/2024');

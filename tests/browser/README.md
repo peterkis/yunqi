@@ -160,13 +160,15 @@ endpoint differs from `http://127.0.0.1:19382`. The check moves the physical poi
 to the top edge, verifies stable window bounds and the transparent hit regions in both states, then single-clicks
 the summary, black padding and painted ear to restore the panel. It sends both native activation states to the notch and checks composited fringe pixels against a controlled backdrop.
 
-The suite discovers **220 flow/foundation/oracle tests in each of three motion
-projects, 28 capability tests, 168 panel/workstation visual/accessibility tests,
-and 18 notch tests: 874 tests in 37 files**. This inventory includes cases skipped
-when their motion or capability preconditions do not apply. These are test
-cases and repeated state checks, not independent clinical samples. Reproduce
-the inventory without launching a browser (global setup and browser assertions
-do not run):
+The current inventory, verified with `--list` on 2026-12-02, is
+**233 flow/foundation/oracle tests in each of three motion projects,
+28 capability tests, 168 panel/workstation visual/accessibility tests, and
+18 notch tests: 913 tests in 41 files**. The four PR #34 interruption/layout
+files below add 39 cases to the previously recorded 874-test inventory.
+The inventory includes cases skipped when their motion or capability
+preconditions do not apply. These are test cases and repeated state checks,
+not independent clinical samples. Reproduce the inventory without launching
+a browser (global setup and browser assertions do not run):
 
 ```text
 pnpm exec playwright test --list
@@ -380,3 +382,34 @@ These are controlled lifetime checks, separate from unpaused native performance
 measurements. The sheet tests in `birth-assessment` sample the real panel
 transform and scrim opacity together, retaining entry/exit curves, drag release,
 rapid reopen, focus, pointer hits and final geometry.
+
+
+## PR #34 interruption and outgoing layout regressions
+
+The following files extend the existing transition and retained-session checks.
+Their per-run results, original failures and pending native checks are recorded in
+[the 0ea interaction/layout evidence report](../../docs/plans/2026-11-18-motion-flows/evidence/PR34-0ea-interaction-layout-fixes.md).
+The scenarios keep the real Service responses and the shared
+URL, storage and network diagnostics.
+
+| File | Scenarios | Oracle |
+| --- | --- | --- |
+| `birth-cancel-reopen.flows.spec.mjs` | Cancel then theme input at 100 / 160ms; Esc followed by Shift+Tab / Enter; invalid month 99 followed by Esc and reopening at 20 / 600ms. | Capture timestamps establish the actual trusted input interval, which must remain inside the former 280ms modal window. Both click coordinates are prepared before cancellation; the second input is scheduled from the captured cancel deadline, independently of the first API's acknowledgement. The exiting dialog is closed, nonmodal, inert and hidden from accessibility, retains its full-motion visual exit, and cannot steal focus from the new interaction. Reopening restores valid fields and leaves the new editor alive beyond the previous exit deadline. Preserved dates, linked answers and comparison request counts remain asserted. |
+| `navigation-commit-focus.flows.spec.mjs` | Release a held real current-year response after a theme change and its automatic same-area REPLACE; move from the birth version disclosure through Tab to the fixed assessment action, then Enter / Back, including the label change after answering. | The first committed resolved-route frame has no previous theme picture. Return focus belongs to the fixed action's stable identity, with reading scroll retained; the former disclosure cannot replace that identity. Full motion controls only the old picture's inspection time. |
+| `theme-touch-scroll.flows.spec.mjs` | Trusted CDP touch drag on real long content; touch reversal of the theme circle from its visible boundary. | The first moved-content frame has no old picture hiding the new scroll position. Actual touchmove / scroll trust, scroll distance and owner cleanup are recorded. Reversal retains the visible boundary and exactly two trusted theme clicks. The reversal case skips reduced / off only because those modes have no animated boundary; their scroll and business assertions still run. |
+| `outgoing-layout.flows.spec.mjs` | Deep main reading at 400×640 and 1366×900; the birth full-original-text nested reader with independent outer / inner scroll; a real details expansion sampled at 35%. | The same run compares exact PNG bytes between the production fallback and optimized outgoing pictures, starting from identical live pixels and state. From the owner's first rAF, six frames retain exact source-to-copy text Range line boxes, reading width / height / scroll, control state and canvas bitmap when present, including the native details element's actual in-progress geometry and opacity. Deep-reading cases also cover wheel interruption, a fresh copy at the moved position and reversal. Reduced / off exercise the same interactions and verify the absence of a decorative copy. |
+
+Only the exact `CSS.supports('content-visibility', 'hidden')` capability query
+is overridden for fallback. Other queries delegate to the browser, and the DOM
+and stylesheets stay unchanged. The native details transition is positioned
+through the CDP document timeline because its user-agent shadow animation is
+not exposed by `document.getAnimations()`; the timeline is restored in `finally`.
+Matching fallback and optimized pixels does not excuse a source-to-copy geometry
+or native disclosure-state mismatch. Original failed runs and the earlier
+oracle source snapshot remain in the evidence record.
+
+These layout checks retain closed shadow roots; instrumentation remembers their
+handles without changing the production shadow mode. The paused boundary /
+pixel oracles are functional diagnostics. They do not measure unpaused native
+frame cost or establish a performance improvement. The new files add no retries
+or accessibility exclusions.

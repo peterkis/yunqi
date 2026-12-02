@@ -8,6 +8,7 @@ import { slideRouteDirection, slideFade, updateWithViewTransition } from './navi
 import { getPanelRoute, navigationItems } from './routes';
 
 interface FocusEntry {
+  readonly scope: 'content' | 'actions';
   readonly element: WeakRef<HTMLElement>;
   readonly returnKey: string | null;
   readonly remounted?: { readonly tag: string; readonly href: string | null; readonly label: string | null; readonly text: string | null };
@@ -38,13 +39,23 @@ const mainContent = () => document.getElementById('workbench-content');
 const visible = (element: HTMLElement) => element.isConnected &&
   !element.closest('[hidden], [inert], details:not([open]) > :not(summary:first-of-type)');
 
+function pinnedActions(main: HTMLElement) {
+  return main.parentElement?.querySelector<HTMLElement>(':scope > .panel-shell__actions');
+}
+
+function focusScope(main: HTMLElement, element: HTMLElement): FocusEntry['scope'] | undefined {
+  if (main.contains(element)) return 'content';
+  if (pinnedActions(main)?.contains(element)) return 'actions';
+}
+
 function rememberFocus(main: HTMLElement, previous?: HTMLElement): FocusEntry | undefined {
   const active = document.activeElement;
-  const element = active instanceof HTMLElement && main.contains(active) ? active : previous;
-  if (!element || element === main || !main.contains(element) || !visible(element)) return;
+  const element = active instanceof HTMLElement && focusScope(main, active) ? active : previous;
+  const scope = element && focusScope(main, element);
+  if (!element || element === main || !scope || !visible(element)) return;
   const session = element.closest('.retained-session');
   return {
-    element: new WeakRef(element), returnKey: element.getAttribute('data-return-focus'),
+    scope, element: new WeakRef(element), returnKey: element.getAttribute('data-return-focus'),
     // Retained controls survive tab switches. Never copy answer or birth
     // content into navigation history after its owning session is destroyed.
     remounted: session ? undefined : { tag: element.tagName, href: element.getAttribute('href'),
@@ -53,13 +64,15 @@ function rememberFocus(main: HTMLElement, previous?: HTMLElement): FocusEntry | 
 }
 
 function findFocus(main: HTMLElement, entry: FocusEntry): HTMLElement | undefined {
+  const root = entry.scope === 'actions' ? pinnedActions(main) : main;
+  if (!root) return;
   const original = entry.element.deref();
-  if (original && visible(original) && main.contains(original)) return original;
-  if (entry.returnKey) return [...main.querySelectorAll<HTMLElement>('[data-return-focus]')].find(element =>
+  if (original && visible(original) && root.contains(original)) return original;
+  if (entry.returnKey) return [...root.querySelectorAll<HTMLElement>('[data-return-focus]')].find(element =>
     element.getAttribute('data-return-focus') === entry.returnKey && visible(element));
   const match = entry.remounted;
   if (!match) return;
-  return [...main.querySelectorAll<HTMLElement>(focusable)].find(element => element.tagName === match.tag &&
+  return [...root.querySelectorAll<HTMLElement>(focusable)].find(element => element.tagName === match.tag &&
     element.getAttribute('href') === match.href && element.getAttribute('aria-label') === match.label &&
     element.textContent === match.text && visible(element));
 }
@@ -198,10 +211,11 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
         (from.id === target.id ? visits.current.get(previous.current.key)?.parentKey : undefined),
       scrollTop: 0,
     });
-    if (action === 'POP' && previous.current.key !== location.key) {
-      ++request.current;
-      // Same-area history (for example another year) skips the restoration
-      // below, but its old theme picture must still end before the next paint.
+    if (previous.current.key !== location.key) {
+      if (action === 'POP') ++request.current;
+      // Every committed visit ends prior playback, including an asynchronous
+      // same-area replace. The outgoing owner keeps a picture that is still
+      // preparing this very commit, so the new navigation can mount and play.
       skipActiveOutgoingViewTransition();
     }
     previous.current = location;
@@ -244,9 +258,9 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
       restoreScrollTabs(main!, top, restore!.tabsHidden ?? false);
       const question = resumeQuestion();
       const savedFocus = readerOpener ?? (restore!.focus && findFocus(main!, restore!.focus));
-      // An explicit return target can remount after its data arrives, even in a
-      // retained session (for example the optional birth-time input).
-      if (restore!.focus?.returnKey && !savedFocus) {
+      // Explicit targets and pinned actions can remount after data or the
+      // destination's PanelView has published its shell slot.
+      if ((restore!.focus?.returnKey || restore!.focus?.scope === 'actions') && !savedFocus) {
         if (!main!.contains(document.activeElement)) main!.focus({ preventScroll: true });
         return false;
       }
@@ -279,7 +293,8 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
     // Data may arrive after the route commits. Retry on content changes,
     // never on animation completion, and discard the observer on navigation.
     const observer = new MutationObserver(() => { if (restoreView(true)) observer.disconnect(); });
-    observer.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    const observed = restore.focus?.scope === 'actions' ? main.parentElement ?? main : main;
+    observer.observe(observed, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
     const cancel = (event: Event) => {
       if (pausedSession?.hasAttribute('data-session-paused') && event.target instanceof Node && main.contains(event.target)) return;
       observer.disconnect();
@@ -294,18 +309,21 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
 
   useLayoutEffect(() => {
     const main = mainContent();
+    const root = main?.parentElement ?? main;
     function track(event: FocusEvent) {
-      if (event.target instanceof HTMLElement) lastFocus.current = new WeakRef(event.target);
+      if (main && event.target instanceof HTMLElement && focusScope(main, event.target) && visible(event.target)) {
+        lastFocus.current = new WeakRef(event.target);
+      }
     }
     function onHistory() {
       ++request.current;
       arrival.current = undefined;
       recordVisit();
     }
-    main?.addEventListener('focusin', track);
+    root?.addEventListener('focusin', track);
     window.addEventListener('popstate', onHistory, true);
     return () => {
-      main?.removeEventListener('focusin', track);
+      root?.removeEventListener('focusin', track);
       window.removeEventListener('popstate', onHistory, true);
     };
   }, [recordVisit]);
