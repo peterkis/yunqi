@@ -34,6 +34,16 @@ component禁止runtime import/re-export Client，禁止fetch/Axios/client调用�
 optional chaining、方法引用、bracket access、解构也不能取得client方法能力。
 纯type-only client import/re-export不产生运行时能力；混合type/runtime re-export仍按runtime拒绝。
 
+## Web 平台兼容策略
+
+Windows 桌面最低 WebView2 147（147.0.0.0），完整离线包的载荷版本可高于下限；
+0.2.4 随包提供 158.0.4370.45。依据 [Microsoft Edge 147 平台发行说明](https://learn.microsoft.com/en-us/microsoft-edge/web-platform/release-notes/147)，
+桌面可评估 border-shape、元素级 View Transitions 等 147 正式发布的能力。它们目前不是既有刘海几何或导航的必要依赖。
+新增特性先核对 WebView2 147 支持及浏览器工作台的兼容需求，保留能力检测和降级路径；
+不因桌面下限提高而移除浏览器工作台回退，也不以 CSS 取代 HWND 裁剪和跨应用鼠标穿透。
+参阅 [Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance)，仅在有收益时局部采用现代能力。
+平台下限改变时同步安装器、发布说明和院内更新清单；真实 WebView2 147 仍需验收。
+
 ## 界面设计
 
 当前界面视觉与交互唯一依据为[设计规范与原型](../design/README.md)：

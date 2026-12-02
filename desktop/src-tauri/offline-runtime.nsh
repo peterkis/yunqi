@@ -1,10 +1,23 @@
-; Tauri's offlineInstaller covers a missing runtime. Upgrade older installed
-; runtimes from the same signed payload, without calling the online Edge updater.
+; Desktop platform contract: WebView2 major 147 or newer.
+; Keep in sync with desktop/updates.md and docs/agents/workbench.md.
+; Do not set Tauri minimumWebview2Version: it invokes the online Edge updater.
+!define YUNQI_MIN_WEBVIEW2 "147.0.0.0"
+
+!macro YunQiReadWebView2Version
+  ReadRegStr $4 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
+  ${If} $4 == ""
+    ReadRegStr $4 HKCU "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
+  ${EndIf}
+  ${VersionCompare} "$4" "${YUNQI_MIN_WEBVIEW2}" $R0
+!macroend
+
 !macro YunQiInstallWebView2 payload
   InitPluginsDir
   File "/oname=$PLUGINSDIR\YunQi-WebView2.exe" "${payload}"
+  ClearErrors
   ExecWait '"$PLUGINSDIR\YunQi-WebView2.exe" /silent /install' $R1
-  ${If} $R1 != 0
+  ${If} ${Errors}
+  ${OrIf} $R1 != 0
     SetErrorLevel 1
     MessageBox MB_ICONSTOP "WebView2 离线更新失败，请联系信息科。" /SD IDOK
     Abort
@@ -12,34 +25,25 @@
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
-  ReadRegStr $4 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
+  !insertmacro YunQiReadWebView2Version
   ${If} $4 == ""
-    ReadRegStr $4 HKCU "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
-  ${EndIf}
-  !ifdef YUNQI_VERIFIED_WEBVIEW2
-    ${VersionCompare} "$4" "145.0.0.0" $R0
-    ${If} $4 == ""
-    ${OrIf} $R0 == 2
+  ${OrIf} $R0 == 2
+    !ifdef YUNQI_VERIFIED_WEBVIEW2
       !insertmacro YunQiInstallWebView2 "${YUNQI_VERIFIED_WEBVIEW2}"
-    ${EndIf}
-  !else
-  !if "${INSTALLWEBVIEW2MODE}" == "offlineInstaller"
-  ${If} $4 != ""
-    ${VersionCompare} "$4" "145.0.0.0" $R0
-    ${If} $R0 == 2
-      !insertmacro YunQiInstallWebView2 "${WEBVIEW2INSTALLERPATH}"
-    ${EndIf}
-  ${EndIf}
-  !else
-    ${VersionCompare} "$4" "145.0.0.0" $R0
+    !else
+      !if "${INSTALLWEBVIEW2MODE}" == "offlineInstaller"
+        !insertmacro YunQiInstallWebView2 "${WEBVIEW2INSTALLERPATH}"
+      !endif
+    !endif
+    ; Do not trust exit code 0 alone; require a usable installed version.
+    !insertmacro YunQiReadWebView2Version
     ${If} $4 == ""
     ${OrIf} $R0 == 2
       SetErrorLevel 1
-      MessageBox MB_ICONSTOP "请使用运气通完整离线包安装或修复 WebView2。" /SD IDOK
+      MessageBox MB_ICONSTOP "运气通需要 WebView2 147 或更高版本。请使用完整离线包安装或修复 WebView2。" /SD IDOK
       Abort
     ${EndIf}
-  !endif
-  !endif
+  ${EndIf}
 !macroend
 
 ; Use a content-specific icon location so Explorer won't reuse the old image

@@ -42,4 +42,4 @@
 ./desktop/build.ps1 -OfflineWebView2Installer 'D:\YunQiBuilds\MicrosoftEdgeWebView2RuntimeInstallerX64.exe' -OfflineWebView2Sha256 '45769D66809A9652050F8A91AB5329881B65CC4123FE7C733841DEEFBEF91BF6'
 ```
 
-脚本检查文件摘要、微软有效签名以及 Edge 安装程序的文件标识，并再次核对打包副本的摘要。运行此完整包时，安装器在 WebView2 缺失或已装版本低于 145 时使用内嵌载荷。`-UpgradeOnly` 用于已具备规定运行时的升级包，与上述两个本地载荷参数互斥。
+脚本检查文件摘要、微软有效签名以及 Edge 安装程序的文件标识，并再次核对打包副本的摘要。运行此完整包时，安装器在 WebView2 缺失或已装版本低于 147 时使用内嵌载荷；安装后再次读取版本，未达下限则中止。已满足下限则复用，不强制覆盖。禁止设置 Tauri 的 minimumWebview2Version（会触发在线更新路径）。当前完整包载荷为 158.0.4370.45，见[0.2.4 记录](../docs/windows-0.2.4-runtime.md)。`-UpgradeOnly` 用于已具备规定运行时的升级包，与上述两个本地载荷参数互斥。

@@ -1,6 +1,6 @@
 # 运气通院内更新
 
-诊室首装使用完整离线包。日常更新包复用已安装的 WebView2 145 或更高版本，并携带运气通主程序、进程内 Rust 规则引擎、工作台与离线字体。两个安装包沿用同一应用标识、x64 NSIS 和按用户安装范围。
+诊室首装使用完整离线包。日常更新包复用已安装的 WebView2 147 或更高版本，并携带运气通主程序、进程内 Rust 规则引擎、工作台与离线字体。两个安装包沿用同一应用标识、x64 NSIS 和按用户安装范围。
 
 ## 配置与构建
 
@@ -27,13 +27,13 @@ $env:YUNQI_UPDATE_APPROVAL_KEY = (Get-Content D:/YunQiApproval/approval.pub -Raw
 
 ```powershell
 node desktop/update-service.mjs serve D:/YunQiUpdates D:/YunQiSigning/release.pub D:/YunQiApproval/approval.pem 192.0.2.10 8780 524288
-node desktop/update-service.mjs publish D:/YunQiUpdates D:/YunQiBuilds/YunQi-0.2.1-x64-Update.exe 0.2.1 145 D:/YunQiSigning/release.pem
+node desktop/update-service.mjs publish D:/YunQiUpdates D:/YunQiBuilds/YunQi-0.2.4-x64-Update.exe 0.2.4 147 D:/YunQiSigning/release.pem
 node desktop/update-service.mjs pause D:/YunQiUpdates
 node desktop/update-service.mjs resume D:/YunQiUpdates
 node desktop/update-service.mjs withdraw D:/YunQiUpdates
 ```
 
-`publish` 把安装包复制到内容寻址路径，再原子替换当前发布清单。版本填写实际包版本。暂停会让检查、分片及安装放行请求稍后重试，已下载的分片保留。撤回移除当前清单，签名放行复核将拒绝该版本。更新正在覆盖安装前刚收到的放行结果只适用于那次安装。
+`publish` 把安装包复制到内容寻址路径，再原子替换当前发布清单。版本填写实际包版本；0.2.4 的 webview_min 必须填写 147，后续随桌面兼容策略调整。暂停会让检查、分片及安装放行请求稍后重试，已下载的分片保留。撤回移除当前清单，签名放行复核将拒绝该版本。更新正在覆盖安装前刚收到的放行结果只适用于那次安装。
 
 客户端当前工程阈值为 CPU 使用率不高于 30%，可用内存至少 1 GiB 且不低于总量的 10%。仅在收到锁屏通知之后评估下载。解锁取消在途下载，保留已写入的完整分片。安装需要医生授权，复核或验签失败时继续已装版本。
 
