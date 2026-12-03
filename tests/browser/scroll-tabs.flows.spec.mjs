@@ -9,6 +9,7 @@ test('top tabs keep a two-height reading zone, hide past six pixels and reveal o
   const bar = page.locator('.panel-shell__tabs');
   const layer = page.locator('.panel-shell__nav-surface');
   await expect(tabs).toBeVisible();
+  await expect(tabs).toHaveCSS('backdrop-filter', 'none');
   await page.evaluate(() => document.fonts.ready);
   const track = await tabs.boundingBox();
   const y = () => main.evaluate(n => n.scrollTop);
@@ -37,6 +38,7 @@ test('top tabs keep a two-height reading zone, hide past six pixels and reveal o
   await expect(shell).not.toHaveAttribute('data-tabs-hidden', '');
   await wheel(1);
   await expect(shell).toHaveAttribute('data-tabs-hidden', '');
+  await expect(tabs).toHaveCSS('backdrop-filter', 'none');
   const moving = motionMode === 'reduced' ? bar : layer;
   await expect(moving).toHaveCSS('transition-duration', motionMode === 'off' ? '0s' : '0.3s');
   if (motionMode !== 'off') {
@@ -57,6 +59,12 @@ test('top tabs keep a two-height reading zone, hide past six pixels and reveal o
   expect(underneath).toBe(true);
   await wheel(-1);
   await expect(shell).not.toHaveAttribute('data-tabs-hidden', '');
+  await expect(shell).toHaveAttribute('data-header-glass', '');
+  expect(await y()).toBeGreaterThan(0);
+  await expect(tabs).toHaveCSS('backdrop-filter', /blur\(8px\) saturate\((1\.5|150%)\)/);
+  await expect(bar).toHaveCSS('background-image', 'none');
+  await expect(bar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(bar).toHaveCSS('opacity', '1');
   await wheel(7);
   await expect(shell).toHaveAttribute('data-tabs-hidden', '');
   await main.focus();
@@ -68,6 +76,47 @@ test('top tabs keep a two-height reading zone, hide past six pixels and reveal o
   await expect(page).toHaveURL(/constitution/);
   await expect(shell).not.toHaveAttribute('data-header-glass', '');
   await expect.poll(y).toBe(0);
+  await expect(tabs).toHaveCSS('backdrop-filter', 'none');
+});
+
+test('floating tabs use translucent glass only over the scroller and respect contrast preferences', async ({ page, motionMode }, testInfo) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await loadCurrent(page);
+  const main = page.getByRole('main');
+  const tabs = page.getByRole('navigation', { name: '工作台导航' });
+  const bar = page.locator('.panel-shell__tabs');
+  const shell = page.locator('.panel-shell');
+  const active = tabs.getByRole('link', { name: '当下运气' });
+  await main.evaluate(node => { node.scrollTop = 188; });
+  await expect(shell).toHaveAttribute('data-header-glass', '');
+  await expect(tabs).toHaveCSS('backdrop-filter', /^blur\(8px\)/);
+  const scroller = await main.boundingBox();
+  const track = await tabs.boundingBox();
+  expect(track.y).toBeGreaterThanOrEqual(scroller.y);
+  expect(track.y + track.height).toBeLessThanOrEqual(scroller.y + scroller.height);
+  for (const theme of ['light', 'dark']) {
+    if (theme === 'dark') await page.getByRole('button', { name: '切换至深色主题', exact: true }).click();
+    await expect(page.locator('.theme-root')).toHaveAttribute('data-theme', theme);
+    const fill = await tabs.evaluate(node => {
+      const canvas = document.createElement('canvas');
+      const paint = canvas.getContext('2d');
+      paint.fillStyle = getComputedStyle(node).backgroundColor;
+      paint.fillRect(0, 0, 1, 1);
+      return paint.getImageData(0, 0, 1, 1).data[3];
+    });
+    expect(fill).toBeGreaterThan(100);
+    expect(fill).toBeLessThan(130);
+    await expect(active).toHaveAttribute('aria-current', 'page');
+    if (motionMode === 'off') await page.screenshot({ path: testInfo.outputPath('floating-tabs-' + theme + '.png') });
+  }
+  await page.emulateMedia({ contrast: 'more' });
+  await expect(tabs).toHaveCSS('backdrop-filter', 'none');
+  await expect(bar).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await page.emulateMedia({ contrast: 'no-preference' });
+  await expect(tabs).toHaveCSS('backdrop-filter', /^blur\(8px\)/);
+  await main.evaluate(node => { node.scrollTop = 0; });
+  await expect(shell).not.toHaveAttribute('data-header-glass', '');
+  await expect(tabs).toHaveCSS('backdrop-filter', 'none');
 });
 
 test.describe('scroll tabs with an explicit standard preset', () => {

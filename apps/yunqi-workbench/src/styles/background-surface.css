@@ -19,6 +19,8 @@
   --jade-card-edge: transparent;
   --jade-segment-track: rgba(46, 91, 79, 0.10);
   --jade-segment-selected: var(--surface-card);
+  --jade-tabs-glass-active: color-mix(in srgb, var(--jade-segment-selected) 72%, transparent);
+  --jade-tabs-glass-highlight: rgba(255, 255, 255, 0.68);
   --jade-guide-start: #eff8f2;
   --jade-guide-end: #f5faf6;
 
@@ -41,6 +43,7 @@
   --jade-card-color: #202622;
   --jade-segment-track: rgba(127, 179, 162, 0.14);
   --jade-segment-selected: var(--accent-muted);
+  --jade-tabs-glass-highlight: rgba(255, 255, 255, 0.17);
   --jade-guide-start: #26352e;
   --jade-guide-end: #242f29;
   --jade-card-shadow: 0 12px 36px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.10);
