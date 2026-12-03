@@ -25,6 +25,25 @@ export function ConstitutionActionBar({ confirming, onRequest, onCancel, onDestr
     restoreTriggerFocus.current = false;
   }, [confirming, visible]);
 
+  useLayoutEffect(() => {
+    const row = bar.current;
+    const button = trigger.current;
+    if (!visible || confirming || !row || !button) return;
+
+    const measure = () => {
+      const { offsetWidth: width, offsetHeight: height } = row;
+      if (!width || !height) return;
+      row.style.setProperty('--destroy-trigger-scale-x', String(button.offsetWidth / width));
+      row.style.setProperty('--destroy-trigger-scale-y', String(button.offsetHeight / height));
+    };
+    measure();
+    if (typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [confirming, visible]);
+
   useEffect(() => {
     const row = bar.current;
     if (!confirming || !visible || !row) return;

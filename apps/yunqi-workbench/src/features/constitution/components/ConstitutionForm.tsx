@@ -22,8 +22,7 @@ import { ConstitutionDimension } from './ConstitutionDimension';
 import { FloatingConfirmHud } from './FloatingConfirmHud';
 import { fadeDestroyedAnswer } from './destroy-answer-visual';
 
-// The reference's 180ms confirmation runs for 500ms with 0.35× enabled.
-export const ANSWER_HOLD_MS = 500;
+export const ANSWER_HOLD_MS = 300;
 
 const editions = ([
   { value: 'male', title: '男性量表', Icon: Mars },
@@ -85,11 +84,13 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
   const [revealResult, setRevealResult] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [confirmingSexChange, setConfirmingSexChange] = useState(false);
-  const [dimensionsOpen, setDimensionsOpen] = useState(false);
+  const [dimensionsFit, setDimensionsFit] = useState(false);
+  const [dimensionsOverride, setDimensionsOverride] = useState<boolean>();
   const [confirmingEnd, setConfirmingEnd] = useState(false);
   const [confirmingAnswer, setConfirmingAnswer] = useState(false);
   const [direction, setDirection] = useState<'forward' | 'backward'>('forward');
   const formRef = useRef<HTMLFormElement>(null);
+  const dimensionsPanelRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const questionNumberRef = useRef<HTMLSpanElement>(null);
   const previousPrompt = useRef<string | undefined>(undefined);
@@ -125,6 +126,42 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
   const hasSession = sex !== '';
   const complete = hasSession && !question && !assessment;
   const progress = sex !== '' ? mapQuestionnaireProgress(questionnaire, sex, answers, question?.id) : undefined;
+  const dimensionsOpen = dimensionsOverride ?? dimensionsFit;
+  const measureDimensions = visible && !review && !assessment && question !== undefined && dimensionsOverride === undefined;
+
+  useLayoutEffect(() => {
+    if (!measureDimensions) return;
+    const form = formRef.current;
+    const panel = dimensionsPanelRef.current;
+    const grid = panel?.firstElementChild;
+    const questionScreen = headingRef.current?.closest('.constitution-question-screen');
+    const viewport = form?.closest<HTMLElement>('.panel-shell__content');
+    if (!form || !panel || !grid || !questionScreen || !viewport) return;
+
+    const measure = () => {
+      const style = getComputedStyle(viewport);
+      const pixels = (value: string) => Number.parseFloat(value) || 0;
+      const top = Math.max(pixels(style.paddingBlockStart), pixels(style.scrollPaddingBlockStart));
+      const bottom = Math.max(pixels(style.paddingBlockEnd), pixels(style.scrollPaddingBlockEnd));
+      const available = viewport.clientHeight - top - bottom;
+      const currentHeight = questionScreen.getBoundingClientRect().bottom - form.getBoundingClientRect().top;
+      // Replace the current disclosure height with its fully expanded height.
+      const expandedHeight = currentHeight - panel.getBoundingClientRect().height + grid.getBoundingClientRect().height;
+      setDimensionsFit(available > 0 && expandedHeight <= available);
+    };
+
+    measure();
+    if (typeof ResizeObserver !== 'function') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    const contextRows = form.querySelector('.constitution-context-rows');
+    for (const element of [viewport, questionScreen, grid, panel.previousElementSibling, contextRows]) {
+      if (element) observer.observe(element);
+    }
+    return () => observer.disconnect();
+  }, [measureDimensions, sex]);
 
   useEffect(() => {
     onProgressChange?.({ completed, total, hasResult, reviewing: Boolean(review) });
@@ -203,7 +240,8 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
       cancelAdvance();
       resetScoring();
       onSessionChange?.(true);
-      setDimensionsOpen(false);
+      setDimensionsOverride(undefined);
+      setDimensionsFit(false);
       setSex(next);
       setAnswers({});
       setQuestionIndex(0);
@@ -372,19 +410,15 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
     if (!confirming && (!hasSession || completed < questions.length || mutation.isError)) score(answers);
   }
 
-  const notes = <>
+  const disclosureRows = !assessment && <div className="constitution-notes">
     <details className="constitution-disclosure constitution-source">
       <MoreRowSummary>量表来源与适用说明</MoreRowSummary>
-      <p className="constitution-meta num"><InlineText>{assessment
-        ? `${assessment.sexLabel} · ${assessment.questionnaireId} · ${assessment.version}`
-        : `${questionnaire.title} · ${questionnaire.version}`}</InlineText></p>
-      {questionnaire.instructions.map((instruction, index) => <p key={index}>{instruction}</p>)}
+      <p className="constitution-meta num"><InlineText>{`${questionnaire.title} · ${questionnaire.version}`}</InlineText></p>
       <p>{questionnaire.sourceNote}</p>
       <SourceCitation title={`${questionnaire.standard} · ${questionnaire.title}`}>{questionnaire.standard}</SourceCitation>
     </details>
     <ConstitutionContextDetails context={context} />
-  </>;
-  const disclosureRows = !assessment && <div className="constitution-notes">{notes}</div>;
+  </div>;
   const answering = Boolean(question && (!hasResult || editing));
   const actions = hasSession ? <ConstitutionActionBar confirming={confirmingEnd}
     onRequest={requestEnd} onCancel={cancelEnd} onDestroy={end}>
@@ -402,8 +436,8 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
       else if (review) { event.preventDefault(); leaveReviewEditor(); }
     }}>
       <PanelView enabled={actionsEnabled}
-        drilldown={review ? { title: editing ? '修改作答' : '核对作答', onBack: () => leaveReviewEditor(editing) }
-          : showResult ? { title: '体质测评结果', onBack: previous } : undefined}
+        title={showResult ? '体质测评结果' : undefined}
+        drilldown={review ? { title: editing ? '修改作答' : '核对作答', onBack: () => leaveReviewEditor(editing) } : undefined}
         actions={editing ? <div ref={correctionActions} className="constitution-correction-actions">
           <Button variant="text" onClick={() => leaveReviewEditor()}>取消修改</Button>
           <Button disabled={mutation.isPending} onClick={saveCorrection}>保存并重新计分</Button>
@@ -414,7 +448,7 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
             <div className="constitution-progress-header">
               <div className="constitution-sex-summary">
                 <button type="button" className="constitution-dimension-toggle" aria-label="体质维度作答进度"
-                  aria-expanded={dimensionsOpen} aria-controls={dimensionsId} onClick={() => setDimensionsOpen(open => !open)}>
+                  aria-expanded={dimensionsOpen} aria-controls={dimensionsId} onClick={() => setDimensionsOverride(!dimensionsOpen)}>
                   体质维度<ChevronDown aria-hidden="true" />
                 </button>
                 <span className="constitution-edition-badge" data-edition={sex}>{sex === 'male' ? '男性版' : '女性版'}</span>
@@ -427,7 +461,9 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
                 open={confirmingSexChange && visible} message={`更换将清空已作答的 ${completed} 题`}
                 onDismiss={dismissSexChange} onConfirm={clearSex} />}
             </div>
-            <div id={dimensionsId} data-disclosure-panel="" hidden={!dimensionsOpen} inert={!dimensionsOpen}>
+            <div ref={dimensionsPanelRef} id={dimensionsId} className="constitution-dimensions-panel" data-disclosure-panel=""
+              data-automatic-disclosure={dimensionsOverride === undefined || undefined}
+              hidden={!dimensionsOpen} inert={!dimensionsOpen} aria-hidden={!dimensionsOpen || undefined}>
               <div className="constitution-progress-grid" role="list" aria-label="九种体质作答进度">
                 {progress.dimensions.map((dimension) => <ConstitutionDimension key={dimension.id} dimension={dimension} />)}
               </div>
@@ -445,7 +481,9 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
             <ConstitutionAnswerList questions={questions} options={questionnaire.options} answers={answers}
               focusIndex={questionIndex < total ? questionIndex : 0} onEdit={editAnswer} />
           ) : showResult && assessment ? (
-            <ConstitutionResults assessment={assessment} context={context} reveal={revealResult}>{notes}</ConstitutionResults>
+            <ConstitutionResults assessment={assessment} context={context} reveal={revealResult}>
+              {context && <ConstitutionContextDetails context={context} />}
+            </ConstitutionResults>
           ) : question ? (
             <div className="constitution-question-screen" data-edition-entry={editionEntry || undefined} data-direction={direction} onKeyDownCapture={(event) => { if (event.key === 'ArrowLeft' || event.key === 'Backspace') questionKey(event); }} onKeyDown={questionKey}>
               <div className="constitution-question-header">

@@ -1,9 +1,9 @@
 import { test, expect, loadCurrent, scanAccessibility, waitForAnimations, screenshot, expectNoPersonalDataInUrl } from './fixtures.mjs';
 import { fillBirthDate, expectBirthComparison } from './birth-helpers.mjs';
-import { confirmConstitutionDestruction, expectConstitutionResults, chartDimensions } from './constitution-helpers.mjs';
+import { confirmConstitutionDestruction, expectConstitutionResults, chartDimensions, openConstitutionAnswerEdit } from './constitution-helpers.mjs';
 import { expectedMotionLevel, expectMotionDurations } from './motion-helpers.mjs';
 
-const ANSWER_HOLD_MS = 500;
+const ANSWER_HOLD_MS = 300;
 
 test('edition watermark travels down-left to fill the card on hover according to the motion setting', async ({ page, motionMode }) => {
   const editions = page.getByRole('radiogroup', { name: '量表所用性别' });
@@ -205,23 +205,31 @@ for (const input of ['keyboard', 'mouse']) for (const embedded of [false, true])
       else await scope.getByRole('radio', { name: new RegExp(`^${value} `) }).click();
     }
     const actions = page.locator('.panel-shell__actions');
-    const assessment = (await (await score).json()).data;
+    const firstScore = await score;
+    const assessment = (await firstScore.json()).data;
     const result = await expectConstitutionResults(page, assessment, scope);
     await expect(scope.locator('.constitution-decision h4')).toBeFocused();
     await expectReveal(page, motionMode, testInfo, 'first-submit-reveal', assessment);
     await expectMotionDurations(page, testInfo, 'M1-c-result-durations');
     const finalAnswer = (26 - 1) % 5 + 1;
-    await activate(page, page.getByRole('button', { name: '返回', exact: true }), input);
+    await openConstitutionAnswerEdit(page, 26, input === 'keyboard');
     await expect(scope.locator('.constitution-question-title')).toBeFocused();
-    await expect(form.locator('.constitution-position')).toHaveAttribute('aria-label', /当前第 26 题/);
+    await expect(form.locator('.constitution-question-number')).toHaveText('第 26 / 26 题');
     await expect(scope.getByRole('radio', { name: new RegExp(`^${finalAnswer} `) })).toBeChecked();
+    const revisedValue = finalAnswer % 5 + 1;
+    if (input === 'keyboard') await page.keyboard.press(String(revisedValue));
+    else await scope.getByRole('radio', { name: new RegExp(`^${revisedValue} `) }).click();
     await observeResult(page);
     const secondScore = page.waitForResponse(response => response.url().endsWith('/constitution/assess'));
-    if (input === 'keyboard') await page.keyboard.press(String(finalAnswer));
-    else await scope.getByRole('radio', { name: new RegExp(`^${finalAnswer} `) }).click();
-    expect((await (await secondScore).json()).data).toEqual(assessment);
+    await activate(page, actions.getByRole('button', { name: '保存并重新计分', exact: true }), input);
+    const revised = await secondScore;
+    const originalBody = firstScore.request().postDataJSON();
+    const lastId = Object.keys(originalBody.answers).at(-1);
+    expect(revised.request().postDataJSON()).toEqual({ ...originalBody, answers: { ...originalBody.answers, [lastId]: revisedValue } });
+    expect(revised.status()).toBe(200);
+    const revisedAssessment = (await revised.json()).data;
     await expect(result).toBeVisible();
-    await expectReveal(page, motionMode, testInfo, 'resubmit-reveal', assessment);
+    await expectReveal(page, motionMode, testInfo, 'resubmit-reveal', revisedAssessment);
     // Native history and the visible result tabs both retain the scored session.
     await page.goBack();
     await expect(page).toHaveURL(/\/yunqi\/current(?:\?motion=off)?$/);
@@ -239,7 +247,7 @@ for (const input of ['keyboard', 'mouse']) for (const embedded of [false, true])
     await activate(page, tabs.getByRole('link', { name: '体质量表', exact: true }), input);
     await expect(result).toBeVisible();
     await expect(result).toHaveAttribute('data-reveal', 'false');
-    await expect(result.locator('.constitution-bar-score')).toHaveText(chartDimensions(assessment).map(row => row.score.toFixed(1)));
+    await expect(result.locator('.constitution-bar-score')).toHaveText(chartDimensions(revisedAssessment).map(row => row.score.toFixed(1)));
     expect(diagnostics.requests.filter(request => request.url.endsWith('/constitution/assess'))).toHaveLength(2);
     const scan = await scanAccessibility(page);
     expect(scan.violations).toEqual([]);
@@ -433,7 +441,8 @@ test('M1-c off meets the answer hold and reverses, edits and destroys without an
       // must stop later listeners exactly as it does for a user.
       const key = { key: trigger === 'answer' ? '1' : 'Backspace', bubbles: true, cancelable: true };
       if (trigger === 'answer' || trigger === 'previous') document.querySelector('.constitution-question-title').dispatchEvent(new KeyboardEvent('keydown', key));
-      else [...document.querySelectorAll('button')].find(button => button.textContent.trim() === (trigger === 'destroy' ? '确认销毁' : '返回')).click();
+      else if (trigger === 'edit') document.querySelector('.constitution-answer-list li:last-child button').click();
+      else document.querySelector('[data-confirm-destroy]').click();
     }), { trigger, deadline: 2000 });
     (samples[trigger] ??= []).push(elapsed);
   }
@@ -460,13 +469,15 @@ test('M1-c off meets the answer hold and reverses, edits and destroys without an
   const result = page.getByRole('region', { name: '体质测评结果', exact: true });
   await expect(result).toBeVisible();
   for (let round = 0; round < 3; round += 1) {
+    await page.getByRole('button', { name: '核对作答', exact: true }).click();
+    await expect(page.getByRole('list', { name: '已作答题目', exact: true })).toBeVisible();
     await timed('edit');
-    await expect(position).toHaveAttribute('aria-label', /当前第 26 题/);
+    await expect(page.locator('.constitution-question-number')).toHaveText('第 26 / 26 题');
     if (round < 2) {
-      // Editing returns to the last question; re-answering it scores the edited answers.
-      await page.keyboard.press('1');
-      await expect(result).toBeVisible();
-    }
+      await page.keyboard.press(round === 0 ? '2' : '1');
+      await page.getByRole('button', { name: '保存并重新计分', exact: true }).click();
+    } else await page.getByRole('button', { name: '取消修改', exact: true }).click();
+    await expect(result).toBeVisible();
   }
   for (let round = 0; round < 3; round += 1) {
     if (round > 0) {

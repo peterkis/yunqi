@@ -258,7 +258,7 @@ describe('birth comparison assessment session', () => {
     await completeAssessment(user, await openAssessment(user));
     const result = await screen.findByRole('region', { name: '体质测评结果' });
     expect(screen.getByRole('button', { name: '核对作答' }).closest('.panel-shell__actions')).not.toBeNull();
-    await user.click(screen.getByRole('button', { name: '返回' }));
+    expect(screen.queryByRole('button', { name: /^返回$/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole('link', { name: '先天对照' }));
     await user.click(screen.getByRole('button', { name: '修改' }));
     expect(result).not.toBeVisible();

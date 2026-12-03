@@ -110,6 +110,13 @@ export async function answerConstitution(page, scope = page, { sex = '男', valu
   return request;
 }
 
+export async function openConstitutionAnswerEdit(page, questionNumber, keyboard = false) {
+  const activate = button => keyboard ? button.press('Enter') : button.click();
+  await activate(page.getByRole('button', { name: '核对作答', exact: true }));
+  const list = page.getByRole('list', { name: '已作答题目', exact: true });
+  await activate(list.getByRole('button', { name: new RegExp(`^第 ${questionNumber} 题`) }));
+}
+
 export async function confirmConstitutionDestruction(page, keyboard = false) {
   const confirm = page.getByRole('button', { name: '确认销毁', exact: true });
   await expect(page.getByRole('group', { name: '销毁本次答卷与结果？', exact: true })).toBeVisible();
@@ -148,19 +155,19 @@ export async function expectConstitutionResults(page, assessment, scope = page) 
     const [back, end] = await Promise.all([edit.boundingBox(), actions.getByRole('button', { name: '结束并销毁', exact: true }).boundingBox()]);
     return back && end ? back.x + back.width <= end.x : false;
   }).toBe(true);
-  const title = page.locator('.panel-shell__drilldown').getByRole('heading', { name: '体质测评结果', exact: true });
-  await expect(title).toBeVisible();
+  await expect(page.locator('.panel-shell__drilldown')).toHaveCount(0);
+  await expect(page.getByRole('main', { name: '体质测评结果', exact: true })).toBeVisible();
+  await expect(page).toHaveTitle('体质测评结果 · 运气通');
   const tabs = page.getByRole('navigation', { name: '工作台导航' });
   await expect(tabs.getByRole('link')).toHaveText(['当下运气', '先天对照', '体质量表']);
   await expect(tabs.getByRole('link', { name: '体质量表' })).toHaveAttribute('aria-current', 'page');
   await expect(tabs).toBeInViewport({ ratio: 1 });
-  const [navBox, titleBox] = await Promise.all([tabs.boundingBox(), title.boundingBox()]);
-  expect(navBox.y + navBox.height).toBeLessThanOrEqual(titleBox.y);
   await expect(page.locator('.constitution-sex-summary')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '更换', exact: true })).toHaveCount(0);
   await expect(scope.locator('.constitution-answer-form > .constitution-context')).toBeHidden();
-  const sexLabel = assessment.sex === 'male' ? '男性版' : '女性版';
-  await expect(result.locator('.constitution-source .constitution-meta')).toHaveText(`${sexLabel} · ${assessment.questionnaireId} · ${assessment.version}`);
+  await expect(result.locator('.constitution-source')).toHaveCount(0);
+  await expect(result.getByText(/^采用2025版国家标准/)).toHaveCount(0);
+  await expect(result.getByText('GB/T 46939-2025', { exact: true })).toHaveCount(0);
   await expect(result.locator('.constitution-result-navigation')).toHaveCount(0);
   await expectConstitutionTitle(result, assessment);
   await expect(result.getByRole('img')).toHaveCount(9);
@@ -203,11 +210,12 @@ export async function expectConstitutionDisclosures(scope, testInfo, result = fa
   const notes = scope.locator('.constitution-notes');
   await expect(notes).toHaveCount(1);
   const summaries = notes.locator(':scope > details > summary');
-  const hasBirthDetails = await notes.locator('.constitution-context-details').count();
+  const hasSnapshot = await notes.locator('.constitution-context-details').count();
   await expect(summaries).toHaveText([
-    ...(result ? ['判定说明与边界'] : []), '量表来源与适用说明', '精确时刻',
-    ...(hasBirthDetails ? ['本次对照快照与候选区间'] : []),
+    ...(result ? [] : ['量表来源与适用说明']),
+    ...(hasSnapshot ? ['本次对照快照与候选区间'] : []),
   ]);
+  await expect(notes.getByText('区间起点包含，终点不包含。', { exact: true })).toHaveCount(0);
   await expect(scope.locator('summary').filter({ hasText: /^本次量表版本$/ })).toHaveCount(0);
   await waitForAnimations(scope.page?.() ?? scope);
   await expect.poll(async () => {
@@ -355,8 +363,8 @@ export async function expectConstitutionTitle(result, assessment) {
       expect(Math.abs(title.y + title.height / 2 - tags.y - tags.height / 2)).toBeLessThanOrEqual(2);
     }
   }
-  await expect(result.getByText(assessment.summary, { exact: true })).toHaveCount(1);
-  await expect(result.getByText(assessment.boundaryNote, { exact: true })).toHaveCount(1);
+  await expect(result.getByText(assessment.summary, { exact: true })).toHaveCount(0);
+  await expect(result.getByText(assessment.boundaryNote, { exact: true })).toHaveCount(0);
 }
 
 /** F5 geometry and token checks, reused after selecting each visual theme. */
@@ -375,6 +383,23 @@ export async function expectConstitutionResultLayout(result, testInfo) {
   await expect(heading).toHaveCSS('font-weight', '700');
   await waitForAnimations(result.page());
   const metrics = await result.evaluate(element => {
+    const firstGlyph = node => {
+      const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+        const start = text.textContent.search(/\S/);
+        if (start === -1) continue;
+        range.setStart(text, start);
+        range.setEnd(text, start + 1);
+        return range.getBoundingClientRect();
+      }
+      throw new Error('No text to measure');
+    };
+    const dotOffset = dot => {
+      const marker = dot.getBoundingClientRect();
+      const glyph = firstGlyph(dot.nextElementSibling);
+      return marker.top + marker.height / 2 - glyph.top - glyph.height / 2;
+    };
     const color = (target, token) => {
       const swatch = document.createElement('span');
       swatch.style.backgroundColor = `var(${token})`;
@@ -385,8 +410,15 @@ export async function expectConstitutionResultLayout(result, testInfo) {
     };
     const plot = element.querySelector('.constitution-chart-plot').getBoundingClientRect();
     const track = element.querySelector('.constitution-bar-track').getBoundingClientRect();
+    const reference = element.querySelector('.constitution-reference-rows');
+    const balanced = element.querySelector('.constitution-balanced');
     return {
-      referenceRows: [...element.querySelectorAll('.constitution-reference-rows > div')].map(row => row.getBoundingClientRect().toJSON()),
+      referenceRows: [...reference.children].map(row => row.getBoundingClientRect().toJSON()),
+      referenceLabels: [...reference.querySelectorAll('dt')].map(label => label.getBoundingClientRect().left),
+      referenceValues: [...reference.querySelectorAll('dd')].map(value => value.getBoundingClientRect().left),
+      referenceDotOffsets: [...reference.querySelectorAll('.ds-element__dot')].map(dotOffset),
+      balancedLabelLeft: firstGlyph(balanced.querySelector('.constitution-bar-label')).left,
+      balancedNoteLeft: firstGlyph(balanced.querySelector('p')).left,
       guides: [...element.querySelectorAll('.constitution-chart-guide')].map(guide => ({
         ratio: (guide.getBoundingClientRect().left - track.left) / track.width,
         height: guide.getBoundingClientRect().height, plotHeight: plot.height,
@@ -413,8 +445,12 @@ export async function expectConstitutionResultLayout(result, testInfo) {
   metrics.referenceRows.forEach((row, i) => {
     expect(row.x).toBeCloseTo(metrics.referenceRows[0].x, 0);
     expect(row.width).toBeCloseTo(metrics.referenceRows[0].width, 0);
+    expect(metrics.referenceLabels[i]).toBeCloseTo(metrics.referenceLabels[0], 0);
+    expect(metrics.referenceValues[i]).toBeCloseTo(metrics.referenceValues[0], 0);
     if (i) expect(row.y).toBeGreaterThanOrEqual(metrics.referenceRows[i - 1].bottom - 1);
   });
+  for (const offset of metrics.referenceDotOffsets) expect(Math.abs(offset)).toBeLessThanOrEqual(1);
+  expect(metrics.balancedNoteLeft).toBeCloseTo(metrics.balancedLabelLeft, 0);
   expect(metrics.rows).toHaveLength(9);
   for (const row of metrics.rows) {
     expect(row.columns[0]).toBe(52);

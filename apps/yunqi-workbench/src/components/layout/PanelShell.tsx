@@ -53,7 +53,7 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
   const shellRef = useRef<HTMLDivElement>(null);
   const [summary, setSummary] = useState<PanelSummaryViewModel>();
   const [view, setView] = useState<PanelViewOptions>();
-  const title = view?.drilldown?.title ?? route.title;
+  const title = view?.title ?? view?.drilldown?.title ?? route.title;
   const viewActions = view?.actions ?? actions;
   const mainRef = useRef<HTMLElement>(null);
   const navigationRef = useRef<HTMLDivElement>(null);

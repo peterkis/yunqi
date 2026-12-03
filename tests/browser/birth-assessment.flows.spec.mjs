@@ -101,7 +101,7 @@ test('birth-linked birth assessment reads matching annual and period passages, s
   const context = page.getByRole('complementary', { name: '本次测评对照背景', exact: true });
   await expect(context).toBeVisible();
   await expect(context.locator('dd').first()).toContainText(data.current.facts.currentStep.guestQi);
-  await expect(session.locator('.constitution-time-details')).toHaveText('精确时刻区间起点包含，终点不包含。');
+  await expect(session.locator('.constitution-time-details')).toHaveCount(0);
   expect(diagnostics.requests.filter(request => request.url.endsWith('/constitution/questionnaire'))).toHaveLength(1);
   expect(diagnostics.requests.filter(request => request.url.endsWith('/constitution/assess'))).toHaveLength(0);
   expect(diagnostics.requests.filter(request => request.url.endsWith('/learning/current'))).toHaveLength(0);

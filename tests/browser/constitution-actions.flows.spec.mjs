@@ -1,7 +1,7 @@
 import { test, expect, screenshot, expectTypeScale, scanAccessibility, waitForAnimations } from './fixtures.mjs';
 import { fillBirthDate } from './birth-helpers.mjs';
 import { answerConstitution, constitutionResultValues, expectConstitutionAnswerLayout, expectConstitutionResults, expectConstitutionResultLayout, expectConstitutionDisclosures, expectConstitutionSegments, expectConstitutionMixedReference, confirmConstitutionDestruction, expectSnapshotInkAlignment } from './constitution-helpers.mjs';
-import { expectViewControls } from './visual-assertions.mjs';
+import { expectViewControls, samplePixels } from './visual-assertions.mjs';
 
 // Fixed answer vectors for the versioned male questionnaire, sent through the
 // real Service. Each run verifies its returned count; these are UI regressions,
@@ -12,6 +12,94 @@ const profiles = [
   { count: 6, title: '偏颇质兼夹', values: [4, 4, 2, 4, 4, 5, 4, 5, 4, 4, 4, 3, 3, 4, 2, 3, 3, 3, 4, 4, 2, 3, 2, 2, 2, 2] },
   { count: 7, title: '偏颇质兼夹', values: [1, 2, 2, 3, 5, 4, 3, 2, 5, 5, 4, 2, 3, 5, 3, 1, 5, 3, 3, 4, 1, 4, 5, 4, 4, 3] },
 ];
+
+async function expectDestroyCapsuleMotion(bar, button, row, testInfo) {
+  const motion = await bar.evaluate(element => {
+    getComputedStyle(element, '::before').transform;
+    const level = element.closest('[data-motion]').dataset.motion;
+    const track = element.getAnimations({ subtree: true }).find(animation =>
+      animation.transitionProperty === 'transform' && animation.effect.pseudoElement === '::before');
+    if (!track) return { level };
+    const duration = track.effect.getTiming().duration;
+    track.pause();
+    const frames = [0, .48, .76, 1].map(fraction => {
+      track.currentTime = duration * fraction;
+      const matrix = new DOMMatrixReadOnly(getComputedStyle(element, '::before').transform);
+      return { x: matrix.a, y: matrix.d };
+    });
+    track.finish();
+    return { level, duration, frames };
+  });
+  if (motion.level === 'full') {
+    expect(motion.duration).toBe(320);
+    const [origin, peak, settling, rest] = motion.frames;
+    expect(origin.x * row.width).toBeCloseTo(button.width, 0);
+    expect(origin.y * row.height).toBeCloseTo(button.height, 0);
+    expect(peak.x).toBeGreaterThan(1);
+    expect(peak.x).toBeLessThan(1.04);
+    expect(settling.x).toBeGreaterThan(1);
+    expect(settling.x).toBeLessThan(peak.x);
+    expect(rest).toEqual({ x: 1, y: 1 });
+  } else expect(motion.frames).toBeUndefined();
+  await testInfo.attach('destroy-capsule-frames', { body: JSON.stringify(motion), contentType: 'application/json' });
+}
+
+async function expectDecisionDetails(result, testInfo) {
+  const decision = result.getByRole('region', { name: '量表判定', exact: true });
+  const page = result.page();
+  await decision.scrollIntoViewIfNeeded();
+  const card = await decision.boundingBox();
+  const edgePng = await page.screenshot({ scale: 'css', clip: {
+    x: Math.round(card.x), y: Math.round(card.y + card.height / 2), width: 3, height: 1,
+  } });
+  const [edge, beside] = await samplePixels(page, edgePng, [[0, 0], [1, 0]]);
+  const difference = Math.max(...edge.map((channel, index) => Math.abs(channel - beside[index])));
+  expect(difference, 'The warm wash reaches the left edge continuously').toBeLessThanOrEqual(5);
+
+  const readTopLayout = () => decision.locator(':scope > header, :scope > .constitution-matched-types').evaluateAll(elements =>
+    elements.map(element => {
+      const box = element.getBoundingClientRect();
+      const parent = element.parentElement.getBoundingClientRect();
+      return [box.left - parent.left, box.top - parent.top, box.width, box.height].map(Math.round);
+    }));
+  const closedLayout = await readTopLayout();
+  const toggle = decision.getByRole('button', { name: '判定标准' });
+  await toggle.click();
+  const standards = decision.locator('.constitution-standards');
+  await expect(standards).toBeVisible();
+  await waitForAnimations(page);
+  expect(await readTopLayout()).toEqual(closedLayout);
+  const labelBottom = await decision.locator('.constitution-match-chip').last().evaluate(element => element.getBoundingClientRect().bottom);
+  const gap = (await standards.boundingBox()).y - labelBottom;
+  expect(gap).toBeCloseTo(12, 0);
+  await testInfo.attach('decision-edge-and-spacing', { body: JSON.stringify({ edge, beside, gap }), contentType: 'application/json' });
+
+  const bands = standards.locator('.constitution-standards__bands > div');
+  await expect(bands.locator('dt')).toHaveText(['<30', '≥30 且 <40', '≥40']);
+  await expect(bands.locator('dd')).toHaveText(['未达标', '倾向是', '判为是']);
+  const bandLayout = await bands.evaluateAll(elements => elements.map(element => ({
+    width: element.getBoundingClientRect().width,
+    thresholdTop: element.querySelector('dt').getBoundingClientRect().top,
+    labelTop: element.querySelector('dd').getBoundingClientRect().top,
+    color: getComputedStyle(element, '::before').backgroundColor,
+  })));
+  expect(new Set(bandLayout.map(band => band.color)).size).toBe(3);
+  for (const band of bandLayout) {
+    expect(Math.abs(band.width - bandLayout[0].width)).toBeLessThanOrEqual(1);
+    expect(band.thresholdTop).toBeCloseTo(bandLayout[0].thresholdTop, 0);
+    expect(band.labelTop).toBeCloseTo(bandLayout[0].labelTop, 0);
+  }
+  expect(await standards.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  if (page.viewportSize().width >= 400) {
+    const termTops = await standards.locator('.constitution-standards__formula > span').evaluateAll(terms =>
+      terms.map(term => term.getBoundingClientRect().top));
+    expect(termTops[0]).toBeCloseTo(termTops[1], 0);
+  }
+  await expectTypeScale(page, testInfo, 'decision-standards');
+  await testInfo.attach('decision-standards', { body: await standards.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+  await toggle.click();
+  await expect(standards).toBeHidden();
+}
 
 test('five scored matches highlight both leaders and show the two Dahan candidates in separate lines', async ({ page }, testInfo) => {
   await page.goto('/yunqi/birth');
@@ -80,6 +168,7 @@ test('five scored matches highlight both leaders and show the two Dahan candidat
 });
 
 test('constitution progress shows answered questions and keeps current dimensions in the grid', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 640 });
   await page.goto('/yunqi/constitution');
   await page.getByRole('radio', { name: '女性量表', exact: true }).click();
   const heading = page.locator('.constitution-question-title');
@@ -137,6 +226,7 @@ for (const [width, theme] of [[400, 'light'], [320, 'dark']]) {
     await trigger.click();
     const cancel = bar.getByRole('button', { name: '取消', exact: true });
     await expect(cancel).toBeFocused();
+    await expectDestroyCapsuleMotion(bar, lastButton, before.bar, testInfo);
     expect(await geometry()).toEqual(before);
     const confirm = bar.getByRole('button', { name: '确认销毁', exact: true });
     await expect(confirm).toBeInViewport({ ratio: 1 });
@@ -190,6 +280,8 @@ for (const theme of ['light', 'dark']) {
     const selectedFace = selected.locator('.ds-scale-option__face');
     await expect(selected).toBeChecked();
     const header = page.locator('.constitution-question-header');
+    const shadowColor = theme === 'dark' ? 'rgba(0, 0, 0, 0.42)' : 'rgba(42, 84, 70, 0.42)';
+    await expect(header).toHaveCSS('box-shadow', `${shadowColor} 0px 8px 22px -8px`);
     await expect(selectedFace).toHaveCSS('background-color', await header.evaluate(element => getComputedStyle(element).backgroundColor));
     await expect(selectedFace).toHaveCSS('color', await header.evaluate(element => getComputedStyle(element).color));
     await page.keyboard.press('Tab');
@@ -238,6 +330,7 @@ for (const embedded of [false, true]) {
       const narrowTendency = embedded && profile.count === 6;
       if (narrowTendency) await page.setViewportSize({ width: 320, height: 640 });
       const result = await expectConstitutionResults(page, data);
+      await expect(result.locator('.constitution-balanced > .constitution-meta')).toHaveCSS('text-align', 'start');
       if (narrowTendency) {
         const count = await result.locator('.constitution-match-count').boundingBox();
         const tag = await result.getByText('气郁 倾向', { exact: true }).boundingBox();
@@ -246,6 +339,7 @@ for (const embedded of [false, true]) {
       }
       if (profile.count === 1) expect(data.tendencyTypes).toEqual(['qi_stagnation', 'special_diathesis']);
       await expectConstitutionResultLayout(result, testInfo);
+      if (profile.count === 2 || profile.count === 7 || narrowTendency) await expectDecisionDetails(result, testInfo);
       await expectConstitutionDisclosures(page, testInfo, true);
       await expectConstitutionSegments(result);
       if (profile.count === 7) await expectConstitutionMixedReference(result, testInfo);
@@ -280,7 +374,11 @@ for (const embedded of [false, true]) {
       await screenshot(page, testInfo, `${embedded ? 'birth' : 'standalone'}-${profile.count}-matches-edit`);
       await page.getByRole('button', { name: '取消修改', exact: true }).click();
       await expect(actions.getByRole('button', { name: '核对作答', exact: true })).toBeFocused();
-      await actions.getByRole('button', { name: '结束并销毁', exact: true }).click();
+      const bar = actions.locator('.constitution-actions');
+      const trigger = bar.getByRole('button', { name: '结束并销毁', exact: true });
+      const [buttonBox, rowBox] = await Promise.all([trigger.boundingBox(), bar.boundingBox()]);
+      await trigger.click();
+      if (profile.count === 7) await expectDestroyCapsuleMotion(bar, buttonBox, rowBox, testInfo);
       await confirmConstitutionDestruction(page);
       await expect(page).toHaveURL(/\/yunqi\/constitution(?:\?motion=off)?$/);
       await expect(page.getByRole('radio', { name: '男性量表', exact: true })).toBeFocused();

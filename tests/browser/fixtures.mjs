@@ -236,7 +236,7 @@ export async function expectCompactTimes(page, { birthTime } = {}) {
     await expect(page.getByRole('group', { name: '出生资料摘要' })).toContainText(birthTime);
   }
   const snapshot = await page.getByRole('main').evaluate((main, birthTime) => {
-    const technical = element => element.closest('.current-technical, .birth-technical, .drilldown-technical, .constitution-time-details');
+    const technical = element => element.closest('.current-technical, .birth-technical, .drilldown-technical');
     const text = [];
     const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {

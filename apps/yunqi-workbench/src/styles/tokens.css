@@ -63,6 +63,7 @@
   --constitution-answer-radius: 13px;
   --constitution-answer-hover-shadow: 0 8px 22px -6px rgba(42,84,70,0.13);
   --constitution-answer-confirm-shadow: 0 8px 20px -6px rgba(42,84,70,0.36);
+  --constitution-question-shadow: 0 8px 22px -8px rgba(42,84,70,0.42);
   --constitution-answer-face-duration: 200ms;
   --constitution-answer-dot-stagger: 20ms;
   --constitution-answer-title-motion: 728ms;
@@ -254,6 +255,7 @@
   --motion-ease-out-cubic: cubic-bezier(0.333333, 1, 0.666667, 1);
   --motion-ease-in-out-cubic: linear(0, 0.000015, 0.000122, 0.000412, 0.000977, 0.001907, 0.003296, 0.005234, 0.007812, 0.011124, 0.015259, 0.020309, 0.026367, 0.033524, 0.04187, 0.051498, 0.0625, 0.074966, 0.088989, 0.10466, 0.12207, 0.141312, 0.162476, 0.185654, 0.210938, 0.238419, 0.268188, 0.300339, 0.334961, 0.372147, 0.411987, 0.454575, 0.5, 0.545425, 0.588013, 0.627853, 0.665039, 0.699661, 0.731812, 0.761581, 0.789062, 0.814346, 0.837524, 0.858688, 0.87793, 0.89534, 0.911011, 0.925034, 0.9375, 0.948502, 0.95813, 0.966476, 0.973633, 0.979691, 0.984741, 0.988876, 0.992188, 0.994766, 0.996704, 0.998093, 0.999023, 0.999588, 0.999878, 0.999985, 1);
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-destroy-expand: linear(0, 0.193 8%, 0.519 16%, 0.783 24%, 0.94 32%, 1.011 40%, 1.031 48%, 1.028 55%, 1.017 64%, 1.005 76%, 1 88%, 1);
   --ease-exit: cubic-bezier(0.3, 0, 1, 1);
   --ease-linear: linear;
   --motion-distance: 6px;
@@ -323,6 +325,7 @@
   --constitution-answer-radius: 13px;
   --constitution-answer-hover-shadow: 0 8px 22px -6px rgba(42,84,70,0.13);
   --constitution-answer-confirm-shadow: 0 8px 20px -6px rgba(42,84,70,0.36);
+  --constitution-question-shadow: 0 8px 22px -8px rgba(0,0,0,0.42);
   --constitution-answer-face-duration: 200ms;
   --constitution-answer-dot-stagger: 20ms;
   --constitution-answer-title-motion: 728ms;
@@ -514,6 +517,7 @@
   --motion-ease-out-cubic: cubic-bezier(0.333333, 1, 0.666667, 1);
   --motion-ease-in-out-cubic: linear(0, 0.000015, 0.000122, 0.000412, 0.000977, 0.001907, 0.003296, 0.005234, 0.007812, 0.011124, 0.015259, 0.020309, 0.026367, 0.033524, 0.04187, 0.051498, 0.0625, 0.074966, 0.088989, 0.10466, 0.12207, 0.141312, 0.162476, 0.185654, 0.210938, 0.238419, 0.268188, 0.300339, 0.334961, 0.372147, 0.411987, 0.454575, 0.5, 0.545425, 0.588013, 0.627853, 0.665039, 0.699661, 0.731812, 0.761581, 0.789062, 0.814346, 0.837524, 0.858688, 0.87793, 0.89534, 0.911011, 0.925034, 0.9375, 0.948502, 0.95813, 0.966476, 0.973633, 0.979691, 0.984741, 0.988876, 0.992188, 0.994766, 0.996704, 0.998093, 0.999023, 0.999588, 0.999878, 0.999985, 1);
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-destroy-expand: linear(0, 0.193 8%, 0.519 16%, 0.783 24%, 0.94 32%, 1.011 40%, 1.031 48%, 1.028 55%, 1.017 64%, 1.005 76%, 1 88%, 1);
   --ease-exit: cubic-bezier(0.3, 0, 1, 1);
   --ease-linear: linear;
   --motion-distance: 6px;

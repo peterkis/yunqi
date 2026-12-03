@@ -1,12 +1,27 @@
 /* M1-c: all content is visible without motion support. Only entry styles or
    optional decorative keyframes supply a starting appearance. */
-[data-motion="full"] .constitution-actions::before { transition: clip-path var(--motion-base) var(--ease-standard); }
+[data-motion="full"] .constitution-actions::before {
+  transition: opacity var(--motion-fast) var(--ease-linear);
+}
+/* The closed capsule tracks its trigger immediately, including after remounting. */
+[data-motion="full"] .constitution-actions[data-confirming]::before {
+  transition: transform var(--motion-emphasis) var(--ease-standard), opacity var(--motion-fast) var(--ease-linear);
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  [data-motion="full"] .constitution-actions[data-confirming]::before { transition-timing-function: var(--ease-destroy-expand), var(--ease-linear); }
+}
 :is([data-motion="full"], [data-motion="reduced"]) .constitution-actions .ds-button { transition: background-color var(--motion-fast) var(--ease-standard); }
 :is([data-motion="full"], [data-motion="reduced"]) .constitution-actions__state { transition: opacity var(--motion-fast) var(--ease-linear); }
 @starting-style {
   :is([data-motion="full"], [data-motion="reduced"]) .constitution-actions__state { opacity: 0; }
 }
 .retained-session:not([hidden]) { display: contents; }
+[data-motion="full"] .constitution-dimensions-panel[data-disclosure-panel] { transition-property: block-size, opacity, visibility; }
+/* Automatic fit takes effect before framing the question. */
+[data-motion] .constitution-dimensions-panel[data-automatic-disclosure] { transition: none; }
+@starting-style {
+  [data-motion] .constitution-dimensions-panel[data-disclosure-panel]:not([hidden]) { block-size: auto; opacity: 1; }
+}
 .theme-root[data-motion] .constitution-question-screen .ds-scale-option { transition: none; transform: none; }
 .theme-root[data-motion] .constitution-question-screen .ds-scale-option__key { transition: none; }
 .theme-root[data-motion] .constitution-question-screen .ds-scale-option[aria-checked="true"]:active { background: transparent; }

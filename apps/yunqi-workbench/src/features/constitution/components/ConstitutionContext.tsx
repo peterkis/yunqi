@@ -53,20 +53,16 @@ export function ConstitutionContext({ context, children }: { readonly context?: 
 export function ConstitutionContextDetails({ context }: { readonly context?: ConstitutionContextViewModel }) {
   if (!context) return null;
   const { birth } = context;
-  return <>
-      <details className="constitution-disclosure constitution-time-details">
-        <MoreRowSummary>精确时刻</MoreRowSummary>
-        <p>区间起点包含，终点不包含。</p>
-      </details>
-      <details className="constitution-disclosure constitution-context-details">
-        <MoreRowSummary>本次对照快照与候选区间</MoreRowSummary>
-        <div className="constitution-snapshots">
-          <ConstitutionSnapshotCard kind="current" facts={context.current} />
-          {!birth && <p>尚未填写先天对照，暂无出生候选区间。</p>}
-          {birth?.ambiguous && <p>出生归属待核对，所有候选共用一份答卷，分别保留供医师参照。</p>}
-          {birth?.candidates.map(candidate => <ConstitutionSnapshotCard key={candidate.label} kind="birth" facts={candidate}
-            precision={birth.precision} ambiguous={birth.ambiguous} />)}
-        </div>
-      </details>
-    </>;
+  return (
+    <details className="constitution-disclosure constitution-context-details">
+      <MoreRowSummary>本次对照快照与候选区间</MoreRowSummary>
+      <div className="constitution-snapshots">
+        <ConstitutionSnapshotCard kind="current" facts={context.current} />
+        {!birth && <p>尚未填写先天对照，暂无出生候选区间。</p>}
+        {birth?.ambiguous && <p>出生归属待核对，所有候选共用一份答卷，分别保留供医师参照。</p>}
+        {birth?.candidates.map(candidate => <ConstitutionSnapshotCard key={candidate.label} kind="birth" facts={candidate}
+          precision={birth.precision} ambiguous={birth.ambiguous} />)}
+      </div>
+    </details>
+  );
 }

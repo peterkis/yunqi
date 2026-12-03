@@ -1,6 +1,6 @@
 import { test, expect, loadCurrent, expectTypeScale, scanAccessibility, waitForAnimations } from './fixtures.mjs';
 import { fillBirthDate, expectBirthComparison } from './birth-helpers.mjs';
-import { answerConstitution, expectConstitutionResults, constitutionResultValues, confirmConstitutionDestruction } from './constitution-helpers.mjs';
+import { answerConstitution, expectConstitutionResults, constitutionResultValues, confirmConstitutionDestruction, openConstitutionAnswerEdit } from './constitution-helpers.mjs';
 import { expectedMotionLevel, expectMotionCopy, expectMotionDurations, expectImmediateFocusRing, expectIndicatorAligned, observeViewTransitions, observeOffAction } from './motion-helpers.mjs';
 
 test('accessibility animation gate observes completion and times out on paused motion', async ({ page }) => {
@@ -121,9 +121,10 @@ test('motion matrix preserves current, drilldown, birth, scoring, edit, destruct
   await expectTypeScale(page, testInfo, 'motion-result');
   const scan = await scanAccessibility(page);
   expect(scan.violations).toEqual([]);
-  await page.getByRole('button', { name: '返回', exact: true }).press('Enter');
+  await openConstitutionAnswerEdit(page, 26, true);
   await expect(session.locator('.constitution-question-title')).toBeFocused();
-  await page.keyboard.press(String(constitutionResultValues[25]));
+  await page.keyboard.press(String(constitutionResultValues[25] % 5 + 1));
+  await actions.getByRole('button', { name: '保存并重新计分', exact: true }).press('Enter');
   await expect(session.locator('.constitution-decision h4')).toBeFocused();
   await actions.getByRole('button', { name: '结束并销毁', exact: true }).press('Enter');
   await confirmConstitutionDestruction(page, true);
