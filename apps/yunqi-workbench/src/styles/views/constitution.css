@@ -729,7 +729,7 @@
 .constitution-answer-list button {
   display: grid; align-items: center; grid-template-columns: max-content minmax(0, 1fr) max-content var(--space-4);
   width: 100%; min-height: var(--option-height); gap: var(--space-2); padding: var(--space-2) 0;
-  background: transparent; border: 0; text-align: start; color: var(--ink-primary); font: inherit;
+  background: transparent; border: 0; text-align: start; color: var(--ink-primary); font: inherit; cursor: pointer;
 }
 .constitution-answer-list button:hover { background: var(--surface-sunken); }
 .constitution-answer-list strong { color: var(--accent); font-size: var(--ts-small); }

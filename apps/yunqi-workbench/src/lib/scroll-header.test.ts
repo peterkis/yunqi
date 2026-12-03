@@ -3,12 +3,13 @@ import { attachScrollHeader } from './scroll-header';
 
 afterEach(() => { document.body.replaceChildren(); vi.unstubAllGlobals(); });
 
-it('measures both navigation rows, follows restored scroll and detaches on collapse', () => {
+it('measures the navigation and scrollbar gutter, follows restored scroll and detaches on collapse', () => {
   document.body.innerHTML = '<section><nav></nav><main></main></section>';
   const main = document.querySelector('main')!;
   const navigation = document.querySelector('nav')!;
   const shell = main.parentElement!;
   let height = 50;
+  let contentWidth = 400;
   let resized!: () => void;
   const observe = vi.fn();
   const disconnect = vi.fn();
@@ -18,20 +19,29 @@ it('measures both navigation rows, follows restored scroll and detaches on colla
     disconnect = disconnect;
   });
   Object.defineProperty(navigation, 'offsetHeight', { get: () => height });
+  Object.defineProperties(main, {
+    offsetWidth: { value: 400 },
+    clientWidth: { get: () => contentWidth },
+  });
   main.scrollTop = 100;
   const detach = attachScrollHeader(main, navigation);
   expect(observe).toHaveBeenCalledWith(navigation);
+  expect(observe).toHaveBeenCalledWith(main);
   expect(shell).toHaveAttribute('data-header-glass');
   expect(shell.style.getPropertyValue('--panel-navigation-height')).toBe('50px');
+  expect(shell.style.getPropertyValue('--panel-scrollbar-gutter')).toBe('');
   height = 102;
+  contentWidth = 394;
   resized();
   expect(shell.style.getPropertyValue('--panel-navigation-height')).toBe('102px');
+  expect(shell.style.getPropertyValue('--panel-scrollbar-gutter')).toBe('6px');
   main.scrollTop = 0;
   main.dispatchEvent(new Event('scroll'));
   expect(shell).not.toHaveAttribute('data-header-glass');
   detach();
   expect(disconnect).toHaveBeenCalledOnce();
   expect(shell.style.getPropertyValue('--panel-navigation-height')).toBe('');
+  expect(shell.style.getPropertyValue('--panel-scrollbar-gutter')).toBe('');
   main.scrollTop = 1;
   main.dispatchEvent(new Event('scroll'));
   expect(shell).not.toHaveAttribute('data-header-glass');

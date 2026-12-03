@@ -368,7 +368,29 @@ for (const embedded of [false, true]) {
       const list = page.getByRole('list', { name: '已作答题目' });
       await expect(list.getByRole('button')).toHaveCount(26);
       await expect(list.getByRole('button').first()).toBeFocused();
-      await list.getByRole('button', { name: /^第 4 题/ }).click();
+      const reviewContent = page.getByRole('main', { name: '核对作答', exact: true });
+      await reviewContent.evaluate(content => { content.scrollTop = 72; });
+      await expect(page.locator('#yunqi-panel')).toHaveAttribute('data-header-glass', '');
+      const scrollLane = await reviewContent.evaluate(content => {
+        const toolbar = content.previousElementSibling.querySelector('.panel-shell__drilldown');
+        const { top, bottom, right: toolbarRight } = toolbar.getBoundingClientRect();
+        const { right } = content.getBoundingClientRect();
+        const gutterWidth = content.offsetWidth - content.clientWidth;
+        const y = (top + bottom) / 2;
+        const offsets = [0.5, Math.max(0.5, gutterWidth - 0.5)];
+        const covered = offsets.some(offset => document.elementFromPoint(right - offset, y)?.closest('.panel-shell__navigation'));
+        return { scrollable: content.scrollHeight > content.clientHeight, gutterWidth, clearance: right - toolbarRight, covered };
+      });
+      await testInfo.attach('constitution-review-scrollbar', { body: JSON.stringify(scrollLane), contentType: 'application/json' });
+      if (scrollLane.gutterWidth > 0) {
+        await testInfo.attach('constitution-review-scrollbar-view', { body: await page.screenshot({ scale: 'css' }), contentType: 'image/png' });
+      }
+      expect(scrollLane).toMatchObject({ scrollable: true, covered: false });
+      expect(scrollLane.clearance).toBeGreaterThanOrEqual(Math.max(1, scrollLane.gutterWidth));
+      const fourthAnswer = list.getByRole('button', { name: /^第 4 题/ });
+      await fourthAnswer.hover();
+      await expect(fourthAnswer).toHaveCSS('cursor', 'pointer');
+      await fourthAnswer.click();
       await expect(page.locator('.constitution-question-title')).toBeFocused();
       await expect(page.locator('.constitution-question-number')).toHaveText('第 4 / 26 题');
       await screenshot(page, testInfo, `${embedded ? 'birth' : 'standalone'}-${profile.count}-matches-edit`);

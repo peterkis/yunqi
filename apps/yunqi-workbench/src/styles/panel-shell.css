@@ -113,6 +113,15 @@
   padding-inline: var(--space-4);
   pointer-events: auto;
 }
+/* Keep review navigation clear of the native scrollbar. The safe padding
+   absorbs the inset so the controls keep their horizontal alignment. */
+.panel-shell[data-route="/yunqi/constitution"][data-header-glass] > .panel-shell__navigation:has(.panel-shell__drilldown) {
+  --review-scrollbar-inset: var(--panel-scrollbar-gutter, var(--space-4));
+  margin-inline-end: var(--review-scrollbar-inset);
+}
+.panel-shell__nav-surface > :is(.panel-shell__tabs, .panel-shell__drilldown) {
+  padding-inline-end: max(0px, calc(var(--space-4) - var(--review-scrollbar-inset, 0px)));
+}
 /* Equal margin/padding preserve the first row, its scroll offset and the
    scroll limit as the native scrollport extends behind the fixed chrome. */
 .panel-shell[data-header-glass] .panel-shell__content {
