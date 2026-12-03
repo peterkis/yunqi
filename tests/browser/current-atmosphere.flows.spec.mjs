@@ -136,14 +136,12 @@ test('golden fusion uses the fixed balanced strength, live care and real progres
   const root = currentRoot(page);
   await expect(root).toHaveAttribute('data-current-fusion', '');
   await expect(root).toHaveCSS('--fusion-amplitude', '1');
-  await expect(root).toHaveCSS('--fusion-golden-strength', '0.7');
   await expect(root).toHaveAttribute('data-fusion-awake', 'true');
   await expect(root).toHaveAttribute('data-fusion-running', String(motionMode === 'full'));
   await expect(page.getByRole('combobox', { name: '观感方案' })).toHaveCount(0);
   await expect(page.getByRole('radiogroup', { name: '动效幅度' })).toHaveCount(0);
   await expect(page.getByRole('group', { name: '时辰天光预览' })).toHaveCount(0);
-  await expect(page.locator('.fusion-breath')).toHaveCount(2);
-  for (const glow of await page.locator('.fusion-breath').all()) await expect(glow).toHaveCSS('opacity', '0.52325');
+  await expect(page.locator('.fusion-breath-field, .fusion-breath')).toHaveCount(0);
   await expect(page.locator('.fusion-orbit')).toHaveCount(1);
   await expect(page.locator('.fusion-solar-tick')).toHaveCount(24);
   await expect(page.locator('.fusion-particle')).toHaveCount(0);
@@ -379,6 +377,157 @@ test('annotated annual metadata and tooltip keep first-line alignment at both pa
   }
 });
 
+test('a two-line dial tooltip fits its longest text group at both panel heights', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 400, height: 860 });
+  const data = await loadAtmosphere(page);
+  await page.evaluate(() => document.fonts.ready);
+  const tooltip = page.getByRole('tooltip');
+  const expectTightPill = async () => {
+    await expect(tooltip).toHaveAttribute('data-stacked', '');
+    const paddingDifference = await tooltip.evaluate(node => {
+      const rowWidths = [...node.querySelectorAll('.fusion-dial-tooltip__group')].map(group => group.getBoundingClientRect().width);
+      const padding = parseFloat(getComputedStyle(node).paddingInlineStart) + parseFloat(getComputedStyle(node).paddingInlineEnd);
+      return Math.abs(node.getBoundingClientRect().width - Math.max(...rowWidths) - padding);
+    });
+    expect(paddingDifference).toBeLessThanOrEqual(0.5);
+  };
+
+  // Keep the same focused tooltip open while crossing the short-panel breakpoint.
+  await ringHit(page, 'qi', 2).focus();
+  await expectInspection(page, 'qi', data.facts.sixQi.steps[1]);
+  await expect(tooltip).not.toHaveAttribute('data-stacked', '');
+  await page.setViewportSize({ width: 400, height: 640 });
+  await expectTightPill();
+  await page.setViewportSize({ width: 400, height: 860 });
+  await expect(tooltip).not.toHaveAttribute('data-stacked', '');
+
+  // The long third five-movement interval already wraps at the normal panel height.
+  await hoverRing(page, 'movement', 3);
+  await expectInspection(page, 'movement', data.movements[2]);
+  await expectTightPill();
+  await capture(page, testInfo, 'tight-movement-tooltip');
+});
+
+test('tooltip dots align with the painted Chinese labels on one and two lines', async ({ page }, testInfo) => {
+  const data = await loadAtmosphere(page);
+  await page.evaluate(() => document.fonts.ready);
+  const tooltip = page.getByRole('tooltip');
+  for (const height of [860, 640]) {
+    await page.mouse.move(1, 1);
+    await page.setViewportSize({ width: 400, height });
+    await hoverRing(page, 'qi', 1);
+    await expectInspection(page, 'qi', data.facts.sixQi.steps[0]);
+    if (height === 640) await expect(tooltip).toHaveAttribute('data-stacked', '');
+    else await expect(tooltip).not.toHaveAttribute('data-stacked', '');
+    await waitForAnimations(page);
+    const screenshot = await tooltip.screenshot({ scale: 'css', path: testInfo.outputPath(`aligned-tooltip-${height}.png`) });
+    const centers = await tooltip.evaluate(async (node, encoded) => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + encoded;
+      await image.decode();
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const origin = node.getBoundingClientRect();
+      const background = getComputedStyle(node).backgroundColor.match(/\d+/g).map(Number);
+
+      function inkCenter(element) {
+        const rect = element.getBoundingClientRect();
+        const x = Math.round(rect.left - origin.left);
+        const y = Math.floor(rect.top - origin.top);
+        const width = Math.round(rect.right - origin.left) - x;
+        const rows = Math.ceil(rect.bottom - origin.top) - y;
+        const pixels = ctx.getImageData(x, y, width, rows).data;
+        const inkRows = [];
+        for (let offset = 0; offset < pixels.length; offset += 4) {
+          const difference = background.reduce((sum, channel, index) => sum + Math.abs(channel - pixels[offset + index]), 0);
+          if (difference > 81) inkRows.push(y + Math.floor(offset / 4 / width));
+        }
+        if (!inkRows.length) throw new Error(`No painted pixels for ${element.outerHTML}`);
+        return (inkRows[0] + inkRows.at(-1)) / 2;
+      }
+
+      return {
+        phase: inkCenter(node.querySelector('.fusion-dial-tooltip__phase')),
+        markers: [...node.querySelectorAll('.ds-element__dot')].map(dot => ({
+          text: dot.nextElementSibling.textContent,
+          dot: inkCenter(dot),
+          label: inkCenter(dot.nextElementSibling),
+        })),
+      };
+    }, screenshot.toString('base64'));
+    expect(centers.markers).toHaveLength(2);
+    for (const { text, dot, label } of centers.markers) {
+      expect.soft(Math.abs(dot - label), `${height}px ${text}: dot ${dot}, label ${label}`).toBeLessThanOrEqual(0.5);
+      if (height === 860) expect.soft(Math.abs(centers.phase - label), 'Phase and labels share the same row center').toBeLessThanOrEqual(0.5);
+    }
+  }
+});
+
+test('ring hover keeps its tint and tracks adjacent sectors under the tooltip', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  const data = await loadAtmosphere(page);
+  const tooltip = page.getByRole('tooltip');
+  const dial = await ringHit(page, 'qi', 1).boundingBox();
+  const left = dial.x + dial.width * 111 / 240;
+  const right = dial.x + dial.width * 129 / 240;
+  const top = dial.y + dial.height * 29 / 240;
+  await page.mouse.move(right, top);
+  await expectInspection(page, 'qi', data.facts.sixQi.steps[0]);
+  await waitForAnimations(page);
+  const pill = await tooltip.boundingBox();
+  expect(left).toBeGreaterThan(pill.x);
+  expect(left).toBeLessThan(pill.x + pill.width);
+  expect(top).toBeGreaterThan(pill.y);
+  expect(top).toBeLessThan(pill.y + pill.height);
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.dataset.index, { x: left, y: top })).toBe('6');
+
+  const outer = sector(page, 'qi', 1);
+  await expect(outer).toHaveCSS('filter', 'none');
+  await expect(outer.locator('.fusion-sector__shape')).toHaveCSS('fill', 'rgb(186, 198, 192)');
+  await page.mouse.move(left, top);
+  await expectInspection(page, 'qi', data.facts.currentStep);
+  await expect(sector(page, 'qi', 6).locator('.current-wheel-reveal')).toHaveCSS('stroke', 'rgb(29, 66, 54)');
+  await expect(outer).toHaveCSS('opacity', '0.62');
+
+  await hoverRing(page, 'movement', 3);
+  await expectInspection(page, 'movement', data.movements[2]);
+  await expect(sector(page, 'movement', 3).locator('.fusion-sector__shape')).toHaveCSS('fill', 'rgb(207, 223, 235)');
+  await expect(outer.locator('.fusion-sector__shape')).toHaveCSS('fill', 'rgb(205, 215, 210)');
+  await expect(outer).toHaveCSS('opacity', '1');
+  await hoverRing(page, 'movement', 5);
+  await expectInspection(page, 'movement', data.currentMovement);
+  await expect(sector(page, 'movement', 5).locator('.current-wheel-reveal')).toHaveCSS('stroke', 'rgb(20, 53, 82)');
+});
+
+test('tooltip dots use a distinct high-contrast palette in both themes', async ({ page }, testInfo) => {
+  await loadAtmosphere(page);
+  const tooltip = page.getByRole('tooltip');
+  const evidence = {};
+  for (const theme of ['light', 'dark']) {
+    if (theme === 'dark') await page.getByRole('button', { name: '切换至深色主题', exact: true }).click();
+    await expect(page.locator('.theme-root')).toHaveAttribute('data-theme', theme);
+    const colors = new Map();
+    for (const [kind, index] of [['qi', 2], ['movement', 3], ['movement', 5]]) {
+      await ringHit(page, kind, index).focus();
+      await expect(tooltip).toBeVisible();
+      for (const dot of await tooltip.locator('.ds-element__dot').all()) {
+        const { metal, color, background, shadow } = await dot.evaluate(node => {
+          const { color, backgroundColor, boxShadow } = getComputedStyle(node);
+          return { metal: node.classList.contains('ds-element__dot--metal'), color, background: backgroundColor, shadow: boxShadow };
+        });
+        expect(background).toBe(metal ? 'rgba(0, 0, 0, 0)' : color);
+        if (metal) expect(shadow).toContain('inset');
+        colors.set(color, await expectTextContrast(dot, '.fusion-dial-tooltip'));
+      }
+    }
+    expect(colors.size).toBe(5);
+    evidence[theme] = Object.fromEntries(colors);
+    await capture(page, testInfo, `tooltip-palette-${theme}`);
+  }
+  await testInfo.attach('tooltip-dot-contrast', { body: JSON.stringify(evidence, null, 2), contentType: 'application/json' });
+});
+
 test('route, collapse, simulated blur and simulated hidden states suspend decorative work and live queries', async ({ page, motionMode, diagnostics }, testInfo) => {
   testInfo.annotations.push({ type: 'scope', description: 'Browser blur/visibility events are synthetic lifecycle checks, not native Windows focus evidence.' });
   await page.clock.install();
@@ -527,6 +676,12 @@ test('focused current cards resolve fresh real service entities after qi and mov
 test('dark resonance and ring readouts retain readable metadata in every active surface', async ({ page }, testInfo) => {
   await loadAtmosphere(page);
   await page.getByRole('button', { name: '切换至深色主题', exact: true }).click();
+  await expect(page.locator('.theme-root')).toHaveAttribute('data-theme', 'dark');
+  const annual = page.locator('.current-overview__annual > .ds-info-card');
+  const period = page.getByRole('region', { name: '当下所处的气与运', exact: true });
+  const cardBackground = await period.evaluate(node => getComputedStyle(node).backgroundColor);
+  await expect(annual).toHaveCSS('background-color', cardBackground);
+  await expect(page.locator('.fusion-progress-dot').first()).toHaveCSS('stroke', cardBackground);
   for (const state of ['annual', 'current', 'ring']) {
     if (state === 'annual') await page.locator('.fusion-annual-value').first().hover();
     if (state === 'current') await page.getByRole('region', { name: '当步气', exact: true }).hover();

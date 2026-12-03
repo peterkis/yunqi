@@ -31,7 +31,7 @@ describe('golden fusion and the service hour', () => {
     expect(screen.queryByRole('combobox', { name: '观感方案' })).toBeNull();
     expect(screen.queryByRole('radiogroup', { name: '动效幅度' })).toBeNull();
     expect(screen.queryByRole('group', { name: '时辰天光预览' })).toBeNull();
-    expect(container.querySelectorAll('.fusion-breath')).toHaveLength(2);
+    expect(container.querySelector('.fusion-breath-field, .fusion-breath')).toBeNull();
     expect(container.querySelectorAll('.fusion-solar-tick')).toHaveLength(24);
     expect(container.querySelectorAll('.fusion-particle')).toHaveLength(0);
     expect(container.querySelector('.fusion-care')).toHaveTextContent('午时');

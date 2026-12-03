@@ -2,8 +2,6 @@ import { expect } from '@playwright/test';
 
 // Independent acceptance values from the approved current-page design.
 export const fusionLoopRules = {
-  'fusion-breathe-primary': { duration: 9000, token: '--fusion-breathe-duration' },
-  'fusion-breathe-secondary': { duration: 9000, token: '--fusion-breathe-duration', delay: -4500, delayToken: '--fusion-breathe-offset' },
   'fusion-orbit': { duration: 120000, token: '--fusion-orbit-duration' },
   'fusion-pulse': { duration: 2800, token: '--fusion-pulse-duration' },
 };
@@ -57,10 +55,7 @@ export function readFusionLoopSnapshot({ rules, settledOnly = false }) {
     if (!rule || !owner) return undefined;
     const base = milliseconds(style.getPropertyValue(rule.token));
     if (!sameTime(base, rule.duration)) fail(record, 'Loop duration token differs from the approved design');
-    if (rule.delayToken && !sameTime(milliseconds(style.getPropertyValue(rule.delayToken)), rule.delay)) {
-      fail(record, 'Secondary breathing offset differs from the approved design');
-    }
-    return { ...owner, duration: rule.duration, delay: rule.delay };
+    return { ...owner, duration: rule.duration };
   }
 
   for (const animation of animations.filter(isCandidate)) {
@@ -76,7 +71,6 @@ export function readFusionLoopSnapshot({ rules, settledOnly = false }) {
     if (timing.iterations !== Infinity) fail(record, 'An approved ambient loop must have infinite iterations');
     if (spec && !sameTime(record.duration, spec.duration)) fail(record, 'Actual loop duration differs from its design budget');
     if (spec && animation.playState !== spec.playState) fail(record, 'Actual loop play state differs from its owner');
-    if (spec?.delay !== undefined && !sameTime(timing.delay, spec.delay)) fail(record, 'Actual breathing offset differs from its design budget');
   }
 
   // Inspect paused/hidden declarations too: display:none can remove the
@@ -102,7 +96,6 @@ export function readFusionLoopSnapshot({ rules, settledOnly = false }) {
     if (record.iterations !== 'infinite') fail(record, 'Loop CSS must declare infinite iterations');
     if (spec && !sameTime(milliseconds(record.duration), spec.duration)) fail(record, 'Declared loop duration differs from its design budget');
     if (spec && record.playState !== spec.playState) fail(record, 'Declared loop play state differs from its owner');
-    if (spec?.delay !== undefined && !sameTime(milliseconds(record.delay), spec.delay)) fail(record, 'Declared breathing offset differs from its design budget');
   }
   return { loops, declarations, failures };
 }

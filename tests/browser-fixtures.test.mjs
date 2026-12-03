@@ -136,10 +136,8 @@ function fusionPage(context, options = {}) {
   Object.defineProperty(document, 'fonts', { value: { ready: Promise.resolve() } });
   document.hasFocus = () => true;
   const tokens = {
-    '--fusion-breathe-duration': '9s', '--fusion-breathe-offset': '-4.5s',
     '--fusion-orbit-duration': '120s', '--fusion-pulse-duration': '2.8s',
   };
-  const delay = name === 'fusion-breathe-secondary' ? -4500 : 0;
   const idleStyle = {
     transitionDuration: '0s', transitionProperty: 'none', animationName: 'none',
     animationDuration: '0s', animationDelay: '0s', animationIterationCount: '1', animationPlayState: 'running',
@@ -148,7 +146,7 @@ function fusionPage(context, options = {}) {
   const targetStyle = {
     ...idleStyle, animationName: name, animationDuration: durationCss,
     animationIterationCount: iterations === Infinity ? 'infinite' : String(iterations),
-    animationPlayState: playState, animationDelay: delay / 1000 + 's',
+    animationPlayState: playState,
   };
   class CSSAnimation {
     constructor() {
@@ -156,8 +154,8 @@ function fusionPage(context, options = {}) {
       this.playState = playState;
       this.effect = {
         target, pseudoElement: null,
-        getTiming: () => ({ duration, delay, iterations }),
-        getComputedTiming: () => ({ endTime: iterations === Infinity ? Infinity : delay + duration * iterations }),
+        getTiming: () => ({ duration, delay: 0, iterations }),
+        getComputedTiming: () => ({ endTime: iterations === Infinity ? Infinity : duration * iterations }),
         getKeyframes: () => [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }],
       };
     }
@@ -173,7 +171,7 @@ function fusionPage(context, options = {}) {
     evaluate,
     waitForFunction: async (callback, argument) => assert.equal(await evaluate(callback, argument), true),
   };
-  return { page, document, target, targetStyle, animation, tokens };
+  return { page, document, target, targetStyle, tokens };
 }
 
 test('animation waiter admits the intentional current-page orbit without waiting 120 seconds', async context => {
@@ -186,6 +184,7 @@ test('animation waiter admits a known loop paused by the page lifetime boundary'
 
 for (const [name, changes] of [
   ['an unrelated infinite CSS animation', { name: 'unrelated-loop' }],
+  ['the retired diffuse glow loop', { name: 'fusion-breathe-primary', duration: 9000 }],
   ['a matching name on an unrelated target', { className: 'other-target' }],
   ['a script animation with a matching name', { cssAnimation: false }],
   ['a finite paused effect with the reserved name', { iterations: 1, playState: 'paused' }],
@@ -196,8 +195,6 @@ for (const [name, changes] of [
 }
 
 for (const [name, duration] of [
-  ['fusion-breathe-primary', 9000],
-  ['fusion-breathe-secondary', 9000],
   ['fusion-orbit', 120000],
   ['fusion-pulse', 2800],
 ]) {
@@ -224,14 +221,6 @@ for (const [name, changes] of [
 test('ambient oracle rejects changed tokens even if CSS and animation agree with each other', async context => {
   const { page, tokens } = fusionPage(context, { duration: 121000 });
   tokens['--fusion-orbit-duration'] = '121s';
-  await assert.rejects(expectFusionLoops(page));
-});
-
-test('ambient oracle rejects a changed secondary phase offset', async context => {
-  const { page, targetStyle, animation, tokens } = fusionPage(context, { name: 'fusion-breathe-secondary', duration: 9000 });
-  tokens['--fusion-breathe-offset'] = '0s';
-  targetStyle.animationDelay = '0s';
-  animation.effect.getTiming = () => ({ duration: 9000, delay: 0, iterations: Infinity });
   await assert.rejects(expectFusionLoops(page));
 });
 

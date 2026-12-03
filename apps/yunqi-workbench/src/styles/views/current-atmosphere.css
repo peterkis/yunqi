@@ -66,7 +66,6 @@
 .current-overview[data-current-fusion] .current-overview__annual > .ds-info-card {
   border: 0;
   border-radius: var(--fusion-card-radius);
-  background: var(--fusion-surface-raised);
   box-shadow: var(--fusion-shadow);
 }
 .current-overview[data-current-fusion] .current-overview__annual > .ds-info-card { padding: var(--space-4); }
@@ -151,7 +150,7 @@
   justify-items: center;
   isolation: isolate;
 }
-.fusion-dial > :is(.current-year-wheel, .fusion-breath-field, .fusion-orbit-canvas, .fusion-ring-controls) {
+.fusion-dial > :is(.current-year-wheel, .fusion-orbit-canvas, .fusion-ring-controls) {
   grid-area: 1 / 1;
   display: block;
   width: var(--current-wheel-size);
@@ -205,10 +204,31 @@
   line-height: var(--type-meta-line);
   text-align: center;
 }
-.fusion-dial-tooltip__text { display: block; text-wrap: balance; }
-.fusion-dial-tooltip__group { display: inline-block; vertical-align: middle; white-space: nowrap; }
-.fusion-dial-tooltip__value { display: inline-flex; align-items: center; vertical-align: middle; gap: var(--space-1); }
+.fusion-dial-tooltip__text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  column-gap: var(--space-1);
+}
+.fusion-dial-tooltip[data-stacked] .fusion-dial-tooltip__text { flex-flow: column nowrap; }
+.fusion-dial-tooltip__group { display: flex; flex: none; align-items: center; gap: var(--space-0_5); white-space: nowrap; }
+.fusion-dial-tooltip__value { display: flex; align-items: center; gap: var(--space-1); }
 .fusion-dial-tooltip__value .ds-element { color: inherit; font: inherit; gap: var(--space-1); }
+.fusion-dial-tooltip .ds-element__dot {
+  --fusion-tooltip-dot-shadow: 0 0 var(--space-0_5) color-mix(in srgb, currentColor 40%, transparent);
+  background: currentColor;
+  box-shadow: var(--fusion-tooltip-dot-shadow);
+}
+.fusion-dial-tooltip .ds-element__dot--wood { color: var(--fusion-tooltip-wood); }
+.fusion-dial-tooltip .ds-element__dot--fire { color: var(--fusion-tooltip-fire); }
+.fusion-dial-tooltip .ds-element__dot--earth { color: var(--fusion-tooltip-earth); }
+.fusion-dial-tooltip .ds-element__dot--metal {
+  color: var(--fusion-tooltip-metal);
+  background: transparent;
+  box-shadow: inset 0 0 0 var(--ds-metal-ring-width) currentColor, var(--fusion-tooltip-dot-shadow);
+}
+.fusion-dial-tooltip .ds-element__dot--water { color: var(--fusion-tooltip-water); }
 .current-overview[data-fusion-running="true"] .fusion-dial-tooltip {
   transition: translate var(--motion-fast) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard);
 }
@@ -221,7 +241,8 @@
   text-decoration-thickness: var(--space-0_5);
   text-underline-offset: var(--space-1);
 }
-.fusion-ring-controls { position: relative; }
+/* Keep the clipped hit areas reachable where the pill covers the ring. */
+.fusion-ring-controls { position: relative; z-index: 3; }
 .fusion-ring-hit {
   position: absolute;
   inset: 0;
@@ -235,27 +256,6 @@
 }
 .fusion-ring-hit:is(:focus-visible, :hover, :active) { outline: 0; background: transparent; box-shadow: none; }
 
-.fusion-dial > .fusion-breath-field {
-  position: relative;
-  width: 100%;
-  overflow: clip;
-  contain: layout paint;
-  mask-image: radial-gradient(ellipse closest-side, currentColor 28%, transparent);
-}
-.fusion-breath {
-  position: absolute;
-  inset: -24% 12% 0 -7%;
-  border-radius: var(--radius-full);
-  background: radial-gradient(ellipse at 47% 48%, var(--fusion-breath-cool), transparent 71%);
-  opacity: calc(var(--fusion-breathe-opacity) * var(--fusion-golden-strength));
-  animation: fusion-breathe-primary var(--fusion-breathe-duration) var(--fusion-breathe-ease) infinite;
-}
-.fusion-breath--secondary {
-  inset: 13% -4% -6% 30%;
-  background: radial-gradient(ellipse at 56% 57%, color-mix(in srgb, var(--fusion-breath-warm) 49%, transparent), transparent 70%);
-  animation-name: fusion-breathe-secondary;
-  animation-delay: var(--fusion-breathe-offset);
-}
 .fusion-orbit-canvas { position: relative; overflow: visible; }
 .fusion-orbit { transform-origin: center; animation: fusion-orbit var(--fusion-orbit-duration) linear infinite; }
 .fusion-orbit-track { fill: none; stroke: var(--fusion-tick); stroke-width: .8; stroke-dasharray: 2 4.5; opacity: .32; }
@@ -273,19 +273,25 @@
 }
 .fusion-progress-arc { fill: none; stroke: var(--fusion-progress); stroke-width: 2; stroke-linecap: round; }
 .fusion-progress-dot, .fusion-progress-pulse { r: var(--fusion-progress-radius); fill: var(--fusion-progress-dot); }
-.fusion-progress-dot { stroke: var(--fusion-surface-raised); stroke-width: 1.3; }
+.fusion-progress-dot { stroke: var(--jade-card-color, var(--surface-card)); stroke-width: 1.3; }
 .fusion-dial [data-ring="qi"] {
   --fusion-sector-rest: var(--fusion-qi-rest);
   --fusion-sector-current: var(--fusion-qi-active);
+  --fusion-sector-hover: var(--fusion-qi-hover);
+  --fusion-sector-current-hover: var(--fusion-qi-current-hover);
   --fusion-sector-glow: var(--fusion-qi-progress);
 }
 .fusion-dial [data-ring="movement"] {
   --fusion-sector-rest: var(--fusion-movement-rest);
   --fusion-sector-current: var(--fusion-movement-active);
+  --fusion-sector-hover: var(--fusion-movement-hover);
+  --fusion-sector-current-hover: var(--fusion-movement-current-hover);
   --fusion-sector-glow: var(--fusion-movement-progress);
 }
 .fusion-dial .fusion-sector__shape { fill: var(--fusion-related-sector, var(--fusion-sector-rest)); }
 .fusion-dial .current-wheel-reveal { fill: none; stroke: var(--fusion-related-sector, var(--fusion-sector-current)); }
+.fusion-dial .fusion-sector[data-emphasis="inspected"] .fusion-sector__shape { fill: var(--fusion-sector-hover); }
+.fusion-dial .fusion-sector[data-emphasis="inspected"] .current-wheel-reveal { stroke: var(--fusion-sector-current-hover); }
 .fusion-sector[data-emphasis="related"] { --fusion-related-sector: var(--fusion-sector-current); }
 .fusion-sector[data-emphasis="warm"] {
   --fusion-related-sector: var(--fusion-warm-sector);
@@ -294,23 +300,20 @@
 .fusion-dial .fusion-sector[data-emphasis="related"] .current-year-wheel__tick { fill: var(--accent-on); }
 .fusion-dial .fusion-sector[data-emphasis="warm"] .current-year-wheel__tick { fill: var(--fusion-warm-ink); }
 .fusion-sector[data-emphasis="quiet"] { opacity: .40; }
-.fusion-sector:is([data-emphasis="inspected"], [data-emphasis="related"], [data-emphasis="warm"]) {
+.fusion-sector:is([data-emphasis="related"], [data-emphasis="warm"]) {
   filter: drop-shadow(0 var(--space-0_5) var(--space-1_5) color-mix(in srgb, var(--fusion-sector-glow) 48%, transparent));
+}
+@media (prefers-contrast: no-preference) and (forced-colors: none) {
+  .fusion-dial:has(.fusion-sector.is-current[data-emphasis="inspected"]) .fusion-sector:not([data-emphasis]) { opacity: .62; }
 }
 .current-overview[data-fusion-running="true"] .fusion-sector {
   transition: opacity var(--motion-base) var(--ease-standard), filter var(--motion-base) var(--ease-standard);
 }
+.current-overview[data-fusion-running="true"] .fusion-sector__shape { transition: fill var(--motion-base) var(--ease-standard); }
+.current-overview[data-fusion-running="true"] .current-wheel-reveal { transition: stroke var(--motion-base) var(--ease-standard); }
 .current-overview .fusion-loop { animation-play-state: paused; }
 .current-overview[data-fusion-running="true"] .fusion-loop { animation-play-state: running; }
 
-@keyframes fusion-breathe-primary {
-  0%, 100% { transform: scale(calc(1 - var(--fusion-breathe-scale) * var(--fusion-amplitude))); }
-  50% { transform: scale(calc(1 + var(--fusion-breathe-scale) * var(--fusion-amplitude))); }
-}
-@keyframes fusion-breathe-secondary {
-  0%, 100% { transform: scale(calc(1 + var(--fusion-breathe-scale) * var(--fusion-amplitude))); }
-  50% { transform: scale(calc(1 - var(--fusion-breathe-scale) * var(--fusion-amplitude))); }
-}
 @keyframes fusion-orbit { to { transform: rotate(360deg); } }
 @keyframes fusion-pulse {
   0% { transform: scale(1); opacity: .65; }
@@ -367,9 +370,9 @@
   }
 }
 @media (prefers-contrast: more), (forced-colors: active) {
-  .fusion-breath-field { visibility: hidden; }
   .fusion-sector[data-emphasis="quiet"] { opacity: 1; }
   .fusion-sector[data-emphasis] { filter: none; }
+  .fusion-dial-tooltip .ds-element__dot { --fusion-tooltip-dot-shadow: 0 0 transparent; }
   .current-overview[data-current-fusion] :is(.fusion-care, .fusion-dial-tooltip),
   .current-overview[data-current-fusion] .current-overview__annual > .ds-info-card,
   .current-overview[data-current-fusion] .fusion-surface[data-resonance="related"] > .fusion-surface__body {
@@ -388,18 +391,21 @@
     --fusion-movement-rest: GrayText;
     --fusion-qi-active: Highlight;
     --fusion-movement-active: Highlight;
+    --fusion-qi-hover: Highlight;
+    --fusion-qi-current-hover: Highlight;
+    --fusion-movement-hover: Highlight;
+    --fusion-movement-current-hover: Highlight;
     --fusion-warm-sector: Highlight;
     --fusion-warm-ink: HighlightText;
   }
-  .fusion-dial > :is(.fusion-breath-field, .fusion-orbit-canvas), .fusion-live-mark { display: none; }
+  .fusion-dial > .fusion-orbit-canvas, .fusion-live-mark { display: none; }
   .current-overview .fusion-loop { animation: none; }
   .fusion-care { background: Canvas; color: CanvasText; }
   .fusion-care__dot { background: CanvasText; forced-color-adjust: none; }
   .fusion-dial-tooltip, .fusion-ring-hit, .fusion-dial .fusion-sector { forced-color-adjust: none; }
-  .fusion-dial-tooltip .ds-element__dot { background-color: Canvas; }
+  .fusion-dial-tooltip .ds-element__dot { background-color: Canvas; box-shadow: none; }
   .fusion-dial-tooltip .ds-element__dot--metal { background-color: transparent; border-color: Canvas; }
   .fusion-dial .current-year-wheel__tick { fill: Canvas; }
   .fusion-dial .fusion-sector.is-current .current-year-wheel__tick,
-  .fusion-dial .fusion-sector:is([data-emphasis="related"], [data-emphasis="warm"]) .current-year-wheel__tick { fill: HighlightText; }
-  .fusion-sector[data-emphasis="inspected"] { --fusion-related-sector: Highlight; }
+  .fusion-dial .fusion-sector:is([data-emphasis="inspected"], [data-emphasis="related"], [data-emphasis="warm"]) .current-year-wheel__tick { fill: HighlightText; }
 }

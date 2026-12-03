@@ -2,13 +2,6 @@ import { useMemo } from 'react';
 import { ASTROLABE, phasePoint, phaseProgressArc, polarPoint } from './astrolabe-geometry';
 import { useCurrentAtmosphere } from './CurrentAtmosphere';
 
-export function AtmosphereBreath() {
-  return <div className="fusion-breath-field" aria-hidden="true">
-    <span className="fusion-breath fusion-breath--primary fusion-loop" />
-    <span className="fusion-breath fusion-breath--secondary fusion-loop" />
-  </div>;
-}
-
 const orbitTicks = Array.from({ length: ASTROLABE.ticks }, (_, index) => {
   const major = index % 4 === 0;
   const degrees = index * 360 / ASTROLABE.ticks;

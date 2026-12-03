@@ -1,8 +1,8 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ElementDot } from '../../../components/design/ElementDot';
 import type { LearningViewModel } from '../presentation/map-learning';
 import { isAtmosphereRelated, type AtmosphereBinding, type AtmosphereSegment, type CurrentAtmosphereViewModel } from '../presentation/current-atmosphere';
-import { AtmosphereBreath, AtmosphereOrbit } from './AtmosphereDecorations';
+import { AtmosphereOrbit } from './AtmosphereDecorations';
 import { useCurrentAtmosphere } from './CurrentAtmosphere';
 import { segmentClip } from './astrolabe-geometry';
 import { YunQiWheel, YunQiWheelLegend, type WheelEmphasis } from './YunQiWheel';
@@ -26,6 +26,45 @@ function TooltipValue({ role, value }: { readonly role: '主' | '客'; readonly 
   return <span className="fusion-dial-tooltip__value">
     {role}{value.element ? <ElementDot element={value.element} label={value.value} compact /> : <span>{value.value}</span>}
   </span>;
+}
+
+function DialTooltip({ segment }: { readonly segment: AtmosphereSegment }) {
+  const tooltipRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const tooltip = tooltipRef.current;
+    const dial = tooltip?.parentElement;
+    const text = tooltip?.firstElementChild;
+    if (!tooltip || !dial || !text) return;
+    const groups = Array.from(text.children);
+
+    const fitTooltip = () => {
+      // Both layouts keep the text groups at their natural widths.
+      const groupWidth = groups.reduce((sum, group) => sum + group.getBoundingClientRect().width, 0);
+      const gap = parseFloat(getComputedStyle(text).columnGap) || 0;
+      const { paddingInlineStart, paddingInlineEnd } = getComputedStyle(tooltip);
+      const padding = (parseFloat(paddingInlineStart) || 0) + (parseFloat(paddingInlineEnd) || 0);
+      const singleLineWidth = groupWidth + gap + padding;
+      tooltip.toggleAttribute('data-stacked', singleLineWidth > dial.getBoundingClientRect().width);
+    };
+
+    fitTooltip();
+    if (typeof ResizeObserver !== 'function') {
+      window.addEventListener('resize', fitTooltip);
+      return () => window.removeEventListener('resize', fitTooltip);
+    }
+    const observer = new ResizeObserver(fitTooltip);
+    observer.observe(dial);
+    for (const group of groups) observer.observe(group);
+    return () => observer.disconnect();
+  }, [segment]);
+
+  return <div ref={tooltipRef} className="fusion-dial-tooltip" role="tooltip" data-atmosphere-binding={segment.id}>
+    <span className="fusion-dial-tooltip__text">
+      <span className="fusion-dial-tooltip__group"><span className="fusion-dial-tooltip__phase">{segment.name}</span> · {segment.rangeLabel}</span>{' '}
+      <span className="fusion-dial-tooltip__group"><TooltipValue role="主" value={segment.host} /> · <TooltipValue role="客" value={segment.guest} /></span>
+    </span>
+  </div>;
 }
 
 export function YunQiAstrolabe({ learning }: { readonly learning: LearningViewModel }) {
@@ -63,7 +102,6 @@ export function YunQiAstrolabe({ learning }: { readonly learning: LearningViewMo
 
   return <div ref={rootRef} className="fusion-astrolabe" tabIndex={-1} role="group" aria-label="全年气运速读">
     <div className="fusion-dial">
-      <AtmosphereBreath />
       <YunQiWheel viewModel={learning.annualWheel} emphasis={emphasis} />
       <AtmosphereOrbit />
       <div className="fusion-ring-controls">
@@ -77,12 +115,7 @@ export function YunQiAstrolabe({ learning }: { readonly learning: LearningViewMo
           onFocus={() => setTabStop(index)} onKeyDown={event => inspectByKey(event, index)}
           onClick={event => event.currentTarget.focus({ preventScroll: true })} />)}
       </div>
-      {selected && <div className="fusion-dial-tooltip" role="tooltip" data-atmosphere-binding={selected.id}>
-        <span className="fusion-dial-tooltip__text">
-          <span className="fusion-dial-tooltip__group"><span className="fusion-dial-tooltip__phase">{selected.name}</span> · {selected.rangeLabel}</span>{' '}
-          <span className="fusion-dial-tooltip__group"><TooltipValue role="主" value={selected.host} /> · <TooltipValue role="客" value={selected.guest} /></span>
-        </span>
-      </div>}
+      {selected && <DialTooltip segment={selected} />}
     </div>
     <div className="fusion-inspection-caption" aria-live="polite">{inspectingRing ? undefined : active?.caption}</div>
     <YunQiWheelLegend />
