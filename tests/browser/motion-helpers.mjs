@@ -108,7 +108,7 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
       return undefined;
     }
     function componentBudget(target, pseudo, properties, animationName) {
-      if (level !== 'off' && !pseudo && target?.matches?.('.panel-shell__tabs') && properties.length === 1 && properties[0] === 'opacity') {
+      if (level !== 'off' && !pseudo && target?.matches?.('.panel-shell__tabs, .panel-shell__footer') && properties.length === 1 && properties[0] === 'opacity') {
         return { duration: 300, end: 300 };
       }
       if (level === 'full' && !pseudo && target?.matches?.('[data-motion-picture]') && properties.length) {

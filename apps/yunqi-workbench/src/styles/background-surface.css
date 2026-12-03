@@ -2,9 +2,11 @@
    Higher contrast settings use the platform's scrollbar colors and size. */
 @media (forced-colors: none) and (prefers-contrast: no-preference) {
   :root, .theme-root {
+    --scrollbar-accent-weight: 64%;
     scrollbar-color: var(--ink-tertiary) transparent;
-    scrollbar-color: color-mix(in srgb, var(--accent) 70%, var(--surface-page)) transparent;
+    scrollbar-color: color-mix(in srgb, var(--accent) var(--scrollbar-accent-weight), var(--surface-page)) transparent;
   }
+  .theme-root[data-theme="dark"] { --scrollbar-accent-weight: 70%; }
   :where(:root, .theme-root, .theme-root *) { scrollbar-width: thin; }
 }
 
@@ -31,7 +33,8 @@
     radial-gradient(ellipse 112% 46% at 99% 5%, var(--jade-glow-top), transparent 78%),
     radial-gradient(ellipse 124% 56% at -11% 43%, var(--jade-glow-mid), transparent 82%),
     radial-gradient(ellipse 108% 38% at 95% 80%, var(--jade-glow-low), transparent 85%);
-  background-image: var(--jade-backdrop);
+  --panel-backdrop: var(--jade-backdrop);
+  background-image: var(--panel-backdrop);
 }
 
 /* Keep theme specificity equal to the base so contrast preferences win. */

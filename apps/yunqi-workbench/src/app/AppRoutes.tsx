@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useMatch, useNavigate } from 'react-router-dom
 import { RetainedSession } from './RetainedSession';
 import { InquiryEntryPage } from '../features/inquiry/pages/InquiryEntryPage';
 import { CurrentYunQiView } from '../features/yunqi/components/CurrentYunQiView';
+import { PanelDaylight } from '../features/yunqi/components/PanelDaylight';
 import { CurrentClassicsView } from '../features/yunqi/components/CurrentClassicsView';
 import { BirthComparisonPage } from '../features/yunqi/birth/components/BirthComparisonPage';
 import { BirthAssessmentSession } from '../features/yunqi/birth/components/BirthAssessmentSession';
@@ -37,6 +38,7 @@ export function AppRoutes() {
   }
   return (
     <>
+    <PanelDaylight watchReferenceClock={birthActive || (constitutionActive && Boolean(assessment))} />
     <RetainedSession active={currentActive}><CurrentYunQiView /></RetainedSession>
     <RetainedSession active={birthActive}>
       <BirthComparisonPage comparison={birth} onAssess={openAssessment}

@@ -59,3 +59,28 @@ it('refreshes the glass header inset when the drilldown replaces the tabs withou
   expect(main.parentElement!.style.getPropertyValue('--panel-navigation-height')).toBe('62px');
   detach();
 });
+
+it('hides the footer beyond three pixels and only restores it at the top', () => {
+  document.body.innerHTML = '<section><nav></nav><main><div data-panel-scroll></div></main><footer class="panel-shell__footer"></footer></section>';
+  const main = document.querySelector('main')!;
+  const reading = main.querySelector<HTMLElement>('[data-panel-scroll]')!;
+  const footer = document.querySelector('footer')!;
+  const detach = attachScrollHeader(main, document.querySelector('nav')!);
+  function scroll(scroller: HTMLElement, top: number) {
+    scroller.scrollTop = top;
+    scroller.dispatchEvent(new Event('scroll'));
+  }
+  scroll(main, 3);
+  expect(footer).not.toHaveAttribute('inert');
+  scroll(main, 4);
+  expect(footer).toHaveAttribute('inert');
+  scroll(main, 2);
+  expect(footer).toHaveAttribute('inert');
+  scroll(main, 0);
+  expect(footer).not.toHaveAttribute('inert');
+  scroll(reading, 4);
+  expect(footer).toHaveAttribute('inert');
+  scroll(reading, 0);
+  expect(footer).not.toHaveAttribute('inert');
+  detach();
+});

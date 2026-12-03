@@ -11,7 +11,8 @@ const referenceDate = (data: YunQiCalculationDto | undefined) => data && beijing
 
 export function useBirthReferenceDate() {
   const client = useYunQiClient();
-  const query = useQuery({ ...currentYunQiQueryOptions(client), ...liveClockQueryOptions });
+  // The panel observes this same clock while the birth workflow is active.
+  const query = useQuery({ ...currentYunQiQueryOptions(client), ...liveClockQueryOptions, refetchInterval: false });
   const localDate = referenceDate(query.data);
   const today = localDate ? birthReferenceDate(localDate) : undefined;
   async function readFreshDate() {

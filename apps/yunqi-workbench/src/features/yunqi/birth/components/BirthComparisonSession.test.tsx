@@ -29,7 +29,11 @@ async function completeAssessment(user: ReturnType<typeof userEvent.setup>, form
   expect(screen.queryByRole('button', { name: '查看结果' })).not.toBeInTheDocument();
 }
 
-beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('jest', { advanceTimersByTime: vi.advanceTimersByTime }); vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true }))); });
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal('jest', { advanceTimersByTime: vi.advanceTimersByTime });
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+});
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('birth comparison assessment session', () => {

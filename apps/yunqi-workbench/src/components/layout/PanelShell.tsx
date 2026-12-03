@@ -176,8 +176,8 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
               <span>联合研发</span>
             </span>
             <span className="num">© 2026-2027</span>
-            {phase === 'expanded' && <BackToTop key={pathname} contentRef={mainRef} />}
           </footer>
+          {phase === 'expanded' && <BackToTop key={pathname} contentRef={mainRef} />}
           {onResizeHeight && phase === 'expanded' && <button className="panel-height-grip" type="button"
             aria-label="调整窗口高度" title="拖动底边调高，或使用上下方向键"
             onPointerDown={event => {

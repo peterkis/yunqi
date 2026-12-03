@@ -123,6 +123,11 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
         const from = currentRadius ?? (next === 'dark' ? 0 : radius);
         const to = next === 'dark' ? radius : 0;
         const duration = REVEAL_DURATION_MS * Math.min(1, Math.abs(to - from) / radius);
+        if (!duration) {
+          stopReveal();
+          commit();
+          return;
+        }
         const html = document.documentElement;
         const circle = (size: number) => `circle(${size}px at ${x}px ${y}px)`;
         // Join the next interval before the helper finishes the old one, so
@@ -134,8 +139,10 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
             html.dataset.viewTransition = 'theme';
             html.dataset.themeReveal = next;
           }), { scope: 'theme', retargetControl: button, variables: {
-            '--theme-circle-from': next === 'dark' ? outsideCircle(x, y, from) : circle(from),
-            '--theme-circle-to': next === 'dark' ? outsideCircle(x, y, to) : circle(to),
+            // Replay the contraction's easing backwards for the growing cutout.
+            '--theme-circle-direction': next === 'dark' ? 'reverse' : 'normal',
+            '--theme-circle-from': next === 'dark' ? outsideCircle(x, y, to) : circle(from),
+            '--theme-circle-to': next === 'dark' ? outsideCircle(x, y, from) : circle(to),
             '--theme-circle-duration': `${duration}ms`,
           } });
           observeTransitionPlayback(transition, probe);

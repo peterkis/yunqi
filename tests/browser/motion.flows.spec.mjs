@@ -579,6 +579,7 @@ test('theme colors commit together, suppress element transitions and reveal the 
   await observeViewTransitions(page);
   const direct = [];
   const toggle = page.locator('[data-theme-toggle]');
+  const midpoints = new Map();
   if (motionMode === 'full') await page.evaluate(() => {
     window.observeThemeReveal = () => new Promise(resolve => {
       const observer = new MutationObserver(() => {
@@ -589,14 +590,17 @@ test('theme colors commit together, suppress element transitions and reveal the 
         if (!effect) return;
         observer.disconnect();
         const picture = effect.effect.target;
-        const frames = effect.effect.getKeyframes();
         // Freeze a real intermediate frame so the evidence shows both palettes.
         effect.pause();
+        const drawn = [0, 240, 360, 600].map(time => {
+          effect.currentTime = time;
+          return getComputedStyle(picture).clipPath;
+        });
         effect.currentTime = 240;
         window.themeRevealAnimation = effect;
-        resolve({ direction, active: picture.hasAttribute('data-motion-picture'), clips: frames.map(frame => frame.clipPath),
+        resolve({ direction, active: picture.hasAttribute('data-motion-picture'), drawn,
           duration: effect.effect.getTiming().duration, easing: getComputedStyle(picture).animationTimingFunction,
-          blend: getComputedStyle(picture).mixBlendMode });
+          playback: getComputedStyle(picture).animationDirection, blend: getComputedStyle(picture).mixBlendMode });
       });
       observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion-phase'], childList: true, subtree: true });
     });
@@ -622,20 +626,22 @@ test('theme colors commit together, suppress element transitions and reveal the 
       const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
       const { width, height } = page.viewportSize();
       const radius = Math.hypot(Math.max(x, width - x), Math.max(y, height - y));
-      const clips = sample.clips.map(clip => {
+      const coordinates = clip => {
         if (theme === 'light') return [...clip.matchAll(/(-?[\d.]+)px/g)].map(match => Number(match[1]));
         // The old light picture has a circular cutout. Chromium serializes its
         // two semicircles as absolute SVG arc commands.
         const [, left, cy, r] = clip.match(/Z M ([-.\d]+) ([-.\d]+) A ([.\d]+) /);
         return [Number(r), Number(left) + Number(r), Number(cy)];
-      });
+      };
+      const clips = [sample.drawn[0], sample.drawn.at(-1)].map(coordinates);
       const expected = theme === 'dark' ? [0, radius] : [radius, 0];
       for (const [index, [size, cx, cy]] of clips.entries()) {
         expect(size).toBeCloseTo(expected[index], 2);
         expect(cx).toBeCloseTo(x, 2); expect(cy).toBeCloseTo(y, 2);
       }
+      midpoints.set(theme, sample.drawn.slice(1, 3).map(clip => coordinates(clip)[0]));
       expect(sample).toMatchObject({ direction: theme, active: true,
-        duration: 600, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', blend: 'normal' });
+        duration: 600, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', playback: theme === 'dark' ? 'reverse' : 'normal', blend: 'normal' });
       const path = testInfo.outputPath(`theme-circle-${theme}-240ms.png`);
       await page.screenshot({ path });
       await testInfo.attach(`theme-circle-${theme}-240ms`, { path, contentType: 'image/png' });
@@ -648,6 +654,11 @@ test('theme colors commit together, suppress element transitions and reveal the 
   }
   const transitions = await page.evaluate(() => window.motionTransitions);
   if (motionMode === 'full') {
+    const growing = midpoints.get('dark');
+    const shrinking = midpoints.get('light');
+    expect(growing[0]).toBeLessThan(growing[1]);
+    expect(growing[0]).toBeCloseTo(shrinking[1], 2);
+    expect(growing[1]).toBeCloseTo(shrinking[0], 2);
     expect(transitions.map(sample => sample.theme)).toEqual(['dark', 'light']);
     for (const sample of transitions) {
       expect(sample.scope).toBe('theme');

@@ -9,13 +9,13 @@
 .current-overview[data-fusion-tint="afternoon"] { --fusion-shichen-dot: var(--fusion-dot-afternoon); }
 .current-overview[data-fusion-tint="night"] { --fusion-shichen-dot: var(--fusion-dot-night); }
 
-.panel-shell:has(.retained-session:not([hidden]) [data-fusion-tint="morning"]) { --fusion-panel-sky: var(--fusion-sky-morning); }
-.panel-shell:has(.retained-session:not([hidden]) [data-fusion-tint="noon"]) { --fusion-panel-sky: var(--fusion-sky-noon); }
-.panel-shell:has(.retained-session:not([hidden]) [data-fusion-tint="afternoon"]) { --fusion-panel-sky: var(--fusion-sky-afternoon); }
-.panel-shell:has(.retained-session:not([hidden]) [data-fusion-tint="night"]) { --fusion-panel-sky: var(--fusion-sky-night); }
+.panel-shell:has(> main > [data-panel-tint="morning"]) { --fusion-panel-sky: var(--fusion-sky-morning); }
+.panel-shell:has(> main > [data-panel-tint="noon"]) { --fusion-panel-sky: var(--fusion-sky-noon); }
+.panel-shell:has(> main > [data-panel-tint="afternoon"]) { --fusion-panel-sky: var(--fusion-sky-afternoon); }
+.panel-shell:has(> main > [data-panel-tint="night"]) { --fusion-panel-sky: var(--fusion-sky-night); }
 @media (forced-colors: none) and (prefers-contrast: no-preference) {
-  .panel-shell:has(.retained-session:not([hidden]) [data-fusion-tint]) {
-    background-image: radial-gradient(ellipse 110% 28% at 50% 0, var(--fusion-panel-sky), transparent), var(--jade-backdrop);
+  .panel-shell:has(> main > [data-panel-tint]) {
+    --panel-backdrop: radial-gradient(ellipse 110% 28% at 50% 0, var(--fusion-panel-sky), transparent), var(--jade-backdrop);
   }
 }
 

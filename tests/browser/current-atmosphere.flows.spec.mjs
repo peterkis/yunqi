@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expectTextContrast } from './visual-assertions.mjs';
 import { test, expect, waitForAnimations } from './fixtures.mjs';
 import { expectFusionLoops } from './fusion-motion-helpers.mjs';
+import { routeBirthClock } from './test-clock.mjs';
 
 const currentRoot = page => page.locator('.current-overview');
 const sector = (page, kind, index) => page.locator('[data-ring="' + kind + '"] > [data-index="' + index + '"]');
@@ -194,6 +195,46 @@ test('live care and skylight follow real snapshots across Beijing time-of-day bo
   }
   expect(painted.size).toBe(4);
   await expectFusionLoops(page, testInfo, 'fusion-live-circadian');
+});
+
+test('all three tabs share the live Beijing skylight across the title and content', async ({ page, diagnostics }) => {
+  await page.clock.install();
+  const clock = { current: '2026-11-23T10:59:59+08:00' };
+  await routeBirthClock(page, clock);
+  await calculatedCurrent(page, () => clock.current);
+  const shell = page.locator('#yunqi-panel');
+  const header = shell.locator(':scope > .ds-panel-header');
+  const main = page.getByRole('main');
+  async function backdrop(tint) {
+    await expect(main.locator('[data-panel-tint]')).toHaveAttribute('data-panel-tint', tint);
+    await expect(header).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(main).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    return shell.evaluate(element => getComputedStyle(element).backgroundImage);
+  }
+
+  await page.goto('/yunqi/birth');
+  const morning = await backdrop('morning');
+  expect(diagnostics.requests.filter(request => request.url.endsWith('/api/v1/yunqi/current'))).toHaveLength(1);
+  await page.getByRole('radio', { name: '按出生年份' }).click();
+  await page.getByRole('textbox', { name: '年', exact: true }).fill('1990');
+  await page.getByRole('button', { name: '仅按年份对照' }).click();
+  await expect(page.getByRole('button', { name: '开始体质测评' })).toBeVisible();
+  clock.current = '2026-11-23T11:00:00+08:00';
+  const refreshed = page.waitForResponse(response => response.url().endsWith('/api/v1/yunqi/current'));
+  await page.clock.fastForward(60_000);
+  expect((await (await refreshed).json()).data.input.localTime).toBe(clock.current);
+  const noon = await backdrop('noon');
+  expect(noon).not.toBe(morning);
+  expect(diagnostics.requests.filter(request => request.url.endsWith('/learning/current'))).toHaveLength(0);
+
+  await page.getByRole('button', { name: '开始体质测评' }).click();
+  await expect(page.getByRole('radio', { name: '男性量表' })).toBeVisible();
+  expect(await backdrop('noon')).toBe(noon);
+  await page.getByRole('link', { name: '当下运气' }).click();
+  await expect(page.locator('.fusion-care')).toContainText('午时');
+  expect(await backdrop('noon')).toBe(noon);
+  await page.goto('/yunqi/constitution');
+  expect(await backdrop('noon')).toBe(noon);
 });
 
 test('all eleven ring segments read real annual data across different years', async ({ page }, testInfo) => {

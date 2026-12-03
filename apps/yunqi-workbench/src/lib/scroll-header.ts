@@ -1,7 +1,19 @@
+const FOOTER_HIDE_SCROLL_PX = 3;
+
+function syncScrollFooter(main: HTMLElement, scrollTop: number) {
+  const shell = main.parentElement;
+  if (!shell || (scrollTop > 0 && scrollTop <= FOOTER_HIDE_SCROLL_PX)) return;
+  const hidden = scrollTop > FOOTER_HIDE_SCROLL_PX;
+  if (shell.hasAttribute('data-footer-hidden') === hidden) return;
+  shell.toggleAttribute('data-footer-hidden', hidden);
+  shell.querySelector(':scope > .panel-shell__footer')?.toggleAttribute('inert', hidden);
+}
+
 // A restored position must select the glass layout before the browser captures
 // the new scrollport. Its native scroll event can arrive one frame later.
 export function syncScrollHeader(main: HTMLElement, scrollTop = main.scrollTop) {
   main.parentElement?.toggleAttribute('data-header-glass', scrollTop > 0);
+  syncScrollFooter(main, scrollTop);
 }
 
 // Extend the same scrollport behind the brand bar on the first pixel of
@@ -13,8 +25,12 @@ export function attachScrollHeader(main: HTMLElement, navigation: HTMLElement) {
     const gutter = main.offsetWidth - main.clientWidth;
     shell.style.setProperty('--panel-scrollbar-gutter', gutter > 0 ? gutter + 'px' : '');
   }
-  function onScroll() {
-    syncScrollHeader(main);
+  function onScroll(event?: Event) {
+    const scroller = event?.target;
+    if (!scroller || scroller === main) syncScrollHeader(main);
+    else if (scroller instanceof HTMLElement && scroller.matches('[data-panel-scroll]') && !scroller.closest('[hidden]')) {
+      syncScrollFooter(main, Math.max(main.scrollTop, scroller.scrollTop));
+    }
   }
   const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : undefined;
   // On older engines a change of navigation rows still changes the glass inset.
@@ -28,12 +44,12 @@ export function attachScrollHeader(main: HTMLElement, navigation: HTMLElement) {
   }
   measure();
   onScroll();
-  main.addEventListener('scroll', onScroll, { passive: true });
+  main.addEventListener('scroll', onScroll, { capture: true, passive: true });
   return () => {
     resize?.disconnect();
     rows?.disconnect();
     if (!resize) window.removeEventListener('resize', measure);
-    main.removeEventListener('scroll', onScroll);
+    main.removeEventListener('scroll', onScroll, true);
     shell.removeAttribute('data-header-glass');
     shell.style.removeProperty('--panel-navigation-height');
     shell.style.removeProperty('--panel-scrollbar-gutter');
