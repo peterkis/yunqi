@@ -3,17 +3,18 @@ import { ArrowLeft, ArrowRight, ChevronDown, Mars, Venus } from 'lucide-react';
 import { Button } from '../../../components/design/Button';
 import { InlineText } from '../../../components/design/InlineText';
 import { MoreRowSummary } from '../../../components/design/MoreRow';
-import { ScaleOption } from '../../../components/design/ScaleOption';
 import { SegmentedControl } from '../../../components/design/SegmentedControl';
 import { SourceCitation } from '../../../components/design/SourceCitation';
 import { PanelView } from '../../../components/layout/PanelView';
 import { useSessionVisible } from '../../../components/layout/SessionVisibility';
 import { slideFade } from '../../../app/navigation-transition';
+import { animateMotion } from '../../../lib/motion';
 import { useMotionInFlightObserver, useMotionLevel } from '../../../providers/MotionProvider';
 import type { ConstitutionAssessmentViewModel, ConstitutionContextViewModel, ConstitutionQuestionnaireViewModel, QuestionnaireSex } from '../presentation/map-constitution';
 import { mapQuestionnaireProgress } from '../presentation/map-constitution';
 import { useConstitutionAssessment } from '../hooks/useConstitution';
 import { ConstitutionAnswerList } from './ConstitutionAnswerList';
+import { ConstitutionChoices } from './ConstitutionChoices';
 import { ConstitutionResults } from './ConstitutionResults';
 import { ConstitutionActionBar } from './ConstitutionActionBar';
 import { ConstitutionContext, ConstitutionContextDetails } from './ConstitutionContext';
@@ -21,7 +22,8 @@ import { ConstitutionDimension } from './ConstitutionDimension';
 import { FloatingConfirmHud } from './FloatingConfirmHud';
 import { fadeDestroyedAnswer } from './destroy-answer-visual';
 
-export const ANSWER_HOLD_MS = 240;
+// The reference's 180ms confirmation runs for 500ms with 0.35× enabled.
+export const ANSWER_HOLD_MS = 500;
 
 const editions = ([
   { value: 'male', title: '男性量表', Icon: Mars },
@@ -85,9 +87,12 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
   const [confirmingSexChange, setConfirmingSexChange] = useState(false);
   const [dimensionsOpen, setDimensionsOpen] = useState(false);
   const [confirmingEnd, setConfirmingEnd] = useState(false);
+  const [confirmingAnswer, setConfirmingAnswer] = useState(false);
   const [direction, setDirection] = useState<'forward' | 'backward'>('forward');
   const formRef = useRef<HTMLFormElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const questionNumberRef = useRef<HTMLSpanElement>(null);
+  const previousPrompt = useRef<string | undefined>(undefined);
   const sexRef = useRef<HTMLFieldSetElement>(null);
   const changeSexRef = useRef<HTMLButtonElement>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
@@ -114,6 +119,8 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
   const hasResult = assessment !== undefined;
   const showResult = hasResult && !review;
   const editing = review === 'edit';
+  const editionEntry = questionIndex === 0 && direction === 'forward' && !editing;
+  const promptId = question?.id;
   const selectedValue = question && (editing ? correction : answers[question.id]);
   const hasSession = sex !== '';
   const complete = hasSession && !question && !assessment;
@@ -126,9 +133,10 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
   function cancelAdvance() {
     clearTimeout(timer.current);
     timer.current = undefined;
+    setConfirmingAnswer(false);
   }
 
-  useEffect(() => cancelAdvance, []);
+  useEffect(() => () => clearTimeout(timer.current), []);
   useLayoutEffect(() => {
     if (!visible) return;
     if (keepFocus.current) keepFocus.current = false;
@@ -148,6 +156,21 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
     }
     preserveAnswerPosition.current = false;
   }, [sex, questionIndex, hasResult, editing]);
+  useLayoutEffect(() => {
+    const prior = previousPrompt.current;
+    previousPrompt.current = promptId;
+    if (!visible || !promptId || prior === promptId || editionEntry || level === 'off') return;
+    const full = level === 'full';
+    const frames = full ? [
+      { opacity: 0, transform: 'translateY(var(--constitution-answer-title-offset))' },
+      { opacity: 1, transform: 'translateY(0)' },
+    ] : [{ opacity: 0 }, { opacity: 1 }];
+    const duration = full ? '--constitution-answer-title-motion' : '--motion-fast';
+    const easing = full ? '--constitution-answer-ease' : '--ease-linear';
+    const numberMotion = animateMotion(questionNumberRef.current, level, frames, duration, easing);
+    const titleMotion = animateMotion(headingRef.current, level, frames, duration, easing);
+    return () => { numberMotion?.cancel(); titleMotion?.cancel(); };
+  }, [promptId, editionEntry, level, visible]);
   useLayoutEffect(() => {
     if (!showResult) return;
     const intent = reviewFocus.current;
@@ -263,20 +286,21 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
   }
 
   function answer(value: number) {
-    if (!question || mutation.isPending) return;
+    if (!question || mutation.isPending || timer.current !== undefined) return;
     dismissSexChange();
     cancelEnd();
     if (editing) {
       setCorrection(value);
       return;
     }
-    cancelAdvance();
     resetScoring();
     const nextAnswers = { ...answers, [question.id]: value };
     setAnswers(nextAnswers);
+    setConfirmingAnswer(true);
     const form = headingRef.current?.closest('form');
     const next = () => {
       timer.current = undefined;
+      setConfirmingAnswer(false);
       const focused = document.activeElement;
       keepFocus.current = focused !== null && focused !== document.body && !form?.contains(focused);
       preserveAnswerPosition.current = true;
@@ -344,7 +368,7 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
     event.preventDefault();
     // A native submit may validate an incomplete form or retry a failed request.
     // The final answer owns the only automatic submission after its hold.
-    if (review) return;
+    if (review || timer.current !== undefined) return;
     if (!confirming && (!hasSession || completed < questions.length || mutation.isError)) score(answers);
   }
 
@@ -423,9 +447,9 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
           ) : showResult && assessment ? (
             <ConstitutionResults assessment={assessment} context={context} reveal={revealResult}>{notes}</ConstitutionResults>
           ) : question ? (
-            <div className="constitution-question-screen" data-edition-entry={questionIndex === 0 && direction === 'forward' && !editing || undefined} data-direction={direction} onKeyDownCapture={(event) => { if (event.key === 'ArrowLeft' || event.key === 'Backspace') questionKey(event); }} onKeyDown={questionKey}>
+            <div className="constitution-question-screen" data-edition-entry={editionEntry || undefined} data-direction={direction} onKeyDownCapture={(event) => { if (event.key === 'ArrowLeft' || event.key === 'Backspace') questionKey(event); }} onKeyDown={questionKey}>
               <div className="constitution-question-header">
-                <span className="constitution-question-number num">第 {questionIndex + 1} / {total} 题</span>
+                <span ref={questionNumberRef} className="constitution-question-number num">第 {questionIndex + 1} / {total} 题</span>
                 <div className="constitution-prompt-slot">
                   {/* Overlay the edition's prompts for intrinsic sizing at the current font and width. */}
                   {questions.map(item => <span key={item.id} aria-hidden="true" data-prompt={item.text} />)}
@@ -436,14 +460,9 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
                   <span className="constitution-question-shortcuts"><InlineText>{editing ? '数字键 1–5 · ← 取消修改' : '数字键 1–5 · ← 上一题'}</InlineText></span>
                 </p>
               </div>
-              <div role="radiogroup" aria-labelledby={questionId} aria-describedby={helpId}>
-                {questionnaire.options.map((option, index) => (
-                  <ScaleOption key={option.value} shortcut={option.value} label={option.label} description={option.description} showDegree
-                    checked={selectedValue === option.value} disabled={mutation.isPending}
-                    tabIndex={selectedValue === option.value || (selectedValue === undefined && index === 0) ? 0 : -1}
-                    onSelect={() => answer(option.value)} />
-                ))}
-              </div>
+              <ConstitutionChoices questionKey={question.id} labelId={questionId} helpId={helpId}
+                options={questionnaire.options} selectedValue={selectedValue} confirming={confirmingAnswer} visible={visible}
+                disabled={mutation.isPending} onAnswer={answer} />
             </div>
           ) : mutation.isError ? <Button variant="text" onClick={previous}>返回修改</Button> : null}
         </div>}

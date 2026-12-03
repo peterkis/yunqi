@@ -8,6 +8,7 @@ export interface ScaleOptionProps {
   readonly onSelect: () => void;
   readonly disabled?: boolean;
   readonly showDegree?: boolean;
+  readonly pointerHovered?: boolean;
   /** The caller owns the radiogroup and its roving tab stop. */
   readonly tabIndex?: 0 | -1;
 }
@@ -15,7 +16,7 @@ export interface ScaleOptionProps {
 function handleOptionKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
   if (event.defaultPrevented || event.repeat) return;
   const group = event.currentTarget.closest('[role="radiogroup"]');
-  if (!group) return;
+  if (!group || group.getAttribute('aria-disabled') === 'true') return;
 
   const options = Array.from(
     group.querySelectorAll<HTMLButtonElement>('button.ds-scale-option:not(:disabled)'),
@@ -58,10 +59,16 @@ export function ScaleOption({
   onSelect,
   disabled = false,
   showDegree = false,
+  pointerHovered = false,
   tabIndex = 0,
 }: ScaleOptionProps) {
   const labelId = useId();
   const descriptionId = useId();
+  const text = <>
+    <span className="ds-scale-option__key num" aria-hidden="true">{shortcut}</span>
+    <span className="ds-scale-option__label" id={labelId}>{label}</span>
+    <span className="ds-scale-option__description" id={descriptionId}>{description}</span>
+  </>;
 
   return (
     <button
@@ -74,17 +81,18 @@ export function ScaleOption({
       aria-describedby={showDegree ? undefined : descriptionId}
       aria-keyshortcuts={String(shortcut)}
       data-shortcut={shortcut}
+      data-pointer-hovered={pointerHovered || undefined}
       disabled={disabled}
       tabIndex={tabIndex}
       onClick={onSelect}
       onKeyDown={handleOptionKeyDown}
     >
-      <span className="ds-scale-option__key num" aria-hidden="true">{shortcut}</span>
-      <span className="ds-scale-option__label" id={labelId}>{label}</span>
-      <span className="ds-scale-option__description" id={descriptionId}>{description}</span>
-      {showDegree ? <span className="ds-scale-option__degree" aria-hidden="true">
-        {Array.from({ length: 5 }, (_, index) => <span key={index} data-filled={index < shortcut} style={{ '--constitution-dot-index': index } as CSSProperties} />)}
-      </span> : null}
+      {showDegree ? <span className="ds-scale-option__face">
+        {text}
+        <span className="ds-scale-option__degree" aria-hidden="true">
+          {Array.from({ length: 5 }, (_, index) => <span key={index} data-filled={index < shortcut} style={{ '--constitution-dot-index': index } as CSSProperties} />)}
+        </span>
+      </span> : text}
     </button>
   );
 }

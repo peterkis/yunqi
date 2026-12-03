@@ -3,7 +3,7 @@ import { fillBirthDate, expectBirthComparison } from './birth-helpers.mjs';
 import { confirmConstitutionDestruction, expectConstitutionResults, chartDimensions } from './constitution-helpers.mjs';
 import { expectedMotionLevel, expectMotionDurations } from './motion-helpers.mjs';
 
-const ANSWER_HOLD_MS = 240;
+const ANSWER_HOLD_MS = 500;
 
 test('edition watermark travels down-left to fill the card on hover according to the motion setting', async ({ page, motionMode }) => {
   const editions = page.getByRole('radiogroup', { name: '量表所用性别' });
@@ -257,10 +257,163 @@ for (const input of ['keyboard', 'mouse']) for (const embedded of [false, true])
   });
 }
 
-test('M1-c off advances, reverses, edits and destroys within the hold plus 50ms without animation events', async ({ page }, testInfo) => {
+test('answer confirmation blocks repeats and switches hover only after real pointer movement', async ({ page, motionMode }, testInfo) => {
+  await page.clock.install();
+  await page.goto('/yunqi/constitution');
+  if (motionMode === 'off') await page.getByRole('button', { name: '切换至深色主题', exact: true }).click();
+  await page.getByRole('radio', { name: '男性量表', exact: true }).click();
+  const form = page.getByRole('form', { name: '中医体质量表' });
+  const group = form.locator('.constitution-answer-options');
+  const hovered = group.locator('[data-pointer-hovered]');
+  const backdrop = group.locator('.constitution-answer-backdrop');
+  const number = form.locator('.constitution-question-number');
+  const title = form.locator('.constitution-question-title');
+  const third = group.getByRole('radio', { name: '3 有时（有些）', exact: true });
+  const fifth = group.getByRole('radio', { name: '5 总是（非常）', exact: true });
+  const thirdFace = third.locator('.ds-scale-option__face');
+  const fifthFace = fifth.locator('.ds-scale-option__face');
+  const full = expectedMotionLevel(motionMode) === 'full';
+  await expect(number).toHaveText('第 1 / 26 题');
+  await fifth.scrollIntoViewIfNeeded();
+  await waitForAnimations(page);
+
+  const center = async option => {
+    const box = await option.boundingBox();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const frames = (locator, properties, timestamps) => locator.evaluate((node, args) => {
+    getComputedStyle(node).transform;
+    const tracks = node.getAnimations().filter(animation => {
+      if (animation.transitionProperty) return args.properties.includes(animation.transitionProperty);
+      const frame = animation.effect.getKeyframes()[0];
+      return args.properties.every(property => property in frame);
+    });
+    if (tracks.length === 0) throw new Error(`Missing motion for ${args.properties.join(', ')}`);
+    for (const track of tracks) track.pause();
+    const frames = args.timestamps.map(time => {
+      for (const track of tracks) track.currentTime = time;
+      const style = getComputedStyle(node);
+      return { y: style.transform === 'none' ? 0 : new DOMMatrixReadOnly(style.transform).m42, opacity: Number(style.opacity) };
+    });
+    const durations = tracks.map(track => track.effect.getTiming().duration);
+    for (const track of tracks) track.finish();
+    return { durations, frames };
+  }, { properties, timestamps });
+  const point = await center(third);
+  await page.mouse.move(point.x, point.y);
+  await expect(hovered).toHaveText(/有时/);
+  await expect(third).toHaveCSS('transform', 'none');
+  await expect(thirdFace).toHaveCSS('transform', full ? 'matrix(1, 0, 0, 1, 0, -1.5)' : 'none');
+  await expect(thirdFace).toHaveCSS('transition-duration', full ? '0.56s, 0.56s, 0.504s, 0.504s, 0.56s' : '0s');
+  await expect(fifthFace).toHaveCSS('opacity', '0.65');
+  await waitForAnimations(page);
+
+  const thirdBounds = await third.boundingBox();
+  const fourthBounds = await group.getByRole('radio', { name: '4 经常（相当）', exact: true }).boundingBox();
+  await page.mouse.move(point.x, (thirdBounds.y + thirdBounds.height + fourthBounds.y) / 2);
+  await expect(hovered).toHaveText(/有时/);
+  const origin = await third.evaluate(node => node.offsetTop);
+  const destination = await fifth.evaluate(node => node.offsetTop);
+  const nextPoint = await center(fifth);
+  await page.mouse.move(nextPoint.x, nextPoint.y);
+  await expect(hovered).toHaveText(/总是/);
+  const dots = fifth.locator('.ds-scale-option__degree > [data-filled="true"]');
+  if (full) {
+    const travel = await frames(backdrop, ['transform'], [0, 336, 672]);
+    expect(travel.durations).toHaveLength(1);
+    expect(travel.durations[0]).toBeCloseTo(672, 3);
+    const [start, middle, end] = travel.frames.map(frame => frame.y);
+    expect(start).toBeCloseTo(origin, 1);
+    expect(middle).toBeGreaterThan(origin + (destination - origin) * .8);
+    expect(middle).toBeLessThan(destination);
+    expect(end).toBeCloseTo(destination, 1);
+    const ripple = await dots.evaluateAll(nodes => nodes.map(node => {
+      const motion = node.getAnimations().find(animation => animation.animationName === 'constitution-dot-hover');
+      const { duration, delay } = motion.effect.getTiming();
+      const peak = motion.effect.getKeyframes()[1];
+      return { duration, delay, offset: peak.offset, scale: new DOMMatrixReadOnly(peak.transform).a };
+    }));
+    expect(ripple).toHaveLength(5);
+    for (const [index, pulse] of ripple.entries()) {
+      expect(pulse.duration).toBeCloseTo(896, 3);
+      expect(pulse.delay).toBeCloseTo(index * 56, 3);
+      expect(pulse.offset).toBe(.45);
+      expect(pulse.scale).toBeCloseTo(1.18, 3);
+    }
+    await testInfo.attach('reference-hover-frames', { body: JSON.stringify({ origin, destination, ...travel, ripple }), contentType: 'application/json' });
+  } else await expect(dots.first()).toHaveCSS('animation-name', 'none');
+  await expectMotionDurations(page, testInfo, 'slow-answer-hover');
+  await page.screenshot({ clip: await group.boundingBox(), path: testInfo.outputPath('answer-hover.png') });
+  await page.mouse.move(point.x, point.y);
+  await expect(hovered).toHaveText(/有时/);
+
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await page.mouse.click(point.x, point.y);
+  await expect(group).toHaveAttribute('aria-disabled', 'true');
+  await expect(third).toBeChecked();
+  await expect(third).toBeFocused();
+  await expect(hovered).toHaveCount(0);
+  const locked = await center(fifth);
+  await page.mouse.click(locked.x, locked.y);
+  await page.keyboard.press('5');
+  await expect(third).toBeChecked();
+  await expect(third).toBeFocused();
+  await expect(fifth).not.toBeChecked();
+  await expect(third).toHaveCSS('transform', 'none');
+  await expect(thirdFace).toHaveCSS('transform', full ? 'matrix(0.985, 0, 0, 0.985, 0, 0)' : 'none');
+  await expect(thirdFace).toHaveCSS('background-color', 'rgb(42, 84, 70)');
+  await expect(fifthFace).toHaveCSS('opacity', '0.42');
+  await expect(backdrop).toHaveCSS('opacity', '0');
+  await expect(third.locator('[data-filled="true"]').first()).toHaveCSS('animation-name', 'none');
+  await page.screenshot({ clip: await group.boundingBox(), path: testInfo.outputPath('answer-confirmation.png') });
+
+  await page.clock.runFor(ANSWER_HOLD_MS - 1);
+  await expect(number).toHaveText('第 1 / 26 题');
+  await page.clock.runFor(1);
+  await expect(number).toHaveText('第 2 / 26 题');
+  if (full) {
+    const entrance = await frames(title, ['opacity', 'transform'], [0, 364, 728]);
+    expect(entrance.durations).toEqual([728]);
+    const [start, middle, end] = entrance.frames;
+    expect(start).toEqual({ y: 7, opacity: 0 });
+    expect(middle.y).toBeGreaterThan(0);
+    expect(middle.y).toBeLessThan(1.4);
+    expect(middle.opacity).toBeGreaterThan(.8);
+    expect(end).toEqual({ y: 0, opacity: 1 });
+    expect((await frames(number, ['opacity', 'transform'], [0, 728])).frames).toEqual([start, end]);
+    await testInfo.attach('reference-question-frames', { body: JSON.stringify(entrance), contentType: 'application/json' });
+  } else await expect(title).toHaveCSS('transform', 'none');
+  await expect(group).not.toHaveAttribute('aria-disabled');
+  await expect(hovered).toHaveCount(0);
+  await expect(fifthFace).toHaveCSS('opacity', '1');
+  await page.mouse.move(locked.x + 2, locked.y);
+  await expect(hovered).toHaveCount(0);
+  await page.mouse.move(locked.x + 4, locked.y);
+  await expect(hovered).toHaveText(/总是/);
+
+  await page.keyboard.press('ArrowLeft');
+  await expect(number).toHaveText('第 1 / 26 题');
+  await expect(third).toBeChecked();
+  await expect(hovered).toHaveCount(0);
+  await expect(fifthFace).toHaveCSS('transform', 'none');
+  await page.mouse.move(locked.x + 6, locked.y);
+  await expect(hovered).toHaveCount(0);
+  await page.mouse.move(locked.x + 8, locked.y);
+  await expect(hovered).toHaveText(/总是/);
+
+  await page.clock.resume();
+  await page.getByRole('link', { name: '当下运气', exact: true }).click();
+  await expect(form).toBeHidden();
+  await page.getByRole('link', { name: '体质量表', exact: true }).click();
+  await expect(number).toHaveText('第 1 / 26 题');
+  await expect(hovered).toHaveCount(0);
+  expect(await title.evaluate(node => node.getAnimations().length)).toBe(0);
+});
+
+test('M1-c off meets the answer hold and reverses, edits and destroys without animation events', async ({ page }, testInfo) => {
   await page.goto('/yunqi/constitution?motion=off');
   await page.getByRole('radio', { name: '男性量表', exact: true }).click();
-  const budget = ANSWER_HOLD_MS + 50;
+  const budgets = { answer: ANSWER_HOLD_MS + 50, previous: 290, edit: 290, destroy: 290 };
   const samples = {};
   async function timed(trigger) {
     const elapsed = await page.evaluate(({ trigger, deadline }) => new Promise((resolve, reject) => {
@@ -284,13 +437,12 @@ test('M1-c off advances, reverses, edits and destroys within the hold plus 50ms 
     }), { trigger, deadline: 2000 });
     (samples[trigger] ??= []).push(elapsed);
   }
-  // Each action is sampled three times; the median must stay within the hold
-  // plus 50ms. One sample delayed by shared-runner scheduling cannot fail the
-  // budget, while a real regression moves the median.
+  // Each action is sampled three times. The longer answer hold does not extend
+  // the existing limits for navigation and destruction.
   function expectMedian(trigger) {
     const sorted = [...samples[trigger]].sort((left, right) => left - right);
     expect(sorted, `${trigger} samples`).toHaveLength(3);
-    expect(sorted[1], `${trigger} median of ${sorted.map(value => Math.round(value)).join(', ')}ms`).toBeLessThanOrEqual(budget);
+    expect(sorted[1], `${trigger} median of ${sorted.map(value => Math.round(value)).join(', ')}ms`).toBeLessThanOrEqual(budgets[trigger]);
   }
   const position = page.getByRole('form', { name: '中医体质量表', exact: true }).locator('.constitution-position');
   for (let number = 1; number <= 3; number += 1) {
@@ -327,12 +479,12 @@ test('M1-c off advances, reverses, edits and destroys within the hold plus 50ms 
     await timed('destroy');
     await expect(page.getByRole('radio', { name: '男性量表', exact: true })).toBeFocused();
   }
-  await testInfo.attach('M1-c-off-timing-samples', { body: JSON.stringify({ budget, samples }), contentType: 'application/json' });
+  await testInfo.attach('M1-c-off-timing-samples', { body: JSON.stringify({ budgets, samples }), contentType: 'application/json' });
   for (const trigger of ['answer', 'previous', 'edit', 'destroy']) expectMedian(trigger);
   await expectMotionDurations(page);
 });
 
-test('M1-c selected state is immediate, full dots stagger and editable shortcuts stay local', async ({ page, motionMode }, testInfo) => {
+test('M1-c selection is immediate, confirmation stops hover pulses and editable shortcuts stay local', async ({ page, motionMode }, testInfo) => {
   await page.goto('/yunqi/constitution');
   await page.getByRole('radio', { name: '男性量表', exact: true }).click();
   // The edition commits in the native transition callback. Exercise the first
@@ -342,11 +494,14 @@ test('M1-c selected state is immediate, full dots stagger and editable shortcuts
     document.querySelector('.constitution-question-title').dispatchEvent(new KeyboardEvent('keydown', { key: '5', bubbles: true }));
     await new Promise(resolve => queueMicrotask(resolve));
     const option = document.querySelector('.ds-scale-option[aria-checked="true"]');
-    return { checked: option?.dataset.shortcut, dots: [...option.querySelectorAll('[data-filled="true"]')].map(dot => ({ delay: Number.parseFloat(getComputedStyle(dot).animationDelay) * 1000, duration: Number.parseFloat(getComputedStyle(dot).animationDuration) * 1000 })) };
+    return { checked: option?.dataset.shortcut, dots: [...option.querySelectorAll('[data-filled="true"]')].map(dot => {
+      const style = getComputedStyle(dot);
+      return { animation: style.animationName, transition: style.transitionDuration };
+    }) };
   });
   expect(immediate.checked).toBe('5');
-  if (motionMode === 'full') expect(immediate.dots).toEqual(Array.from({ length: 5 }, (_, index) => ({ delay: index * 24, duration: 120 })));
-  else expect(immediate.dots.every(dot => dot.duration === 0)).toBe(true);
+  const dotTransition = motionMode === 'full' ? '0.504s, 0.504s' : '0s';
+  expect(immediate.dots).toEqual(Array.from({ length: 5 }, () => ({ animation: 'none', transition: dotTransition })));
   await expectMotionDurations(page, testInfo, 'M1-c-dot-durations');
   await expect(page.getByRole('form', { name: '中医体质量表', exact: true }).locator('.constitution-position')).toHaveAttribute('aria-label', /当前第 2 题/);
   const untouched = await page.evaluate(() => {

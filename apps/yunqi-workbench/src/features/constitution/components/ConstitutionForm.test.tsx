@@ -54,24 +54,25 @@ describe('ConstitutionForm', () => {
     expect(document.querySelector('.constitution-destroy-ghost')).toBeNull();
   });
 
-  it.each(['full', 'reduced', 'off'])('keeps the 240ms hold and immediate selection in %s, including a keyboard reselection', (level) => {
+  it.each(['full', 'reduced', 'off'])('confirms immediately and keeps the first keyboard choice for 500ms in %s', (level) => {
     vi.stubGlobal('CSS', { supports: () => true });
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })));
     localStorage.setItem('yunqi-motion', level);
     renderForm();
     expect(document.querySelector('.theme-root')).toHaveAttribute('data-motion', level);
-    expect(ANSWER_HOLD_MS).toBe(240);
+    expect(ANSWER_HOLD_MS).toBe(500);
     fireEvent.click(screen.getByRole('radio', { name: '男性量表' }));
     const heading = screen.getByRole('heading', { name: '测试问题 1？' });
     fireEvent.keyDown(heading, { key: '1' });
     expect(screen.getByRole('radio', { name: '1 没有（根本不）' })).toBeChecked();
-    act(() => { vi.advanceTimersByTime(239); });
+    expect(screen.getByRole('radiogroup')).toHaveAttribute('aria-disabled', 'true');
+    act(() => { vi.advanceTimersByTime(499); });
     expect(heading).toBeVisible();
     expect(screen.getAllByRole('heading', { level: 3 })).toEqual([heading]);
     expect(screen.getAllByRole('img', { name: /当前第 .* 题/ })).toHaveLength(1);
     fireEvent.keyDown(heading, { key: '5' });
-    expect(screen.getByRole('radio', { name: '5 总是（非常）' })).toBeChecked();
-    act(() => { vi.advanceTimersByTime(239); });
+    expect(screen.getByRole('radio', { name: '1 没有（根本不）' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: '5 总是（非常）' })).not.toBeChecked();
     expect(heading).toBeVisible();
     act(() => { vi.advanceTimersByTime(1); });
     expect(screen.getByRole('heading', { name: '测试问题 2？' })).toHaveFocus();
@@ -79,6 +80,7 @@ describe('ConstitutionForm', () => {
     expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1);
     expect(screen.getAllByRole('img', { name: /当前第 .* 题/ })).toHaveLength(1);
     expect(screen.getAllByRole('radiogroup')).toHaveLength(1);
+    expect(screen.getByRole('radiogroup')).not.toHaveAttribute('aria-disabled');
     expect(document.querySelector('.constitution-question-screen')).toHaveAttribute('data-direction', 'forward');
   });
 
@@ -380,7 +382,7 @@ describe('ConstitutionForm', () => {
     expect(screen.getByRole('img', { name: /当前第 4 题/ })).toBeVisible();
   });
 
-  it('holds the latest choice for 240ms, restarts the hold on reselection and cancels advancement on previous, sex change and unmount', () => {
+  it('blocks clicks during confirmation and cancels advancement on previous, sex change and unmount', () => {
     vi.useFakeTimers();
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })));
     const { unmount, client } = renderForm();
@@ -388,8 +390,8 @@ describe('ConstitutionForm', () => {
     fireEvent.click(screen.getByRole('radio', { name: '3 有时（有些）' }));
     act(() => { vi.advanceTimersByTime(ANSWER_HOLD_MS - 1); });
     fireEvent.click(screen.getByRole('radio', { name: '5 总是（非常）' }));
-    expect(screen.getByRole('radio', { name: '5 总是（非常）' })).toBeChecked();
-    act(() => { vi.advanceTimersByTime(ANSWER_HOLD_MS - 1); });
+    expect(screen.getByRole('radio', { name: '3 有时（有些）' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: '5 总是（非常）' })).not.toBeChecked();
     expect(screen.getByRole('img', { name: /当前第 1 题/ })).toBeVisible();
     act(() => { vi.advanceTimersByTime(1); });
     expect(screen.getByRole('img', { name: /当前第 2 题/ })).toBeVisible();
@@ -397,7 +399,7 @@ describe('ConstitutionForm', () => {
     fireEvent.click(screen.getByRole('button', { name: '上一题' }));
     act(() => { vi.advanceTimersByTime(ANSWER_HOLD_MS); });
     expect(screen.getByRole('img', { name: /当前第 1 题/ })).toBeVisible();
-    expect(screen.getByRole('radio', { name: '5 总是（非常）' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: '3 有时（有些）' })).toBeChecked();
     fireEvent.click(screen.getByRole('radio', { name: '3 有时（有些）' }));
     fireEvent.click(screen.getByRole('button', { name: '更换' }));
     fireEvent.click(screen.getByRole('button', { name: '确认' }));
@@ -413,7 +415,7 @@ describe('ConstitutionForm', () => {
     expect(client.assessConstitution).not.toHaveBeenCalled();
   });
 
-  it('does not pull focus back to the next question when focus left the form during the 240ms hold', async () => {
+  it('does not pull focus back to the next question when focus left the form during confirmation', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })));
     renderForm();

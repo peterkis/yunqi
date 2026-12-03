@@ -96,6 +96,10 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
     // Full-duration component effects are scoped to their exact targets and properties.
     const notchProperties = new Set(['width', 'height', 'border-radius',
       'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius']);
+    const answerColors = new Set(['color', 'background-color', 'backgroundColor', 'border-color',
+      'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color',
+      'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor']);
+    const answerFaceEffects = new Set([...answerColors, 'transform', 'opacity', 'boxShadow', 'box-shadow']);
     function notchBudget(target, pseudo, properties) {
       if (pseudo || !target?.matches?.('.yqt-notch') || !properties.length
         || !properties.every(property => notchProperties.has(property))) return undefined;
@@ -114,6 +118,19 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
           && properties.every(key => ['opacity', 'translate', 'transform'].includes(key))) return { duration: 400, end: 400 };
       }
       if (level === 'full' && !pseudo && properties.length) {
+        // The attachment's 2.8× timing applies only to the questionnaire's painted parts.
+        if (!animationName) {
+          if (target?.matches?.('.constitution-question-screen :is(.constitution-question-number, .constitution-question-title)') &&
+              properties.every(key => ['opacity', 'transform'].includes(key))) return { duration: 728, end: 728 };
+          if (target?.matches?.('.constitution-answer-options > .constitution-answer-backdrop') &&
+              properties.every(key => ['opacity', 'transform', 'height'].includes(key))) return { duration: 672, end: 672 };
+          if (target?.matches?.('.constitution-answer-options .ds-scale-option__face') &&
+              properties.every(key => answerFaceEffects.has(key))) return { duration: 560, end: 560 };
+          if (target?.matches?.('.constitution-answer-options :is(.ds-scale-option__key, .ds-scale-option__label, .ds-scale-option__description, .ds-scale-option__degree > span)') &&
+              properties.every(key => answerColors.has(key))) return { duration: 504, end: 504 };
+        }
+        if (target?.matches?.('.constitution-answer-options .ds-scale-option__degree > [data-filled="true"]') &&
+            animationName === 'constitution-dot-hover' && properties.every(key => key === 'transform')) return { duration: 896, end: 1120 };
         if (target?.matches?.('.panel-shell__content') && animationName === 'workbench-slide-in' &&
             properties.every(key => ['opacity', 'translate'].includes(key))) return { duration: 400, end: 400 };
         const sheet = target?.closest?.('.birth-edit-sheet');
@@ -163,6 +180,7 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
         const properties = style.transitionProperty.split(',').map(value => value.trim());
         const animationProperties = { 'workbench-slide-in': ['opacity', 'translate'],
           'workbench-slide-out': ['opacity', 'translate'], 'theme-circle-reveal': ['clipPath'],
+          'constitution-dot-hover': ['transform'],
           'birth-sheet-dismiss': ['transform'], 'birth-sheet-scrim-dismiss': ['opacity'] }[style.animationName];
         const component = animationProperties
           ? componentBudget(element, pseudo, animationProperties, style.animationName)
