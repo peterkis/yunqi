@@ -23,6 +23,7 @@ export interface YunQiWheelViewModel {
   readonly qi: readonly {
     readonly index: number;
     readonly tickLabel: string;
+    readonly rangeLabel: string;
     readonly status: YunQiStageStatusCode;
   }[];
   readonly movements: readonly {

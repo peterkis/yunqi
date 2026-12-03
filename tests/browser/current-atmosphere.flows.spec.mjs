@@ -4,7 +4,7 @@ import { test, expect, waitForAnimations } from './fixtures.mjs';
 import { expectFusionLoops } from './fusion-motion-helpers.mjs';
 
 const currentRoot = page => page.locator('.current-overview');
-const modes = page => page.getByRole('combobox', { name: '观感方案', exact: true });
+const sector = (page, kind, index) => page.locator('[data-ring="' + kind + '"] > [data-index="' + index + '"]');
 const ringHit = (page, kind, index) => page.locator(`.fusion-ring-hit[data-kind="${kind}"][data-index="${index}"]`);
 const surface = (page, id) => page.locator(`.fusion-surface[data-atmosphere-binding="${id}"]`);
 
@@ -29,7 +29,7 @@ async function readCurrent(page, navigate = () => page.goto('/yunqi/current')) {
   expect(response.status()).toBe(200);
   const { data } = await response.json();
   await expect(currentRoot(page)).toBeVisible();
-  await expect(modes(page)).toBeVisible();
+  await expect(page.locator('.fusion-ring-hit')).toHaveCount(11);
   return data;
 }
 
@@ -66,7 +66,7 @@ async function hoverRing(page, kind, index) {
   const hit = ringHit(page, kind, index);
   const box = await hit.boundingBox();
   const count = kind === 'qi' ? 6 : 5;
-  const radius = kind === 'qi' ? 96 : 70;
+  const radius = kind === 'qi' ? 84.5 : 61.4;
   const angle = -Math.PI / 2 + (index - 0.5) * 2 * Math.PI / count;
   // The button box spans the canvas, but its clip is an annular sector.
   // Move the real mouse into that sector instead of the center hole.
@@ -78,21 +78,22 @@ async function hoverRing(page, kind, index) {
 
 async function expectInspection(page, kind, stage) {
   const astrolabe = page.locator('.fusion-astrolabe');
-  await expect(astrolabe.locator('.fusion-readout h3')).toHaveText(stage.name);
+  const tooltip = astrolabe.getByRole('tooltip');
+  await expect(tooltip.locator('.fusion-dial-tooltip__phase')).toHaveText(stage.name);
   const host = kind === 'qi' ? stage.hostQi : `${stage.host.element}运${stage.host.state}`;
   const guest = kind === 'qi' ? stage.guestQi : `${stage.guest.element}运${stage.guest.state}`;
-  await expect(astrolabe).toContainText(host);
-  await expect(astrolabe).toContainText(guest);
-  await expect(astrolabe.locator('.fusion-inspection-caption')).toContainText(
-    `${stage.start.localTime.slice(5, 10)} → ${stage.end.localTime.slice(5, 10)}`,
-  );
+  await expect(tooltip).toContainText(host);
+  await expect(tooltip).toContainText(guest);
+  const [start, end] = kind === 'qi' ? [stage.startTerm, stage.endTerm] : [stage.startLabel, stage.endLabel];
+  await expect(tooltip).toContainText(start + ' → ' + end);
+  await expect(astrolabe.locator('.current-year-heading')).toBeVisible();
 }
 
 async function expectProgress(page, data) {
   await expect(page.locator('.fusion-progress-dot')).toHaveCount(2);
   for (const [kind, stage, ratio, count, radius] of [
-    ['qi', data.facts.currentStep, data.facts.currentStepProgress.elapsedRatio, 6, 112],
-    ['movement', data.currentMovement, data.currentMovementProgress.elapsedRatio, 5, 80],
+    ['qi', data.facts.currentStep, data.facts.currentStepProgress.elapsedRatio, 6, 99.25],
+    ['movement', data.currentMovement, data.currentMovementProgress.elapsedRatio, 5, 70.6],
   ]) {
     const dot = page.locator(`.fusion-progress-dot[data-kind="${kind}"]`);
     const actual = await dot.evaluate(node => ({
@@ -106,6 +107,7 @@ async function expectProgress(page, data) {
     expect(actual.x).toBeCloseTo(120 + radius * Math.cos(angle), 4);
     expect(actual.y).toBeCloseTo(120 + radius * Math.sin(angle), 4);
     expect(actual.rotatingAncestor, 'Business progress is outside the 120s decorative orbit').toBe(false);
+    await expect(page.locator('.fusion-orbit-canvas g[data-kind="' + kind + '"] .fusion-progress-arc')).toHaveCount(ratio === 0 ? 0 : 1);
   }
 }
 
@@ -124,25 +126,30 @@ async function expectBorderless(locator) {
 async function capture(page, testInfo, name) {
   await waitForAnimations(page);
   const path = testInfo.outputPath(`${name}.png`);
-  // This is a still composition, not a native-frame or GPU measurement.
-  await page.screenshot({ path, animations: 'disabled' });
+  // Finite effects have settled. Leave the live and paused CSS loops in their current state.
+  await page.screenshot({ path, animations: 'allow' });
   await testInfo.attach(name, { path, contentType: 'image/png' });
 }
 
-test('current atmosphere defaults to the 70% fusion with real progress in both themes', async ({ page, motionMode }, testInfo) => {
+test('golden fusion uses the fixed balanced strength, live care and real progress in both themes', async ({ page, motionMode }, testInfo) => {
   const data = await loadAtmosphere(page);
   const root = currentRoot(page);
-  await expect(root).toHaveAttribute('data-fusion-mode', '6');
-  await expect(root).toHaveAttribute('data-fusion-amplitude', 'balanced');
+  await expect(root).toHaveAttribute('data-current-fusion', '');
+  await expect(root).toHaveCSS('--fusion-amplitude', '1');
+  await expect(root).toHaveCSS('--fusion-golden-strength', '0.7');
   await expect(root).toHaveAttribute('data-fusion-awake', 'true');
   await expect(root).toHaveAttribute('data-fusion-running', String(motionMode === 'full'));
-  await expect(modes(page)).toHaveValue('6');
+  await expect(page.getByRole('combobox', { name: '观感方案' })).toHaveCount(0);
+  await expect(page.getByRole('radiogroup', { name: '动效幅度' })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: '时辰天光预览' })).toHaveCount(0);
   await expect(page.locator('.fusion-breath')).toHaveCount(2);
+  for (const glow of await page.locator('.fusion-breath').all()) await expect(glow).toHaveCSS('opacity', '0.52325');
   await expect(page.locator('.fusion-orbit')).toHaveCount(1);
   await expect(page.locator('.fusion-solar-tick')).toHaveCount(24);
   await expect(page.locator('.fusion-particle')).toHaveCount(0);
   await expect(page.locator('.fusion-ring-hit')).toHaveCount(11);
-  await expect(page.locator('.fusion-care')).toContainText('实时');
+  await expect(page.locator('.fusion-care')).toContainText('巳时 ·');
+  await expect(page.locator('.fusion-care__dot')).toBeVisible();
   for (const theme of ['light', 'dark']) {
     if (theme === 'dark') await page.getByRole('button', { name: '切换至深色主题', exact: true }).click();
     await expect(page.locator('.theme-root')).toHaveAttribute('data-theme', theme);
@@ -155,88 +162,40 @@ test('current atmosphere defaults to the 70% fusion with real progress in both t
   }
 });
 
-test('all seven visual modes and three amplitudes leave the business snapshot intact', async ({ page, motionMode, diagnostics }, testInfo) => {
-  const data = await loadAtmosphere(page);
-  const requestCount = diagnostics.requests.length;
-  let independentBreathOpacity;
-  const root = currentRoot(page);
-  for (const [mode, breath, orbit, care, particles] of [
-    ['0', 0, 0, 0, 0], ['1', 2, 0, 0, 0], ['2', 0, 1, 0, 0],
-    ['3', 0, 0, 1, 0], ['4', 0, 0, 0, 20], ['5', 0, 0, 0, 0], ['6', 2, 1, 1, 0],
-  ]) {
-    await modes(page).selectOption(mode);
-    await expect(root).toHaveAttribute('data-fusion-mode', mode);
-    await expect(root).toHaveAttribute('data-fusion-running', String(motionMode === 'full' && mode !== '0'));
-    await expect(page.locator('.fusion-breath')).toHaveCount(breath);
-    await expect(page.locator('.fusion-orbit')).toHaveCount(orbit);
-    await expect(page.locator('.fusion-care')).toHaveCount(care);
-    await expect(page.locator('.fusion-particle')).toHaveCount(particles);
-    await expectApiFacts(page, data);
-    await expectFusionLoops(page, testInfo, `fusion-mode-${mode}`);
-    if (mode === '1') independentBreathOpacity = await page.locator('.fusion-breath').first().evaluate(node => Number(getComputedStyle(node).opacity));
-    if (mode === '6') {
-      const fusedOpacity = await page.locator('.fusion-breath').first().evaluate(node => Number(getComputedStyle(node).opacity));
-      expect(independentBreathOpacity).toBeGreaterThan(0);
-      expect(fusedOpacity / independentBreathOpacity, 'Fusion keeps 70% of the independent breath pigment').toBeCloseTo(0.7, 4);
-    }
-    if (mode === '0') {
-      await expect(page.locator('.current-year-wheel').getByRole('img', { name: /^年轮/ })).toBeVisible();
-      await expect(page.locator('.fusion-ring-hit')).toHaveCount(0);
-      expect(await page.locator('.current-year-wheel').evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
-    }
-  }
-  const amplitude = page.getByRole('radiogroup', { name: '动效幅度', exact: true });
-  for (const [name, value] of [['轻柔', 'gentle'], ['适中', 'balanced'], ['鲜明', 'vivid']]) {
-    await amplitude.getByRole('radio', { name, exact: true }).click();
-    await expect(root).toHaveAttribute('data-fusion-amplitude', value);
-    await expect(amplitude.getByRole('radio', { name, exact: true })).toBeChecked();
-    await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', motionMode);
-    await expectApiFacts(page, data);
-  }
-  expect(diagnostics.requests.length, 'Visual evaluation controls do not query or recompute business facts').toBe(requestCount);
-});
-
-test('shichen previews are explicit and returning to live uses the latest service hour', async ({ page, diagnostics }, testInfo) => {
+test('live care and skylight follow real snapshots across Beijing time-of-day boundaries', async ({ page }, testInfo) => {
   await page.clock.install();
   let dateTime = '2026-11-23T10:59:59+08:00';
   await calculatedCurrent(page, () => dateTime);
-  const initial = await readCurrent(page);
-  let count = diagnostics.requests.length;
-  for (const mode of ['3', '6']) {
-    await modes(page).selectOption(mode);
-    for (const branch of ['巳', '午', '申', '亥']) {
-      const control = page.getByRole('button', { name: `预览${branch}时`, exact: true });
-      await control.click();
-      await expect(control).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.locator('.fusion-care')).toHaveAttribute('data-preview', 'true');
-      await expect(page.locator('.fusion-care')).toContainText(`预览`);
-      await expect(page.locator('.fusion-care')).toContainText(`${branch}时`);
-      await expectApiFacts(page, initial);
+  let data = await readCurrent(page);
+  const root = currentRoot(page);
+  const care = page.locator('.fusion-care');
+  const shell = page.locator('#yunqi-panel');
+  const header = shell.locator(':scope > .ds-panel-header');
+  const painted = new Set();
+  for (const [hour, label, tint] of [
+    ['10:59:59', '巳时', 'morning'], ['11:00:00', '午时', 'noon'],
+    ['15:00:00', '申时', 'afternoon'], ['21:00:00', '亥时', 'night'],
+  ]) {
+    const nextTime = '2026-11-23T' + hour + '+08:00';
+    if (dateTime !== nextTime) {
+      dateTime = nextTime;
+      data = await readCurrent(page, () => page.clock.fastForward(60_000));
     }
-    expect(diagnostics.requests.length, 'Preview controls do not fetch or rewrite business facts').toBe(count);
-    await readCurrent(page, () => page.getByRole('button', { name: '实时', exact: true }).click());
-    await expect(page.locator('.fusion-care')).toContainText('实时');
-    await expect(page.locator('.fusion-care')).toContainText('巳时');
-    count += 1;
-    expect(diagnostics.requests.length, 'Returning to live refreshes one authoritative snapshot').toBe(count);
+    expect(data.facts.input.localTime).toBe(nextTime);
+    await expect(root).toHaveAttribute('data-fusion-tint', tint);
+    await expect(care).toContainText(label + ' ·');
+    const sky = await root.evaluate((node, tint) => getComputedStyle(node).getPropertyValue('--fusion-sky-' + tint).trim(), tint);
+    await expect(shell).toHaveCSS('--fusion-panel-sky', sky);
+    await expect(header).toHaveCSS('background-image', 'none');
+    await expect(header).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    const background = await shell.evaluate(node => getComputedStyle(node).backgroundImage);
+    expect(background).toMatch(/^radial-gradient\((?:ellipse )?110% 28% at /);
+    painted.add(background);
+    await expectApiFacts(page, data);
+    await expectProgress(page, data);
   }
-  await page.getByRole('button', { name: '预览亥时', exact: true }).click();
-  dateTime = '2026-11-23T11:00:00+08:00';
-  // No polling-clock advance: the live action itself must cross the service hour.
-  const immediate = await readCurrent(page, () => page.getByRole('button', { name: '实时', exact: true }).click());
-  await expect(page.locator('.fusion-care')).toContainText('实时 · 午时');
-  await expectApiFacts(page, immediate);
-  await expectProgress(page, immediate);
-
-  await page.getByRole('button', { name: '预览亥时', exact: true }).click();
-  dateTime = '2026-11-23T15:00:00+08:00';
-  const refreshed = await readCurrent(page, () => page.clock.fastForward(60_000));
-  await expect(page.locator('.fusion-care')).toContainText('亥时');
-  await readCurrent(page, () => page.getByRole('button', { name: '实时', exact: true }).click());
-  await expect(page.locator('.fusion-care')).toContainText('申时');
-  await expect(page.locator('.fusion-care')).not.toContainText('预览');
-  await expectApiFacts(page, refreshed);
-  await expectFusionLoops(page, testInfo, 'fusion-shichen-live-restored');
+  expect(painted.size).toBe(4);
+  await expectFusionLoops(page, testInfo, 'fusion-live-circadian');
 });
 
 test('all eleven ring segments read real annual data across different years', async ({ page }, testInfo) => {
@@ -286,7 +245,7 @@ test('ring keyboard inspection has one Tab entry, all eleven steps, wrapping and
   await expect(ringHit(page, 'movement', 5)).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.locator('.fusion-astrolabe')).toBeFocused();
-  await expect(page.locator('.fusion-readout')).toHaveCount(0);
+  await expect(page.locator('.fusion-dial-tooltip')).toHaveCount(0);
   await expect(page.locator('.current-year-heading')).toContainText(data.facts.stemBranch.ganzhi);
   await expect(page.locator('.current-year-heading')).toBeVisible();
   await expect(entry).toHaveCount(1);
@@ -294,20 +253,18 @@ test('ring keyboard inspection has one Tab entry, all eleven steps, wrapping and
 
 test('mouse and keyboard resonance follow entity ownership and restore the keyboard source on pointer leave', async ({ page }) => {
   const data = await loadAtmosphere(page);
-  await modes(page).selectOption('5');
   const prefix = `year:${data.facts.year}:`;
   const annual = surface(page, prefix + 'annual:movement');
   const relation = surface(page, prefix + 'relation:annual');
   const zaiquan = surface(page, prefix + 'annual:zaiquan');
-  const wheel = surface(page, prefix + 'wheel');
   await annual.hover();
   await expect(annual).toHaveAttribute('data-resonance', 'related');
-  await expect(relation).toHaveAttribute('data-resonance', 'related');
-  await expect(wheel).toHaveAttribute('data-resonance', 'related');
+  await expect(relation).toHaveAttribute('data-resonance', 'quiet');
+  await expect(page.locator('[data-ring="movement"] > [data-emphasis="related"]')).toHaveCount(5);
   await expect(zaiquan).toHaveAttribute('data-resonance', 'quiet');
   await zaiquan.hover();
   await expect(zaiquan).toHaveAttribute('data-resonance', 'related');
-  await expect(ringHit(page, 'qi', 6)).toHaveAttribute('data-resonance', 'related');
+  await expect(sector(page, 'qi', 6)).toHaveAttribute('data-emphasis', 'related');
   await expect(annual).toHaveAttribute('data-resonance', 'quiet');
   await page.mouse.move(1, 1);
   await page.locator('#workbench-content').focus();
@@ -319,39 +276,107 @@ test('mouse and keyboard resonance follow entity ownership and restore the keybo
   await expect(annual).toHaveAttribute('data-resonance', 'quiet');
   await page.mouse.move(1, 1);
   await expect(annual).toHaveAttribute('data-resonance', 'related');
-  await expect(relation).toHaveAttribute('data-resonance', 'related');
+  await expect(relation).toHaveAttribute('data-resonance', 'quiet');
   await expect(zaiquan).toHaveAttribute('data-resonance', 'quiet');
 });
 
-test('amplitude changes actual pointer tilt without moving the hit box or changing global motion', async ({ page, motionMode }, testInfo) => {
-  test.skip(motionMode !== 'full', 'Pointer tilt is intentionally disabled in reduced/off; their static state is covered in the mode matrix.');
+test('golden reference states keep the dial center, show a pill tooltip and link the annual card', async ({ page }, testInfo) => {
   const data = await loadAtmosphere(page);
-  await modes(page).selectOption('5');
-  const tile = surface(page, `year:${data.facts.year}:annual:movement`);
-  const amplitude = page.getByRole('radiogroup', { name: '动效幅度', exact: true });
-  const samples = [];
-  for (const name of ['轻柔', '适中', '鲜明']) {
-    await page.mouse.move(1, 1);
-    await amplitude.getByRole('radio', { name, exact: true }).click();
-    await tile.scrollIntoViewIfNeeded();
-    const before = await tile.boundingBox();
-    await page.mouse.move(before.x + before.width * 0.8, before.y + before.height * 0.25);
-    await expect(tile).toHaveAttribute('data-pointer-active', 'true');
-    await expect.poll(() => tile.evaluate(node => Math.abs(parseFloat(node.style.getPropertyValue('--fusion-tilt-y')) || 0))).toBeGreaterThan(0);
-    const sample = await tile.evaluate(node => ({
-      x: parseFloat(node.style.getPropertyValue('--fusion-tilt-x')),
-      y: parseFloat(node.style.getPropertyValue('--fusion-tilt-y')),
-    }));
-    samples.push({ name, ...sample });
-    expect(await tile.boundingBox(), 'Only the visual child tilts; the native hit target stays still').toEqual(before);
-    await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', 'full');
-  }
-  expect(Math.abs(samples[0].y)).toBeLessThan(Math.abs(samples[1].y));
-  expect(Math.abs(samples[1].y)).toBeLessThan(Math.abs(samples[2].y));
+  const annual = page.locator('.current-overview__annual');
+  const center = annual.locator('.current-year-heading');
+  const centerPosition = await center.boundingBox();
+  const tooltip = annual.getByRole('tooltip');
+  await capture(page, testInfo, 'golden-rest');
+  await hoverRing(page, 'qi', 2);
+  await expectInspection(page, 'qi', data.facts.sixQi.steps[1]);
+  await expect(tooltip).toHaveCSS('border-top-left-radius', '999px');
+  await expect(annual.locator('.fusion-surface[data-resonance]')).toHaveCount(0);
+  await expect(tooltip).toHaveCSS('background-color', 'rgb(48, 62, 55)');
+  expect(await center.boundingBox()).toEqual(centerPosition);
+  const bubblePosition = await tooltip.boundingBox();
+  expect(bubblePosition.y + bubblePosition.height).toBeLessThan(centerPosition.y + centerPosition.height / 2);
+  await tooltip.hover();
+  await expect(tooltip).toBeVisible();
+  await capture(page, testInfo, 'golden-ring-tooltip');
+  await page.keyboard.press('Escape');
+  await expect(tooltip).toHaveCount(0);
+
+  const sitian = surface(page, 'year:' + data.facts.year + ':annual:sitian');
+  const tilePosition = await sitian.boundingBox();
+  await sitian.hover();
+  await expect(sitian).toHaveAttribute('data-resonance', 'related');
+  await expect(annual.locator('.fusion-inspection-caption')).toHaveText('三之气司天位 · ' + data.facts.sixQi.sitian);
+  await expect(annual.locator('.fusion-annual-relation')).toHaveAttribute('data-resonance', 'quiet');
+  await expect(sector(page, 'qi', 3)).toHaveAttribute('data-emphasis', 'warm');
+  await expect(sector(page, 'qi', 3).locator('.fusion-sector__shape')).toHaveCSS('fill', 'rgb(199, 93, 73)');
+  await expect(sector(page, 'qi', 2)).toHaveAttribute('data-emphasis', 'quiet');
+  expect(await sitian.boundingBox()).toEqual(tilePosition);
+  expect(await center.boundingBox()).toEqual(centerPosition);
+  await capture(page, testInfo, 'golden-sitian-resonance');
   await page.mouse.move(1, 1);
-  await expect(tile).not.toHaveAttribute('data-pointer-active', 'true');
-  await expect.poll(() => tile.evaluate(node => node.style.getPropertyValue('--fusion-tilt-y'))).toBe('');
-  await testInfo.attach('fusion-pointer-amplitudes', { body: JSON.stringify(samples, null, 2), contentType: 'application/json' });
+  await page.setViewportSize({ width: 400, height: 640 });
+  const wheel = annual.locator('.current-year-wheel');
+  await expect(wheel).toHaveCSS('width', '160px');
+  await expect(wheel).toHaveCSS('height', '160px');
+  const dial = await wheel.boundingBox();
+  const title = await center.getByRole('heading').boundingBox();
+  expect(title.x + title.width / 2).toBeCloseTo(dial.x + dial.width / 2, 0);
+  await hoverRing(page, 'qi', 2);
+  await expectInspection(page, 'qi', data.facts.sixQi.steps[1]);
+});
+
+test('annotated annual metadata and tooltip keep first-line alignment at both panel heights', async ({ page }, testInfo) => {
+  const data = await loadAtmosphere(page);
+  const annual = page.locator('.current-overview__annual');
+  const tooltip = annual.getByRole('tooltip');
+  for (const height of [860, 640]) {
+    await page.mouse.move(1, 1);
+    await page.setViewportSize({ width: 400, height });
+    await waitForAnimations(page);
+    const alignment = await annual.evaluate(node => {
+      const box = selector => node.querySelector(selector).getBoundingClientRect();
+      const center = rect => rect.top + rect.height / 2;
+      const firstLine = selector => {
+        const text = node.querySelector(selector);
+        return text.getBoundingClientRect().top + parseFloat(getComputedStyle(text).lineHeight) / 2;
+      };
+      return {
+        icon: Math.abs(center(box('.fusion-live-mark')) - firstLine('.fusion-handover > span:last-child')),
+        relation: Math.abs(center(box('.fusion-annual-relation .ds-relation__chip')) - firstLine('.fusion-annual-relation .ds-relation__explanation')),
+        left: Math.abs(box('.fusion-annual-relation .ds-relation__chip').left - box('.ds-info-card__label').left),
+        room: box('.fusion-annual-relation .ds-relation__chip').top - box('.current-annual-grid').bottom,
+      };
+    });
+    expect(alignment.icon).toBeLessThanOrEqual(0.5);
+    expect(alignment.relation).toBeLessThanOrEqual(0.5);
+    expect(alignment.left).toBeLessThanOrEqual(0.5);
+    expect(alignment.room).toBeGreaterThanOrEqual(12);
+    await hoverRing(page, 'qi', 2);
+    await expectInspection(page, 'qi', data.facts.sixQi.steps[1]);
+    for (const value of await tooltip.locator('.ds-element > span:last-child').all()) {
+      await expectTextContrast(value, '.fusion-dial-tooltip');
+    }
+    const dots = tooltip.locator('.ds-element__dot');
+    await expect(dots).toHaveCount(2);
+    await expect(dots.nth(0)).toHaveClass(/ds-element__dot--fire/);
+    await expect(dots.nth(1)).toHaveClass(/ds-element__dot--wood/);
+    const paint = await dots.evaluateAll(nodes => nodes.map(dot => getComputedStyle(dot).backgroundColor));
+    expect(new Set(paint).size).toBe(2);
+    expect(paint).not.toContain('rgba(0, 0, 0, 0)');
+    const [context, values] = await tooltip.locator('.fusion-dial-tooltip__group').evaluateAll(nodes => nodes.map(group => {
+      const rect = group.getBoundingClientRect();
+      return { top: rect.top, center: rect.left + rect.width / 2, width: rect.width, height: rect.height };
+    }));
+    if (height === 640) {
+      expect(values.top).toBeGreaterThanOrEqual(context.top + context.height - 0.5);
+      expect(Math.abs(values.center - context.center)).toBeLessThanOrEqual(0.5);
+      expect(Math.min(values.width, context.width) / Math.max(values.width, context.width)).toBeGreaterThan(0.6);
+      await capture(page, testInfo, 'review-tooltip-short');
+    } else {
+      expect(Math.abs(values.top - context.top)).toBeLessThanOrEqual(2);
+      await capture(page, testInfo, 'review-tooltip-full');
+    }
+  }
 });
 
 test('route, collapse, simulated blur and simulated hidden states suspend decorative work and live queries', async ({ page, motionMode, diagnostics }, testInfo) => {
@@ -374,8 +399,6 @@ test('route, collapse, simulated blur and simulated hidden states suspend decora
   await compact.press('Enter');
   await page.getByRole('button', { name: /^展开运气通/ }).click();
   await expect(root).toHaveAttribute('data-fusion-awake', 'true');
-  await modes(page).selectOption('4');
-  await expect(page.locator('.fusion-particle')).toHaveCount(20);
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   await expect(root).toHaveAttribute('data-fusion-awake', 'false');
   await expect(root).toHaveAttribute('data-fusion-running', 'false');
@@ -402,7 +425,6 @@ test('route, collapse, simulated blur and simulated hidden states suspend decora
     });
   }
   await expect(root).toHaveAttribute('data-fusion-awake', 'true');
-  await modes(page).selectOption('6');
   await expect(page.locator('.fusion-particle')).toHaveCount(0);
   await expectFusionLoops(page, testInfo, 'fusion-awake-restored');
 });
@@ -449,9 +471,7 @@ test('forced colors retains borderless keyboard focus through visible text decor
   await tabTo(page, entry);
   await expect(entry).toBeFocused();
   await expectBorderless(entry);
-  await expect(page.locator('.fusion-readout h3')).toHaveCSS('text-decoration-line', 'underline');
-  const caption = page.locator('.fusion-inspection-caption > span').first();
-  await expect(caption).toHaveCSS('text-decoration-line', 'underline');
+  await expect(page.locator('.fusion-dial-tooltip__phase')).toHaveCSS('text-decoration-line', 'underline');
   await expectFusionLoops(page, testInfo, 'fusion-forced-colors');
   await waitForAnimations(page);
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()).violations).toEqual([]);
@@ -466,7 +486,7 @@ test('keyboard takes ring ownership from a stationary pointer and Escape restore
   await tabTo(page, page.locator('.fusion-ring-hit[tabindex="0"]'));
   await page.keyboard.press('Home');
   await expectInspection(page, 'qi', data.facts.sixQi.steps[0]);
-  await expect(page.locator('.fusion-readout h3')).toHaveCSS('text-decoration-line', 'underline');
+  await expect(page.locator('.fusion-dial-tooltip__phase')).toHaveCSS('text-decoration-line', 'underline');
   await page.keyboard.press('ArrowRight');
   await expectInspection(page, 'qi', data.facts.sixQi.steps[1]);
   await hoverRing(page, 'qi', 1);
@@ -477,7 +497,7 @@ test('keyboard takes ring ownership from a stationary pointer and Escape restore
   await expectInspection(page, 'qi', data.facts.sixQi.steps[1]);
   await page.keyboard.press('Escape');
   await expect(page.locator('.fusion-astrolabe')).toBeFocused();
-  await expect(page.locator('.fusion-readout')).toHaveCount(0);
+  await expect(page.locator('.fusion-dial-tooltip')).toHaveCount(0);
   await expect(page.locator('.current-year-heading h3')).toHaveCSS('text-decoration-line', 'underline');
 });
 
@@ -492,14 +512,16 @@ test('focused current cards resolve fresh real service entities after qi and mov
   const second = await readCurrent(page, () => page.clock.fastForward(60_000));
   expect(second.facts.currentStep.index).not.toBe(first.facts.currentStep.index);
   await expect(qi).toBeFocused();
-  await expectInspection(page, 'qi', second.facts.currentStep);
+  await expect(page.locator('.fusion-inspection-caption')).toContainText(second.facts.currentStep.name);
+  await expect(sector(page, 'qi', second.facts.currentStep.index)).toHaveAttribute('data-emphasis', /^(warm|related)$/);
   const movement = page.getByRole('region', { name: '当步运', exact: true });
   await movement.focus();
   dateTime = '2026-12-02T10:00:00+08:00';
   const third = await readCurrent(page, () => page.clock.fastForward(60_000));
   expect(third.currentMovement.index).not.toBe(second.currentMovement.index);
   await expect(movement).toBeFocused();
-  await expectInspection(page, 'movement', third.currentMovement);
+  await expect(page.locator('.fusion-inspection-caption')).toContainText(third.currentMovement.name);
+  await expect(sector(page, 'movement', third.currentMovement.index)).toHaveAttribute('data-emphasis', 'related');
 });
 
 test('dark resonance and ring readouts retain readable metadata in every active surface', async ({ page }, testInfo) => {
@@ -511,12 +533,48 @@ test('dark resonance and ring readouts retain readable metadata in every active 
     if (state === 'ring') await hoverRing(page, 'qi', 1);
     await waitForAnimations(page);
     if (state === 'annual') await expectTextContrast(page.locator('.fusion-annual-value').first().locator('dt'), '.fusion-surface__body');
-    if (state === 'current') await expectTextContrast(page.getByRole('region', { name: '当步气', exact: true }).locator('.current-meta').first(), '.fusion-surface__body');
-    if (state === 'ring') await expectTextContrast(page.locator('.fusion-readout > span'), '.ds-info-card');
+    if (state === 'current') await expectTextContrast(page.getByRole('region', { name: '当步气', exact: true }).locator('.current-meta').first(), '.current-period-card');
+    if (state === 'ring') await expectTextContrast(page.getByRole('tooltip'));
     const scan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     await testInfo.attach('dark-active-' + state, { body: JSON.stringify(scan), contentType: 'application/json' });
     expect(scan.violations).toEqual([]);
   }
+});
+
+test('annual outer card has no edge and lower linked columns lift over the same card background', async ({ page, motionMode }, testInfo) => {
+  const data = await loadAtmosphere(page);
+  const annual = page.locator('.current-overview__annual > .ds-info-card');
+  await expect(annual).toHaveCSS('border-width', '0px');
+  await expect(annual).toHaveCSS('outline-style', 'none');
+  const softShadow = await annual.evaluate(node => getComputedStyle(node).boxShadow);
+  expect(softShadow).toMatch(/\b0px 4px 20px -6px$/);
+  expect(softShadow).not.toContain('0px 0px 0px');
+
+  const qi = page.getByRole('region', { name: '当步气', exact: true });
+  const movement = page.getByRole('region', { name: '当步运', exact: true });
+  const qiBody = qi.locator('.fusion-surface__body');
+  const movementBody = movement.locator('.fusion-surface__body');
+  const transparent = 'rgba(0, 0, 0, 0)';
+  for (const body of [qiBody, movementBody]) await expect(body).toHaveCSS('background-color', transparent);
+
+  await qi.hover();
+  await expect(qi).toHaveAttribute('data-resonance', 'related');
+  await expect(movement).toHaveAttribute('data-resonance', 'quiet');
+  for (const body of [qiBody, movementBody]) await expect(body).toHaveCSS('background-color', transparent);
+  await expect(qiBody).toHaveCSS('box-shadow', softShadow);
+  await expect(qiBody).toHaveCSS('translate', motionMode === 'full' ? '0px -1px' : 'none');
+  await expect(movementBody).toHaveCSS('box-shadow', 'none');
+  await expect(sector(page, 'qi', data.facts.currentStep.index)).toHaveAttribute('data-emphasis', /^(related|warm)$/);
+  const zaiquan = surface(page, 'year:' + data.facts.year + ':annual:zaiquan');
+  await expect(zaiquan).toHaveAttribute('data-resonance', 'related');
+  await expect(zaiquan.locator('.fusion-surface__body')).toHaveCSS('box-shadow', /0px 0px 0px 1\.5px/);
+  if (motionMode === 'off') await capture(page, testInfo, 'period-column-soft-shadow');
+
+  await page.mouse.move(1, 1);
+  await page.locator('#workbench-content').focus();
+  await tabTo(page, qi);
+  await expect(qiBody).toHaveCSS('background-color', transparent);
+  await expect(qi.getByRole('heading')).toHaveCSS('text-decoration-line', 'underline');
 });
 
 test('resonance shadows use each current surface pigment instead of the inherited default pigment', async ({ page }) => {
@@ -549,8 +607,6 @@ test('the first same-leaf mouse move restores resonance after simulated window s
   await page.mouse.move(0, 0);
   await page.mouse.move(point.x, point.y);
   await expect(tile).toHaveAttribute('data-resonance', 'related');
-  if (motionMode === 'full') await expect(tile).toHaveAttribute('data-pointer-active', 'true');
-  else await expect(tile).not.toHaveAttribute('data-pointer-active');
   await waitForAnimations(page);
   await page.evaluate(point => {
     const leaf = document.elementFromPoint(point.x, point.y);
@@ -571,7 +627,6 @@ test('the first same-leaf mouse move restores resonance after simulated window s
     await page.evaluate(() => window.dispatchEvent(new Event('blur')));
     await expect(root).toHaveAttribute('data-fusion-awake', 'false');
     await expect(tile).not.toHaveAttribute('data-resonance');
-    await expect(tile).not.toHaveAttribute('data-pointer-active');
     const response = page.waitForResponse(item => item.url().endsWith('/learning/current'));
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     expect((await response).status()).toBe(200);
@@ -585,8 +640,6 @@ test('the first same-leaf mouse move restores resonance after simulated window s
 
     await page.mouse.move(point.x + 1, point.y);
     await expect(tile).toHaveAttribute('data-resonance', 'related');
-    if (motionMode === 'full') await expect(tile).toHaveAttribute('data-pointer-active', 'true');
-    else await expect(tile).not.toHaveAttribute('data-pointer-active');
     await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', motionMode);
     const events = await page.evaluate(() => ({
       pointer: window.__fusionResume.pointer, lifecycle: window.__fusionResume.lifecycle,
@@ -604,9 +657,8 @@ test('the first same-leaf mouse move restores resonance after simulated window s
     const evidence = await tile.evaluate(node => ({
       point: window.__fusionResume.point,
       lifecycle: window.__fusionResume.lifecycle, pointer: window.__fusionResume.pointer,
-      pointerActive: node.dataset.pointerActive ?? null, resonance: node.dataset.resonance ?? null,
+      resonance: node.dataset.resonance ?? null,
       actualHasFocus: document.hasFocus(), hidden: document.hidden,
-      variables: Object.fromEntries(['pointer-x', 'pointer-y', 'tilt-x', 'tilt-y'].map(name => [name, node.style.getPropertyValue('--fusion-' + name)])),
       reactCommits: null, reactCommitAvailability: 'unavailable; no React profiler hook is installed in this browser regression',
     }));
     await testInfo.attach('fusion-same-leaf-resume', { body: JSON.stringify(evidence, null, 2), contentType: 'application/json' });

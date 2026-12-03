@@ -120,17 +120,17 @@ test('layout fixture retries the complete measurement until all original expecta
 // Synthetic animation objects test the acceptance oracle, not rendering speed.
 function fusionPage(context, options = {}) {
   const {
-    name = 'fusion-orbit', mode = '6', level = 'full', awake = true, running = true,
+    name = 'fusion-orbit', level = 'full', awake = true, running = true,
     playState = running ? 'running' : 'paused', className = 'fusion-loop',
     cssAnimation = true, iterations = Infinity, duration = 120000,
-    durationCss = duration / 1000 + 's', particleIndex = '0', forcedColors = false,
+    durationCss = duration / 1000 + 's', forcedColors = false,
   } = options;
-  const dom = new JSDOM('<div class="theme-root"><div data-fusion-mode><span></span></div></div>');
+  const dom = new JSDOM('<div class="theme-root"><div data-current-fusion><span></span></div></div>');
   context.after(() => dom.window.close());
   const { document } = dom.window;
   document.querySelector('.theme-root').dataset.motion = level;
-  const root = document.querySelector('[data-fusion-mode]');
-  Object.assign(root.dataset, { fusionMode: mode, fusionAwake: String(awake), fusionRunning: String(running) });
+  const root = document.querySelector('[data-current-fusion]');
+  Object.assign(root.dataset, { fusionAwake: String(awake), fusionRunning: String(running) });
   const target = root.firstElementChild;
   target.className = className;
   Object.defineProperty(document, 'fonts', { value: { ready: Promise.resolve() } });
@@ -138,7 +138,6 @@ function fusionPage(context, options = {}) {
   const tokens = {
     '--fusion-breathe-duration': '9s', '--fusion-breathe-offset': '-4.5s',
     '--fusion-orbit-duration': '120s', '--fusion-pulse-duration': '2.8s',
-    '--fusion-drift-base': '18s', '--fusion-drift-step': '0.9s', '--particle-index': particleIndex,
   };
   const delay = name === 'fusion-breathe-secondary' ? -4500 : 0;
   const idleStyle = {
@@ -196,16 +195,14 @@ for (const [name, changes] of [
   });
 }
 
-for (const [name, mode, duration, particleIndex] of [
-  ['fusion-breathe-primary', '1', 9000, '0'],
-  ['fusion-breathe-secondary', '6', 9000, '0'],
-  ['fusion-orbit', '2', 120000, '0'],
-  ['fusion-pulse', '3', 2800, '0'],
-  ['fusion-drift', '4', 18000, '0'],
-  ['fusion-drift', '4', 35100, '19'],
+for (const [name, duration] of [
+  ['fusion-breathe-primary', 9000],
+  ['fusion-breathe-secondary', 9000],
+  ['fusion-orbit', 120000],
+  ['fusion-pulse', 2800],
 ]) {
   test('ambient duration oracle accepts ' + name + ' at ' + duration + 'ms', async context => {
-    const snapshot = await expectFusionLoops(fusionPage(context, { name, mode, duration, particleIndex }).page);
+    const snapshot = await expectFusionLoops(fusionPage(context, { name, duration }).page);
     assert.equal(snapshot.loops.length, 1);
     assert.equal(snapshot.loops[0].duration, duration);
   });
@@ -214,13 +211,10 @@ for (const [name, mode, duration, particleIndex] of [
 for (const [name, changes] of [
   ['wrong actual duration', { duration: 120001 }],
   ['wrong CSS duration', { durationCss: '121s' }],
-  ['wrong mode ownership', { mode: '1' }],
-  ['static comparison still containing a loop', { mode: '0', running: false }],
   ['a paused loop while its owner is running', { playState: 'paused' }],
   ['a running loop while its owner is asleep', { awake: false, running: false, playState: 'running' }],
   ['full playback declared in reduced mode', { level: 'reduced' }],
   ['decorative playback in forced colors', { forcedColors: true }],
-  ['an out-of-range particle', { name: 'fusion-drift', mode: '4', duration: 36000, particleIndex: '20' }],
 ]) {
   test('ambient duration oracle rejects ' + name, async context => {
     await assert.rejects(expectFusionLoops(fusionPage(context, changes).page));
@@ -275,7 +269,7 @@ test('forced colors removes loops while leaving their marked static elements rea
 
 test('animation waiter does not accept a reserved loop outside its owning scope', async context => {
   const { page, target } = fusionPage(context);
-  target.parentElement.removeAttribute('data-fusion-mode');
+  target.parentElement.removeAttribute('data-current-fusion');
   await assert.rejects(waitForAnimations(page));
 });
 

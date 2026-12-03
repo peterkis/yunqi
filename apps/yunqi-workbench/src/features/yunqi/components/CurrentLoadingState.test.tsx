@@ -3,15 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { CurrentLoadingState } from './CurrentLoadingState';
 
 describe('current fusion loading reservation', () => {
-  it('reserves the known default controls without exposing interactive controls or invented facts', () => {
+  it('reserves the golden fusion layout before real care and phase data arrive', () => {
     const { container } = render(<CurrentLoadingState />);
-    expect(container.querySelector('select')).toHaveValue('6');
-    const controls = container.querySelectorAll('select, button');
-    expect(controls.length).toBeGreaterThan(0);
-    for (const control of controls) {
-      expect(control).toBeDisabled();
-      expect(control.closest('[inert][aria-hidden="true"]')).not.toBeNull();
-    }
+    expect(container.querySelector('select, button')).toBeNull();
+    expect(container.querySelector('.fusion-care')).toHaveAttribute('inert');
+    expect(container.querySelector('.current-year-wheel')).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();

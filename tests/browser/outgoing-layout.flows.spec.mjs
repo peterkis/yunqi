@@ -391,7 +391,7 @@ for (const viewport of [{ width: 400, height: 640 }, { width: 1366, height: 900 
         const approvedLoop = animation => animation instanceof CSSAnimation &&
           animation.effect?.target instanceof Element && !animation.effect.pseudoElement &&
           animation.effect.target.matches('.fusion-loop') &&
-          Boolean(animation.effect.target.closest('[data-fusion-mode]')) &&
+          Boolean(animation.effect.target.closest('[data-current-fusion]')) &&
           Object.hasOwn(loopRules, animation.animationName) && animation.effect.getTiming().iterations === Infinity;
         const properties = ['background-color', 'background-image', 'background-size', 'background-position',
           'background-blend-mode', 'opacity', 'filter', 'backdrop-filter', 'transform',

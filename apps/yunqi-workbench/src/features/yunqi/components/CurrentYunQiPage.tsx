@@ -18,12 +18,11 @@ import { CurrentRuleExplanation } from './CurrentRuleExplanation';
 import { RelationReadingSummary } from './RelationReadingSummary';
 import { CurrentAtmosphere } from './CurrentAtmosphere';
 import { AtmosphereAnnualCard } from './AtmosphereAnnualCard';
-import { AtmosphereControls, AtmosphereCare } from './AtmosphereControls';
+import { AtmosphereCare } from './AtmosphereCare';
 
 export interface CurrentYunQiPageProps {
   readonly viewModel: CurrentYunQiViewModel;
   readonly learning: LearningViewModel;
-  readonly onRefreshCurrent?: () => void;
 }
 
 function CurrentMotionDiagnostics() {
@@ -31,15 +30,14 @@ function CurrentMotionDiagnostics() {
   return <p className="current-copy num"><InlineText>{formatMotionDiagnostics(level, reason, engine)}</InlineText></p>;
 }
 
-export function CurrentYunQiPage({ viewModel, learning, onRefreshCurrent }: CurrentYunQiPageProps) {
+export function CurrentYunQiPage({ viewModel, learning }: CurrentYunQiPageProps) {
   const { summary, currentStep } = viewModel;
   const movement = learning.currentMovement;
   const passage = learning.currentPassages[0];
 
-  return <CurrentAtmosphere learning={learning} onRefreshCurrent={onRefreshCurrent}>
+  return <CurrentAtmosphere learning={learning}>
     <PanelSummary viewModel={mapPanelSummary(summary, { step: currentStep, relation: learning.currentQi })} />
     <h2 className="visually-hidden">当前五运六气</h2>
-    <AtmosphereControls />
     <AtmosphereCare />
     <AtmosphereAnnualCard learning={learning} />
 

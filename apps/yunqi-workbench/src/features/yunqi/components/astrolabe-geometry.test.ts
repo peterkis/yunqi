@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { phasePoint, segmentClip } from './astrolabe-geometry';
+import { phasePoint, phaseProgressArc, segmentClip } from './astrolabe-geometry';
 
 describe('service-ratio drawing geometry', () => {
   it('draws a true beginning and end on phase boundaries, without a visual inset', () => {
-    expect(phasePoint('qi', 1, 0)).toEqual({ x: 120, y: 8 });
+    expect(phasePoint('qi', 1, 0)).toEqual({ x: 120, y: 20.75 });
     const end = phasePoint('qi', 1, 1);
-    expect(end.x).toBeCloseTo(216.994845, 5);
-    expect(end.y).toBeCloseTo(64, 5);
+    expect(end.x).toBeCloseTo(205.953021, 5);
+    expect(end.y).toBeCloseTo(70.375, 5);
     const annualEnd = phasePoint('qi', 6, 1);
     expect(annualEnd.x).toBeCloseTo(120, 8);
-    expect(annualEnd.y).toBeCloseTo(8, 8);
+    expect(annualEnd.y).toBeCloseTo(20.75, 8);
+    expect(phaseProgressArc('qi', 1, 0)).toBeUndefined();
+    expect(phaseProgressArc('movement', 1, 1)).toMatch(/^M120 49\.4[0-9]* A70\.6 70\.6 /);
   });
   it('puts 10/60 exactly ten degrees into a sixty-degree qi sector', () => {
     const point = phasePoint('qi', 1, 10 / 60);

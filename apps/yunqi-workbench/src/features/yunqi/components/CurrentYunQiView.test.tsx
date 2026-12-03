@@ -114,8 +114,7 @@ describe('CurrentYunQiView', () => {
     expect(client.getLearningCurrent).toHaveBeenCalledOnce();
   });
 
-  it('refreshes the service snapshot immediately on returning to live and shares an in-flight refresh', async () => {
-    const user = userEvent.setup();
+  it('refreshes the service snapshot at wake and shares an in-flight refresh', async () => {
     const dto = createLearningDto();
     const first: YunQiLearningDto = { ...dto, facts: { ...dto.facts,
       input: { ...dto.facts.input, localTime: '2026-06-19T10:59:59+08:00', epochMilliseconds: 1_781_837_999_000 },
@@ -132,25 +131,24 @@ describe('CurrentYunQiView', () => {
     });
     await screen.findByText('丙午');
     const care = container.querySelector('.fusion-care')!;
-    expect(care).toHaveTextContent('实时 · 巳时');
-    for (const branch of ['巳', '午', '申', '亥']) {
-      await user.click(screen.getByRole('button', { name: '预览' + branch + '时' }));
-      expect(care).toHaveTextContent('预览 · ' + branch + '时');
-    }
+    expect(care).toHaveTextContent('巳时 ·');
     expect(getLearningCurrent).toHaveBeenCalledOnce();
-
-    const live = screen.getByRole('button', { name: '实时' });
-    await user.click(live);
+    const wake = () => {
+      vi.mocked(document.hasFocus).mockReturnValue(false);
+      act(() => window.dispatchEvent(new Event('blur')));
+      vi.mocked(document.hasFocus).mockReturnValue(true);
+      act(() => window.dispatchEvent(new Event('focus')));
+    };
+    wake();
     expect(getLearningCurrent).toHaveBeenCalledTimes(2);
-    expect(care).toHaveAttribute('data-preview', 'false');
-    await user.click(live);
+    wake();
     expect(getLearningCurrent).toHaveBeenCalledTimes(2);
+    expect(care).toHaveTextContent('巳时 ·');
     await act(async () => finishRefresh(next));
 
-    await waitFor(() => expect(care).toHaveTextContent('实时 · 午时'));
+    await waitFor(() => expect(care).toHaveTextContent('午时 ·'));
     expect(container.querySelector('.fusion-progress-dot[data-kind="qi"]')).toHaveAttribute('data-progress', '0.75');
     expect(container.querySelector('.current-period-cell--remaining')).toHaveTextContent('还有 9 天');
-    expect(live).toHaveFocus();
     expect(getLearningCurrent).toHaveBeenCalledTimes(2);
   });
 
@@ -238,7 +236,7 @@ describe('CurrentYunQiView', () => {
     await waitFor(() => expect(container.querySelector('.fusion-progress-dot[data-kind="qi"]'))
       .toHaveAttribute('data-progress', '0.75'));
     expect(client.getLearningCurrent).toHaveBeenCalledTimes(2);
-    expect(container.querySelector('.fusion-care')).toHaveTextContent('实时 · 申时');
+    expect(container.querySelector('.fusion-care')).toHaveTextContent('申时 ·');
     expect(container.querySelector('.current-period-cell--remaining')).toHaveTextContent('还有 9 天');
     expect(container.querySelector('.current-chronicle[data-kind="qi"] .current-stage-row')).toBe(firstRow);
     expect(firstRow).toHaveAttribute('data-expanded', 'true');

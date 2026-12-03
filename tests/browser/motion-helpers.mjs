@@ -92,7 +92,7 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
     const cssOverBudget = [];
     const budget = { full: 320, reduced: 120, off: 0 }[level];
     const markedLoop = (target, pseudo, name, iterations) => !pseudo && target?.matches?.('.fusion-loop') &&
-      Boolean(target.closest('[data-fusion-mode]')) && Object.hasOwn(loopRules, name) && iterations === Infinity;
+      Boolean(target.closest('[data-current-fusion]')) && Object.hasOwn(loopRules, name) && iterations === Infinity;
     // Full-duration component effects are scoped to their exact targets and properties.
     const notchProperties = new Set(['width', 'height', 'border-radius',
       'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius']);

@@ -4,7 +4,6 @@ import type { LearningViewModel } from '../presentation/map-learning';
 import { useCurrentAtmosphere } from './CurrentAtmosphere';
 import { CurrentElementValue, CurrentRelation } from './CurrentYunQiParts';
 import { AtmosphereSurface } from './AtmosphereSurface';
-import { AtmosphereLiveMark } from './AtmosphereControls';
 import { YunQiAstrolabe } from './YunQiAstrolabe';
 
 export function AtmosphereAnnualCard({ learning }: { readonly learning: LearningViewModel }) {
@@ -18,13 +17,14 @@ export function AtmosphereAnnualCard({ learning }: { readonly learning: Learning
   ];
   return <div className="current-overview__annual">
     <InfoCard label={'全年 · ' + summary.year}
-      meta={<><AtmosphereLiveMark />交运 <YunQiTimeDisplay value={summary.interval.start} variant="compact" /></>}
+      meta={<span className="fusion-handover">
+        <span className="fusion-live-mark" aria-hidden="true"><span className="fusion-live-halo fusion-loop" /></span>
+        <span>交运 <YunQiTimeDisplay value={summary.interval.start} variant="compact" /></span>
+      </span>}
       hint={<AtmosphereSurface binding={bindings.annualRelation} className="fusion-annual-relation" readOnlyFocus aria-label={'年度关系 · ' + learning.annualRelation.label}>
         <CurrentRelation relation={learning.annualRelation} />
       </AtmosphereSurface>}>
-      <AtmosphereSurface binding={bindings.wheel} className="fusion-wheel-surface">
-        <YunQiAstrolabe learning={learning} />
-      </AtmosphereSurface>
+      <YunQiAstrolabe learning={learning} />
       <div className="current-annual-grid" role="group" aria-label="年度三项">
         {fields.map(field => <AtmosphereSurface key={field.label} binding={field.binding}
           className="fusion-annual-value" readOnlyFocus aria-label={field.label + ' · ' + field.value}>

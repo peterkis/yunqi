@@ -291,7 +291,7 @@ Accessibility scans wait for fonts and use the shared animation gate before
 running axe. The gate observes `document.getAnimations()` with the existing
 5-second timeout. Finite effects must finish; only approved infinite
 `CSSAnimation` loops on an exact `.fusion-loop` target inside its
-`[data-fusion-mode]` owner are excluded from that completion wait.
+`[data-current-fusion]` owner are excluded from that completion wait.
 `expectFusionLoops` independently checks their approved names, durations,
 tokens, mode ownership and running/paused lifecycle state; forced colors must
 remove those decorative animations. Unmarked, unknown or non-converging finite
@@ -420,8 +420,8 @@ pixel oracles are functional diagnostics. They do not measure unpaused native
 frame cost or establish a performance improvement. The new files add no retries
 or accessibility exclusions.
 
-### 当下气运融合（2026-12-02）
+### 当下运气黄金融合（2026-12-03）
 
-新增 current-atmosphere.flows.spec.mjs，覆盖0–6方案、70%气韵、三档幅度、真实API全年主客值和两环进度、预览、键盘速读、共鸣与休眠。成功路径使用真实Service；比例边界注入、合成blur/hidden与真实WebView2结果分别记录。
+current-atmosphere.flows.spec.mjs 覆盖固定 1.0× 幅度、70% 气韵、全年和当步数据、双环进度、真实时辰天光、悬停胶囊、键盘速读、关联卡片及休眠。业务数据使用真实 Service 响应。比例边界注入和合成焦点事件记录各自验证范围。
 
-waitForAnimations仍等待所有有限动画完成。仅CSSAnimation、精确名称、.fusion-loop标记、所属融合页面和无限迭代同时成立的循环，使用fusion-motion-helpers.mjs独立验9s/120s/2.8s/粒子18–35.1s及令牌、模式、全局档位、awake、playState；未知无限或暂停动画仍失败，不能通用跳过所有infinite/paused。
+waitForAnimations 等待有限动画完成。fusion-motion-helpers.mjs 独立校验已知 CSS 循环的名称、所有权、无限迭代、9s／120s／2.8s 时长、令牌和播放状态。未知无限或暂停动画仍失败。

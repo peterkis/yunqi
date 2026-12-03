@@ -1,26 +1,17 @@
 import { InfoCard } from '../../../components/design/InfoCard';
+import { YunQiWheelLegend } from './YunQiWheel';
 
-/** Static reservation for the default fusion layout. Only known control and
- * category labels appear before the response; no date, phase or progress does.
- * Reuse the final layout classes so token and compact-height changes agree. */
+/** Reserve the final card layout while the service supplies the year and time. */
 export function CurrentLoadingState({ message }: { readonly message?: string | undefined }) {
-  return <div className="current-overview current-loading" data-fusion-mode="6"
-    data-fusion-amplitude="balanced" data-fusion-running="false" data-fusion-awake="false">
+  return <div className="current-overview current-loading" data-current-fusion
+    data-fusion-running="false" data-fusion-awake="false">
     {message && <span className="visually-hidden" role="status">{message}</span>}
-    <div className="fusion-controls" aria-hidden="true" inert>
-      <label className="fusion-mode">
-        <select defaultValue="6" disabled tabIndex={-1} aria-label="观感方案">
-          <option value="6">6 黄金融合</option>
-        </select>
-      </label>
-      <div className="ds-segmented-control ds-segmented-control--compact" role="radiogroup" aria-label="动效幅度">
-        {['轻柔', '适中', '鲜明'].map(label => <button key={label} type="button" role="radio"
-          aria-checked={label === '适中'} disabled tabIndex={-1}>{label}</button>)}
-      </div>
+    <div className="fusion-care" aria-hidden="true" inert>
+      <span className="fusion-care__dot current-loading__block" />
+      <div className="current-loading__line" />
     </div>
-    <div className="fusion-care" aria-hidden="true" inert><div className="current-loading__line" /></div>
     <div className="current-overview__annual" aria-hidden="true" inert>
-      <InfoCard label="全年" meta={<><span className="fusion-live-mark" />交运</>} hint={
+      <InfoCard label="全年" meta={<span className="fusion-handover"><span className="fusion-live-mark" /><span>交运</span></span>} hint={
         <div className="fusion-surface fusion-annual-relation">
           <div className="fusion-surface__body">
             <span className="ds-relation">
@@ -30,23 +21,10 @@ export function CurrentLoadingState({ message }: { readonly message?: string | u
           </div>
         </div>
       }>
-        <div className="fusion-surface fusion-wheel-surface">
-          <div className="fusion-surface__body">
-            <div className="fusion-astrolabe-layout">
-              <div className="fusion-shichen-previews">
-                {['实时', '巳', '午', '申', '亥'].map(label => <button key={label} type="button"
-                  aria-pressed={label === '实时'} disabled tabIndex={-1}>{label}</button>)}
-              </div>
-              <div className="fusion-astrolabe">
-                <div className="current-year-wheel current-loading__block" />
-                <div className="current-year-wheel__legend">
-                  <span><span className="current-year-wheel__key current-year-wheel__key--qi" />外环 · 六步气</span>
-                  <span><span className="current-year-wheel__key current-year-wheel__key--movement" />内环 · 五步运</span>
-                </div>
-                <div className="fusion-inspection-caption current-loading__line" />
-              </div>
-            </div>
-          </div>
+        <div className="fusion-astrolabe">
+          <div className="fusion-dial"><div className="current-year-wheel current-loading__block" /></div>
+          <div className="fusion-inspection-caption" />
+          <YunQiWheelLegend />
         </div>
         <div className="current-annual-grid">
           {['岁运', '司天', '在泉'].map(label => <div key={label} className="fusion-surface fusion-annual-value">

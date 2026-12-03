@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createLearningDto } from '../../../test/learning-fixtures';
 import { mapLearning } from './map-learning';
 import {
-  isAtmosphereRelated, mapCurrentAtmosphere, SHICHEN_PREVIEWS, shichenForLocalTime, shichenForPreview,
+  isAtmosphereRelated, mapCurrentAtmosphere, shichenForLocalTime,
 } from './current-atmosphere';
 
 // Synthetic presentation matrix: values deliberately need not form a valid
@@ -29,13 +29,11 @@ describe('service-clock shichen presentation', () => {
     expect(shichenForLocalTime(input)).toBeUndefined();
   });
 
-  it('keeps preview selection separate and immediately reads the next service snapshot', () => {
+  it('reads the next service snapshot without mutating the original', () => {
     const learning = completeLearning();
     const before = JSON.stringify(learning);
     const live = mapCurrentAtmosphere(learning);
     expect(live.shichen?.branch).toBe('午');
-    expect(SHICHEN_PREVIEWS.map(branch => shichenForPreview(branch).label)).toEqual(['巳时', '午时', '申时', '亥时']);
-    expect(shichenForPreview('亥')).toMatchObject({ tint: 'night', timeRange: '21:00–23:00' });
     expect(mapCurrentAtmosphere(learning).shichen).toEqual(live.shichen);
     const refreshed = mapCurrentAtmosphere({ ...learning, facts: { ...learning.facts,
       inputTime: { ...learning.facts.inputTime, localTime: '2026-12-02T15:00:00.001+08:00' } } });
@@ -52,7 +50,7 @@ describe('annual wheel facts and semantic identity', () => {
     expect(mapped.movements).toHaveLength(5);
     expect(mapped.qi[2]).toMatchObject({
       id: 'year:2026:qi:3', kind: 'qi', name: '三之气', status: 'current',
-      rangeLabel: '05-21 → 07-23', host: { label: '主气', value: '少阳相火' },
+      rangeLabel: '小满 → 大暑', host: { label: '主气', value: '少阳相火' },
       guest: { label: '客气', value: '少阳相火' }, elapsedRatio: 0.47, remainingLabel: '还有 34 天',
     });
     expect(mapped.qi[2].start).toEqual(learning.facts.timeline[2].start);
@@ -86,12 +84,8 @@ describe('annual wheel facts and semantic identity', () => {
     expect(isAtmosphereRelated(r.zaiquan, qi[5].binding)).toBe(true);
     expect(isAtmosphereRelated(r.currentQi, qi[2].binding)).toBe(true);
     expect(isAtmosphereRelated(r.currentMovement, movements[1].binding)).toBe(true);
-    expect(isAtmosphereRelated(r.annualMovement, r.wheel)).toBe(true);
-    expect(isAtmosphereRelated(r.annualRelation, r.wheel)).toBe(true);
-    expect(isAtmosphereRelated(r.wheel, qi[2].binding)).toBe(true);
-    expect(isAtmosphereRelated(r.wheel, movements[1].binding)).toBe(true);
-    expect(isAtmosphereRelated(r.wheel, qi[1].binding)).toBe(false);
-    expect(isAtmosphereRelated(undefined, r.wheel)).toBe(false);
+    expect(r.sitian.caption).toContain('三之气司天位');
+    expect(r.zaiquan.caption).toContain('终之气在泉位');
   });
 
   it('does not confuse equal five-element colors with the same entity', () => {
@@ -121,9 +115,6 @@ describe('annual wheel facts and semantic identity', () => {
     });
     expect(next.resonance.currentQi.id).toBe('year:2024:qi:6');
     expect(next.resonance.currentMovement.id).toBe('year:2024:movement:5');
-    expect(isAtmosphereRelated(next.resonance.wheel, next.qi[5].binding)).toBe(true);
-    expect(isAtmosphereRelated(next.resonance.wheel, next.movements[4].binding)).toBe(true);
-    expect(isAtmosphereRelated(next.resonance.wheel, next.qi[2].binding)).toBe(false);
     expect(isAtmosphereRelated(original.resonance.annualMovement, next.resonance.annualMovement)).toBe(false);
     expect(next.qi[5].guest.value).toBe(learning.facts.timeline[5].guestQi);
   });

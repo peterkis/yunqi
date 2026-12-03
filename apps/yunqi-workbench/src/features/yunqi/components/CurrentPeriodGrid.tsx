@@ -18,8 +18,7 @@ interface PeriodColumnProps {
 
 function PeriodColumn({ label, column, name, progress, host, guest, relation }: PeriodColumnProps) {
   const atmosphere = useCurrentAtmosphere();
-  const fused = atmosphere && atmosphere.mode !== '0';
-  const cellColumn = fused ? 1 : column;
+  const cellColumn = atmosphere ? 1 : column;
   const binding = atmosphere?.model.resonance[column === 1 ? 'currentQi' : 'currentMovement'];
   const previous = useRef(name);
   const level = useMotionLevel();

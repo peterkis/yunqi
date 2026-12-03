@@ -1,27 +1,14 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMotionLevel } from '../../../providers/MotionProvider';
 import { useAtmosphereAwake } from '../hooks/useAtmosphereAwake';
-import { mapCurrentAtmosphere, isAtmosphereRelated, shichenForPreview,
-  type AtmosphereBinding, type ShichenPreview } from '../presentation/current-atmosphere';
+import { mapCurrentAtmosphere, isAtmosphereRelated, type AtmosphereBinding } from '../presentation/current-atmosphere';
 import type { LearningViewModel } from '../presentation/map-learning';
-
-export const ATMOSPHERE_MODES = [
-  { value: '0', label: '0 原版静态对照', breath: false, orbit: false, care: false, particles: false, resonance: false },
-  { value: '1', label: '1 气韵呼吸', breath: true, orbit: false, care: false, particles: false, resonance: false },
-  { value: '2', label: '2 天时微轨', breath: false, orbit: true, care: false, particles: false, resonance: false },
-  { value: '3', label: '3 时辰微关怀', breath: false, orbit: false, care: true, particles: false, resonance: false },
-  { value: '4', label: '4 节气微粒', breath: false, orbit: false, care: false, particles: true, resonance: false },
-  { value: '5', label: '5 气机共鸣', breath: false, orbit: false, care: false, particles: false, resonance: true },
-  { value: '6', label: '6 黄金融合', breath: true, orbit: true, care: true, particles: false, resonance: true },
-] as const;
-export type AtmosphereMode = typeof ATMOSPHERE_MODES[number]['value'];
-export type AtmosphereAmplitude = 'gentle' | 'balanced' | 'vivid';
 
 type InputKind = 'pointer' | 'focus';
 interface BindingOrigin { readonly element: HTMLElement; readonly id: string }
 interface Ownership { readonly pointer: BindingOrigin | undefined; readonly focus: BindingOrigin | undefined; readonly kind: InputKind }
 
-function useAtmosphereOwnership(model: ReturnType<typeof mapCurrentAtmosphere>, awake: boolean, mode: AtmosphereMode) {
+function useAtmosphereOwnership(model: ReturnType<typeof mapCurrentAtmosphere>, awake: boolean) {
   const [ownership, setOwnership] = useState<Ownership>({ pointer: undefined, focus: undefined, kind: 'pointer' });
   const latest = useRef(ownership);
   function update(kind: InputKind, element: HTMLElement | undefined, takeOwnership = true) {
@@ -42,11 +29,23 @@ function useAtmosphereOwnership(model: ReturnType<typeof mapCurrentAtmosphere>, 
       const present = element?.isConnected && (kind === 'pointer' || element.contains(document.activeElement));
       update(kind, present ? element : undefined, false);
     }
-  }, [model, mode, awake]);
-  useEffect(() => { update('pointer', undefined, false); }, [awake, mode]);
+  }, [model, awake]);
+  useEffect(() => { update('pointer', undefined, false); }, [awake]);
+  const dismiss = useCallback(() => {
+    const empty: Ownership = { pointer: undefined, focus: undefined, kind: 'focus' };
+    latest.current = empty;
+    setOwnership(empty);
+  }, []);
+
   return {
-    id: ownership.kind === 'pointer' ? ownership.pointer?.id ?? ownership.focus?.id : ownership.focus?.id,
-    setPointer: (element: HTMLElement | undefined) => update('pointer', element, false),
+    origin: ownership.kind === 'pointer' ? ownership.pointer ?? ownership.focus : ownership.focus,
+    setPointer: (element: HTMLElement | undefined, dial: Element | null = null) => {
+      // The tooltip and the space leading to it belong to the same dial.
+      const previous = latest.current.pointer?.element;
+      if (!element && dial && previous?.closest('.fusion-dial') === dial) return;
+      update('pointer', element, false);
+    },
+    dismiss,
     setFocus: (element: HTMLElement | undefined) => update('focus', element),
     resumePointer: (element: HTMLElement | undefined) => {
       // Once the mouse owns the reading, pointermove never schedules React.
@@ -55,28 +54,23 @@ function useAtmosphereOwnership(model: ReturnType<typeof mapCurrentAtmosphere>, 
   };
 }
 
-function useAtmosphereState(learning: LearningViewModel, onRefreshCurrent?: () => void) {
+function useAtmosphereState(learning: LearningViewModel) {
   const model = useMemo(() => mapCurrentAtmosphere(learning), [learning]);
-  const [mode, setMode] = useState<AtmosphereMode>('6');
-  const [amplitude, setAmplitude] = useState<AtmosphereAmplitude>('balanced');
-  const [preview, setPreview] = useState<ShichenPreview | undefined>();
   const awake = useAtmosphereAwake();
   const level = useMotionLevel();
-  const owner = useAtmosphereOwnership(model, awake, mode);
-  const config = ATMOSPHERE_MODES.find(item => item.value === mode)!;
+  const owner = useAtmosphereOwnership(model, awake);
   const bindings = useMemo(() => new Map([
-    ...Object.values(model.resonance),
     ...model.qi.map(item => item.binding),
     ...model.movements.map(item => item.binding),
+    ...Object.values(model.resonance),
   ].map(binding => [binding.id, binding])), [model]);
-  const active = awake && mode !== '0' ? bindings.get(owner.id ?? '') : undefined;
-  const shichen = preview ? shichenForPreview(preview) : model.shichen;
+  const active = awake ? bindings.get(owner.origin?.id ?? '') : undefined;
   return {
-    model, mode, setMode, amplitude, setAmplitude, preview, setPreview, shichen,
-    returnToLive: () => { setPreview(undefined); onRefreshCurrent?.(); },
-    config, awake, level, animated: awake && level === 'full' && mode !== '0',
-    active, setPointer: owner.setPointer, setFocus: owner.setFocus, resumePointer: owner.resumePointer,
-    related: (binding: AtmosphereBinding) => config.resonance && isAtmosphereRelated(active, binding),
+    model, awake, animated: awake && level === 'full', active,
+    inspectingRing: Boolean(owner.origin?.element.closest('.fusion-dial')),
+    setPointer: owner.setPointer, setFocus: owner.setFocus, resumePointer: owner.resumePointer, dismiss: owner.dismiss,
+    related: (binding: AtmosphereBinding) => binding.id === model.resonance.annualRelation.id
+      ? active?.id === binding.id : isAtmosphereRelated(active, binding),
   };
 }
 
@@ -90,18 +84,29 @@ function bindingAt(target: EventTarget | null, root: HTMLElement): HTMLElement |
   return binding && root.contains(binding) ? binding : undefined;
 }
 
-export function CurrentAtmosphere({ learning, children, onRefreshCurrent }: {
-  readonly learning: LearningViewModel; readonly children: ReactNode; readonly onRefreshCurrent?: () => void;
+export function CurrentAtmosphere({ learning, children }: {
+  readonly learning: LearningViewModel; readonly children: ReactNode;
 }) {
-  const state = useAtmosphereState(learning, onRefreshCurrent);
+  const state = useAtmosphereState(learning);
+  const { active, dismiss } = state;
+  useEffect(() => {
+    if (!active) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !event.defaultPrevented) dismiss();
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [active, dismiss]);
   return <AtmosphereContext.Provider value={state}>
     <div className="current-yunqi-page current-overview"
-      data-fusion-mode={state.mode} data-fusion-amplitude={state.amplitude}
-      data-fusion-running={state.animated} data-fusion-awake={state.awake}
-      data-fusion-tint={state.config.care ? state.shichen?.tint : undefined}
-      data-fusion-preview={state.preview || undefined}
+      data-current-fusion="" data-fusion-running={state.animated} data-fusion-awake={state.awake}
+      data-fusion-tint={state.model.shichen?.tint}
       onPointerOver={event => {
-        if (event.pointerType !== 'touch' && state.awake) state.setPointer(bindingAt(event.target, event.currentTarget));
+        if (event.pointerType !== 'touch' && state.awake) {
+          const target = event.target;
+          const dial = target instanceof Element ? target.closest('.fusion-dial') : null;
+          state.setPointer(bindingAt(target, event.currentTarget), dial);
+        }
       }}
       onPointerMove={event => {
         if (event.pointerType !== 'touch' && state.awake) state.resumePointer(bindingAt(event.target, event.currentTarget));
@@ -109,7 +114,7 @@ export function CurrentAtmosphere({ learning, children, onRefreshCurrent }: {
       onPointerDown={event => {
         if (event.pointerType !== 'touch' && state.awake) state.resumePointer(bindingAt(event.target, event.currentTarget));
       }}
-      onPointerOut={event => state.setPointer(bindingAt(event.relatedTarget, event.currentTarget))}
+      onPointerLeave={() => state.setPointer(undefined)}
       onFocusCapture={event => state.setFocus(bindingAt(event.target, event.currentTarget))}
       onBlurCapture={event => state.setFocus(bindingAt(event.relatedTarget, event.currentTarget))}
       onKeyDownCapture={event => state.setFocus(bindingAt(event.target, event.currentTarget))}

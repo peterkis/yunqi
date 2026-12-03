@@ -1,185 +1,115 @@
-/* Local authorization: docs/design/current-atmosphere.md.
-   All pigments, geometry sizes and motion budgets come from versioned tokens. */
-.current-overview[data-fusion-mode] {
+/* Golden fusion, from docs/design/current-atmosphere.md. */
+.current-overview[data-current-fusion] {
+  --current-wheel-size: var(--fusion-wheel-size);
   --fusion-amplitude: var(--fusion-amplitude-balanced);
-  --fusion-tilt-limit: var(--fusion-tilt-balanced);
-  --fusion-particle-repel-distance: var(--fusion-particle-repel-balanced);
-  --fusion-strength: 1;
-  --fusion-sky: var(--fusion-surface);
+  --fusion-shichen-dot: var(--fusion-dot-morning);
+  gap: var(--space-2_5);
 }
-.current-overview[data-fusion-mode="6"] { --fusion-strength: var(--fusion-golden-strength); }
-.current-overview[data-fusion-amplitude="gentle"] {
-  --fusion-amplitude: var(--fusion-amplitude-gentle);
-  --fusion-tilt-limit: var(--fusion-tilt-gentle);
-  --fusion-particle-repel-distance: var(--fusion-particle-repel-gentle);
+.current-overview[data-fusion-tint="noon"] { --fusion-shichen-dot: var(--fusion-dot-noon); }
+.current-overview[data-fusion-tint="afternoon"] { --fusion-shichen-dot: var(--fusion-dot-afternoon); }
+.current-overview[data-fusion-tint="night"] { --fusion-shichen-dot: var(--fusion-dot-night); }
+
+.panel-shell:has(.retained-session:not([hidden]) [data-fusion-tint="morning"]) { --fusion-panel-sky: var(--fusion-sky-morning); }
+.panel-shell:has(.retained-session:not([hidden]) [data-fusion-tint="noon"]) { --fusion-panel-sky: var(--fusion-sky-noon); }
+.panel-shell:has(.retained-session:not([hidden]) [data-fusion-tint="afternoon"]) { --fusion-panel-sky: var(--fusion-sky-afternoon); }
+.panel-shell:has(.retained-session:not([hidden]) [data-fusion-tint="night"]) { --fusion-panel-sky: var(--fusion-sky-night); }
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  .panel-shell:has(.retained-session:not([hidden]) [data-fusion-tint]) {
+    background-image: radial-gradient(ellipse 110% 28% at 50% 0, var(--fusion-panel-sky), transparent), var(--jade-backdrop);
+  }
 }
-.current-overview[data-fusion-amplitude="vivid"] {
-  --fusion-amplitude: var(--fusion-amplitude-vivid);
-  --fusion-tilt-limit: var(--fusion-tilt-vivid);
-  --fusion-particle-repel-distance: var(--fusion-particle-repel-vivid);
-}
-[data-fusion-tint="morning"] { --fusion-sky: var(--fusion-sky-morning); }
-[data-fusion-tint="noon"] { --fusion-sky: var(--fusion-sky-noon); }
-[data-fusion-tint="afternoon"] { --fusion-sky: var(--fusion-sky-afternoon); }
-[data-fusion-tint="night"] { --fusion-sky: var(--fusion-sky-night); }
-.panel-shell:has(.current-overview[data-fusion-tint="morning"][data-fusion-awake="true"]) { --fusion-header-sky: var(--fusion-sky-morning); }
-.panel-shell:has(.current-overview[data-fusion-tint="noon"][data-fusion-awake="true"]) { --fusion-header-sky: var(--fusion-sky-noon); }
-.panel-shell:has(.current-overview[data-fusion-tint="afternoon"][data-fusion-awake="true"]) { --fusion-header-sky: var(--fusion-sky-afternoon); }
-.panel-shell:has(.current-overview[data-fusion-tint="night"][data-fusion-awake="true"]) { --fusion-header-sky: var(--fusion-sky-night); }
-.panel-shell:has(.current-overview[data-fusion-tint][data-fusion-awake="true"]) > .ds-panel-header {
-  background: linear-gradient(100deg, var(--fusion-header-sky), transparent);
-}
-.fusion-controls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-.fusion-mode { flex: 1; min-width: 0; }
-.fusion-mode select {
-  width: 100%;
-  min-height: var(--segment-height);
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  outline: 0;
-  border-radius: var(--radius-md);
-  background: var(--fusion-surface);
-  color: var(--ink-secondary);
-  font: inherit;
-  font-size: var(--ts-small);
-  box-shadow: var(--fusion-shadow);
-}
-.fusion-controls .ds-segmented-control { flex: none; background: var(--fusion-surface); }
-.fusion-controls .ds-segmented-control button {
-  min-width: var(--segment-height);
-  padding-inline: var(--space-2);
-  border: 0;
-  outline: 0;
-  font-size: var(--ts-small);
-}
-.fusion-controls .ds-segmented-control [aria-checked="true"] {
-  background: var(--fusion-surface-raised);
-  color: var(--fusion-focus-ink);
-  box-shadow: var(--fusion-shadow);
-}
-.fusion-controls :is(select, button):focus-visible,
-.fusion-shichen-previews button:focus-visible {
-  outline: 0;
-  background-color: var(--fusion-focus-surface);
-  color: var(--fusion-focus-ink);
-  text-decoration: underline;
-  text-decoration-thickness: var(--space-0_5);
-  text-underline-offset: var(--space-1);
-}
+
 .fusion-care {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin: calc(-1 * var(--space-1)) 0 0;
   min-width: 0;
-  padding: var(--space-1_5) var(--space-2);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: linear-gradient(100deg, var(--fusion-sky), var(--fusion-surface));
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: var(--current-hairline) solid var(--fusion-card-edge);
+  border-radius: var(--fusion-chip-radius);
+  background: color-mix(in srgb, var(--fusion-surface-raised) 75%, transparent);
+  box-shadow: var(--fusion-care-shadow);
   color: var(--ink-secondary);
   font-size: var(--ts-small);
   line-height: var(--type-meta-line);
 }
-.fusion-care__time { flex: none; color: var(--ink-primary); }
 .fusion-care__message { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.fusion-live-mark {
+.fusion-care__dot, .fusion-live-mark {
   position: relative;
   display: inline-block;
+  flex: none;
+  border-radius: var(--radius-full);
+}
+.fusion-care__dot {
+  width: var(--space-2);
+  height: var(--space-2);
+  background: var(--fusion-shichen-dot);
+}
+.fusion-handover {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--space-1_5);
+  line-height: var(--type-meta-line);
+}
+.fusion-live-mark {
   width: var(--space-1_5);
   height: var(--space-1_5);
-  margin-inline-end: var(--space-1_5);
-  border-radius: var(--radius-full);
-  background: var(--fusion-progress);
+  margin-block-start: calc((1lh - var(--space-1_5)) / 2);
+  background: var(--fusion-dot-morning);
 }
 .fusion-live-halo { position: absolute; inset: 0; border-radius: inherit; background: inherit; }
 .fusion-live-halo, .fusion-progress-pulse {
   animation: fusion-pulse var(--fusion-pulse-duration) var(--ease-standard) infinite;
 }
-.current-overview:not([data-fusion-mode="0"])[data-fusion-mode] {
-  --current-wheel-size: var(--fusion-wheel-size);
-  gap: var(--space-2_5);
-}
-.current-overview:not([data-fusion-mode="0"]) :is(.current-overview__annual, .current-overview__now) > .ds-info-card {
+
+.current-overview[data-current-fusion] .current-overview__annual > .ds-info-card {
   border: 0;
+  border-radius: var(--fusion-card-radius);
   background: var(--fusion-surface-raised);
   box-shadow: var(--fusion-shadow);
 }
-.current-overview:not([data-fusion-mode="0"]) .current-overview__annual > .ds-info-card { padding: var(--space-3); }
-.current-overview:not([data-fusion-mode="0"]) .current-overview__annual .ds-info-card__content {
+.current-overview[data-current-fusion] .current-overview__annual > .ds-info-card { padding: var(--space-4); }
+.current-overview[data-current-fusion] .current-overview__annual .ds-info-card__content {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  align-items: stretch;
+  gap: var(--space-3);
   margin-top: var(--space-1);
 }
-.fusion-surface {
-  position: relative;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  --fusion-tilt-x: 0deg;
-  --fusion-tilt-y: 0deg;
-  --fusion-pointer-x: 0px;
-  --fusion-pointer-y: 0px;
+.current-overview[data-current-fusion] :is(.ds-info-card__label, .ds-info-card__meta, .current-year-heading p,
+  .current-year-wheel__legend, .current-annual-grid dt, .current-meta:not(.current-period-card *)) {
+  color: var(--ink-secondary);
 }
+
+.fusion-surface { position: relative; min-width: 0; border: 0; outline: 0; }
 .fusion-surface[data-element="wood"] { --fusion-pigment: var(--excerpt-wood-pigment); }
-.fusion-surface[data-element="fire"] { --fusion-pigment: var(--excerpt-fire-pigment); }
+.fusion-surface[data-element="fire"] { --fusion-pigment: var(--fusion-warm-sector); --fusion-related-surface: var(--fusion-warm-surface); }
 .fusion-surface[data-element="earth"] { --fusion-pigment: var(--excerpt-earth-pigment); }
 .fusion-surface[data-element="metal"] { --fusion-pigment: var(--excerpt-metal-pigment); }
 .fusion-surface[data-element="water"] { --fusion-pigment: var(--excerpt-water-pigment); }
-.fusion-surface__body { position: relative; min-width: 0; border: 0; border-radius: inherit; }
-.current-overview:not([data-fusion-mode="0"]) .fusion-surface__body {
-  isolation: isolate;
-  transform: perspective(var(--fusion-perspective)) rotateX(var(--fusion-tilt-x)) rotateY(var(--fusion-tilt-y));
-}
+.fusion-surface__body { position: relative; min-width: 0; border-radius: inherit; }
 .current-overview[data-fusion-running="true"] .fusion-surface__body {
-  transition: transform var(--motion-fast) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard),
+  transition: translate var(--motion-fast) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard),
     background-color var(--motion-base) var(--ease-standard);
 }
-.current-overview:not([data-fusion-mode="0"]) .fusion-surface__body::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  z-index: -1;
-  pointer-events: none;
-  background: linear-gradient(100deg, color-mix(in srgb, var(--fusion-pigment) 12%, transparent), transparent 48%);
-  opacity: 0;
+.fusion-surface[data-resonance="related"] { z-index: 1; }
+.current-overview[data-current-fusion] .fusion-surface[data-resonance="related"] > .fusion-surface__body {
+  background-color: var(--fusion-related-surface, var(--fusion-surface-raised));
+  box-shadow:
+    var(--fusion-resonance-shadow-geometry) color-mix(in srgb, var(--fusion-pigment) var(--fusion-resonance-strength), transparent),
+    0 0 0 var(--fusion-resonance-edge) color-mix(in srgb, var(--fusion-pigment) 55%, transparent);
 }
-.current-overview:not([data-fusion-mode="0"]) .fusion-surface__body::after {
-  content: "";
-  position: absolute;
-  width: var(--fusion-cursor-size);
-  height: var(--fusion-cursor-size);
-  inset-block-start: 0;
-  inset-inline-start: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: radial-gradient(circle, var(--fusion-pigment), transparent 70%);
-  opacity: 0;
-  transform: translate3d(calc(var(--fusion-pointer-x) - var(--fusion-cursor-size) / 2),
-    calc(var(--fusion-pointer-y) - var(--fusion-cursor-size) / 2), 0);
-}
-.current-overview[data-fusion-running="true"] .fusion-surface[data-pointer-active] > .fusion-surface__body::after {
-  opacity: calc(var(--fusion-cursor-opacity) * var(--fusion-amplitude));
-}
-.fusion-surface[data-resonance="related"] > .fusion-surface__body {
-  background-color: var(--fusion-surface-raised);
-  box-shadow: var(--fusion-resonance-shadow-geometry) color-mix(in srgb, var(--fusion-pigment) var(--fusion-resonance-strength), transparent);
-}
-.fusion-surface[data-resonance="related"] > .fusion-surface__body::before { opacity: 1; }
 .current-overview[data-fusion-running="true"] .fusion-surface[data-resonance="related"] > .fusion-surface__body {
   translate: 0 calc(-1 * var(--fusion-lift) * var(--fusion-amplitude));
 }
-/* Only the surface/decoration recedes. Nested text opacity always remains 1. */
-.fusion-surface[data-resonance="quiet"] > .fusion-surface__body { background-color: var(--fusion-surface); box-shadow: none; }
-.fusion-surface[data-resonance="quiet"] > .fusion-surface__body::before { opacity: var(--fusion-quiet-strength); }
+/* Related content is emphasized while nearby labels keep readable ink. */
+.current-overview[data-current-fusion] .fusion-surface[data-resonance="quiet"] > .fusion-surface__body {
+  background-color: color-mix(in srgb, var(--fusion-surface) 68%, var(--fusion-surface-raised));
+  color: var(--ink-secondary);
+}
 .fusion-surface:focus-visible { outline: 0; }
-.fusion-surface:focus-visible > .fusion-surface__body {
+.current-overview[data-current-fusion] .fusion-surface:focus-visible > .fusion-surface__body {
   background-color: var(--fusion-focus-surface);
   color: var(--fusion-focus-ink);
 }
@@ -188,110 +118,109 @@
   text-decoration-thickness: var(--space-0_5);
   text-underline-offset: var(--space-1);
 }
-.current-overview .fusion-annual-value dl { margin: 0; }
-.current-overview:not([data-fusion-mode="0"]) .current-annual-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.current-overview:not([data-fusion-mode="0"]) .current-annual-grid > .fusion-annual-value {
-  padding: 0;
-  background: transparent;
-}
-.current-overview:not([data-fusion-mode="0"]) .fusion-annual-value > .fusion-surface__body {
-  padding: var(--space-2);
-  border-radius: var(--radius-md);
+.current-overview[data-current-fusion] .current-annual-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.current-overview[data-current-fusion] .current-annual-grid > .fusion-annual-value { padding: 0; background: transparent; }
+.fusion-annual-value dl { margin: 0; }
+.fusion-annual-value > .fusion-surface__body {
+  padding: var(--space-2_5);
+  border-radius: var(--fusion-chip-radius);
   background-color: var(--fusion-surface);
-  overflow: clip;
 }
-.current-overview:not([data-fusion-mode="0"]) .fusion-annual-value[data-resonance="related"] > .fusion-surface__body { background-color: var(--fusion-surface-raised); }
-.fusion-annual-relation { border-radius: var(--radius-md); }
-.current-overview:not([data-fusion-mode="0"]) .fusion-annual-relation > .fusion-surface__body { padding: var(--space-1) var(--space-2); overflow: clip; }
-.current-overview:not([data-fusion-mode="0"]) .fusion-annual-relation .ds-relation__chip { border: 0; }
-.fusion-wheel-surface { width: 100%; border-radius: var(--radius-md); }
-.fusion-wheel-surface > .fusion-surface__body { background: transparent; box-shadow: none; }
-.fusion-astrolabe-layout { display: flex; align-items: center; justify-content: center; gap: var(--space-2); }
-.fusion-shichen-previews { display: flex; flex-direction: column; flex: none; gap: var(--space-1); }
-.fusion-shichen-previews button {
-  width: var(--segment-height);
-  height: var(--segment-height);
-  padding: 0;
-  border: 0;
-  outline: 0;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--ink-secondary);
-  font: inherit;
-  font-size: var(--ts-small);
+.fusion-annual-relation { --fusion-pigment: var(--relation-neutral-fg); border-radius: var(--fusion-chip-radius); }
+.fusion-annual-relation:has(.ds-relation__chip--favorable) { --fusion-pigment: var(--relation-favorable-fg); }
+.fusion-annual-relation:has(.ds-relation__chip--adverse) {
+  --fusion-pigment: var(--relation-adverse-fg);
+  --fusion-related-surface: var(--fusion-warm-surface);
 }
-.fusion-shichen-previews button[aria-pressed="true"] {
-  background: var(--fusion-sky);
-  color: var(--ink-primary);
-  box-shadow: var(--fusion-shadow);
-  font-weight: var(--type-body-strong-weight);
+.fusion-annual-relation > .fusion-surface__body { padding-block: var(--space-1); }
+.current-overview[data-current-fusion] .fusion-annual-relation[data-resonance="quiet"] > .fusion-surface__body { background: transparent; }
+.fusion-annual-relation .ds-relation {
+  display: flex;
+  align-items: flex-start;
+  text-align: start;
 }
-.fusion-astrolabe {
+.fusion-annual-relation .ds-relation__chip { border: 0; line-height: var(--type-body-sm-line); }
+.fusion-annual-relation .ds-relation__explanation { margin-block-start: calc((var(--chip-height) - 1lh) / 2); }
+
+.fusion-astrolabe { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+.current-overview[data-current-fusion] .fusion-astrolabe:focus-visible { outline: 0; }
+.fusion-dial {
   position: relative;
-  flex: none;
-  width: var(--current-wheel-size);
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: var(--current-wheel-size) auto;
+  grid-template: var(--current-wheel-size) / minmax(0, 1fr);
   justify-items: center;
-  gap: var(--space-1);
-  outline: 0;
+  isolation: isolate;
 }
-.fusion-astrolabe > .current-year-wheel {
+.fusion-dial > :is(.current-year-wheel, .fusion-breath-field, .fusion-orbit-canvas, .fusion-ring-controls) {
   grid-area: 1 / 1;
   display: block;
   width: var(--current-wheel-size);
   height: var(--current-wheel-size);
-  align-self: start;
+  max-width: 100%;
+  pointer-events: none;
 }
-.fusion-astrolabe .current-year-wheel > svg { width: 100%; height: 100%; }
-.fusion-astrolabe .current-year-wheel__tick { display: block; }
-.fusion-astrolabe .current-year-heading {
+.fusion-dial .current-year-wheel > svg { width: 100%; height: 100%; overflow: visible; }
+.fusion-dial .current-year-wheel__tick { display: block; }
+.fusion-dial .current-year-wheel .current-year-heading {
   position: absolute;
   inset: 0;
   align-items: center;
   justify-content: center;
   gap: var(--space-1);
+  translate: 0 calc(-1 * var(--space-1));
 }
-.fusion-astrolabe .current-year-wheel__legend {
-  grid-area: 2 / 1;
-  justify-content: center;
-  gap: var(--space-3);
+.fusion-dial .current-year-heading h3 {
+  font-size: var(--ts-display-result);
+  line-height: var(--ts-display-result-line);
+  font-weight: var(--ts-display-result-weight);
+}
+.fusion-astrolabe .current-year-wheel__legend { grid-area: auto; align-self: auto; justify-content: center; gap: var(--space-4); }
+.fusion-astrolabe .current-year-wheel__legend > span { flex: none; white-space: nowrap; }
+.fusion-astrolabe .current-year-wheel__key--qi { background: var(--fusion-qi-active); }
+.fusion-astrolabe .current-year-wheel__key--movement { background: var(--fusion-movement-active); }
+.fusion-inspection-caption {
+  min-block-size: calc(var(--ts-small) * var(--type-meta-line));
+  overflow: hidden;
+  text-align: center;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--accent);
   font-size: var(--ts-small);
+  line-height: var(--type-meta-line);
 }
-.fusion-astrolabe[data-inspecting="true"] .current-year-heading { visibility: hidden; }
-.fusion-breath-field, .fusion-particles, .fusion-orbit-canvas, .fusion-resonance-canvas, .fusion-ring-controls {
-  grid-area: 1 / 1;
-  width: 100%;
-  height: var(--current-wheel-size);
-  pointer-events: none;
-}
-.fusion-breath-field { position: relative; contain: layout paint; overflow: clip; }
-.fusion-breath {
+.fusion-dial-tooltip {
   position: absolute;
-  inset: 10%;
+  inset-block-start: var(--space-1);
+  inset-inline-start: 50%;
+  z-index: 2;
+  translate: -50% 0;
+  width: max-content;
+  max-width: 100%;
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-full);
-  background: radial-gradient(ellipse, var(--fusion-breath-cool), transparent 68%);
-  opacity: calc(var(--fusion-breathe-opacity) * var(--fusion-strength));
-  animation: fusion-breathe-primary var(--fusion-breathe-duration) var(--fusion-breathe-ease) infinite;
+  background: var(--fusion-tooltip-surface);
+  box-shadow: var(--fusion-tooltip-shadow);
+  color: var(--fusion-tooltip-ink);
+  font-size: var(--ts-small);
+  line-height: var(--type-meta-line);
+  text-align: center;
 }
-.fusion-breath--secondary {
-  inset: 18% 6% 4% 30%;
-  background: radial-gradient(ellipse, var(--fusion-breath-warm), transparent 68%);
-  animation-name: fusion-breathe-secondary;
-  animation-delay: var(--fusion-breathe-offset);
+.fusion-dial-tooltip__text { display: block; text-wrap: balance; }
+.fusion-dial-tooltip__group { display: inline-block; vertical-align: middle; white-space: nowrap; }
+.fusion-dial-tooltip__value { display: inline-flex; align-items: center; vertical-align: middle; gap: var(--space-1); }
+.fusion-dial-tooltip__value .ds-element { color: inherit; font: inherit; gap: var(--space-1); }
+.current-overview[data-fusion-running="true"] .fusion-dial-tooltip {
+  transition: translate var(--motion-fast) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard);
 }
-.fusion-orbit-canvas, .fusion-resonance-canvas { position: relative; overflow: visible; }
-.fusion-orbit { transform-origin: center; animation: fusion-orbit var(--fusion-orbit-duration) linear infinite; }
-.fusion-solar-tick { stroke: var(--fusion-tick); stroke-width: var(--fusion-tick-width); stroke-linecap: round; }
-.fusion-progress-dot, .fusion-progress-pulse { r: var(--fusion-progress-radius); fill: var(--fusion-progress); }
-.fusion-orbit-canvas [data-element="water"] { --fusion-progress: var(--element-water-title); }
-.fusion-orbit-canvas [data-element="metal"] { --fusion-progress: var(--element-metal-title); }
-.fusion-orbit-canvas [data-element="fire"] { --fusion-progress: var(--element-fire-title); }
-.fusion-orbit-canvas [data-element="earth"] { --fusion-progress: var(--element-earth-title); }
-.fusion-orbit-canvas [data-element="wood"] { --fusion-progress: var(--element-wood-title); }
-.fusion-resonance-canvas path { fill: var(--fusion-focus-surface); fill-opacity: .35; }
-.fusion-resonance-canvas path[data-selected="true"] { fill: var(--fusion-progress); fill-opacity: .22; }
+@starting-style {
+  .current-overview[data-fusion-running="true"] .fusion-dial-tooltip { translate: -50% var(--space-1); opacity: 0; }
+}
+.fusion-astrolabe:has(.fusion-ring-hit:focus-visible) .fusion-dial-tooltip__phase,
+.fusion-astrolabe:focus-visible .current-year-heading h3 {
+  text-decoration: underline;
+  text-decoration-thickness: var(--space-0_5);
+  text-underline-offset: var(--space-1);
+}
 .fusion-ring-controls { position: relative; }
 .fusion-ring-hit {
   position: absolute;
@@ -299,194 +228,178 @@
   padding: 0;
   border: 0;
   outline: 0;
-  border-radius: 0;
   background: transparent;
   box-shadow: none;
   pointer-events: auto;
   cursor: pointer;
 }
 .fusion-ring-hit:is(:focus-visible, :hover, :active) { outline: 0; background: transparent; box-shadow: none; }
-.fusion-readout {
-  grid-area: 1 / 1;
-  align-self: center;
-  justify-self: center;
-  width: 52%;
-  pointer-events: none;
-  text-align: center;
-  color: var(--ink-primary);
-}
-.fusion-readout h3 {
-  margin: 0 0 var(--space-1);
-  font-family: var(--font-serif);
-  font-size: var(--ts-title);
-  font-weight: var(--type-title-weight);
-  line-height: var(--type-title-line);
-}
-.fusion-readout p, .fusion-readout > span {
-  display: block;
-  margin: 0;
-  font-size: var(--ts-small);
-  line-height: var(--type-meta-line);
-  white-space: nowrap;
-}
-.fusion-readout > span { color: var(--ink-secondary); }
-.fusion-inspection-caption {
-  grid-area: 2 / 1;
-  text-align: center;
-  color: var(--ink-secondary);
-  font-size: var(--ts-small);
-  line-height: var(--type-meta-line);
-  white-space: nowrap;
-}
-.fusion-astrolabe:has(.fusion-ring-hit:focus-visible) :is(.fusion-readout h3, .fusion-inspection-caption > span:first-child) {
-  text-decoration: underline;
-  text-decoration-thickness: var(--space-0_5);
-  text-underline-offset: var(--space-1);
-}
-.fusion-particles { position: relative; overflow: clip; contain: layout paint; }
-.fusion-particle-track {
-  position: absolute;
-  inset-inline-start: var(--particle-x);
-  inset-block-start: 0;
-  width: var(--fusion-particle-size);
-  height: var(--fusion-particle-size);
-  --fusion-drift-duration: calc(var(--fusion-drift-base) + var(--particle-index) * var(--fusion-drift-step));
-  animation: fusion-drift var(--fusion-drift-duration) linear infinite;
-  animation-delay: calc(var(--fusion-drift-duration) * var(--particle-delay-ratio));
-}
-.fusion-particle {
-  display: block;
+
+.fusion-dial > .fusion-breath-field {
+  position: relative;
   width: 100%;
-  height: 100%;
-  border-radius: var(--radius-full);
-  background: var(--fusion-mist);
-  translate: var(--particle-away-x, 0px) var(--particle-away-y, 0px);
+  overflow: clip;
+  contain: layout paint;
+  mask-image: radial-gradient(ellipse closest-side, currentColor 28%, transparent);
 }
-.current-overview[data-fusion-running="true"] .fusion-particle { transition: translate var(--fusion-particle-return) var(--ease-standard); }
+.fusion-breath {
+  position: absolute;
+  inset: -24% 12% 0 -7%;
+  border-radius: var(--radius-full);
+  background: radial-gradient(ellipse at 47% 48%, var(--fusion-breath-cool), transparent 71%);
+  opacity: calc(var(--fusion-breathe-opacity) * var(--fusion-golden-strength));
+  animation: fusion-breathe-primary var(--fusion-breathe-duration) var(--fusion-breathe-ease) infinite;
+}
+.fusion-breath--secondary {
+  inset: 13% -4% -6% 30%;
+  background: radial-gradient(ellipse at 56% 57%, color-mix(in srgb, var(--fusion-breath-warm) 49%, transparent), transparent 70%);
+  animation-name: fusion-breathe-secondary;
+  animation-delay: var(--fusion-breathe-offset);
+}
+.fusion-orbit-canvas { position: relative; overflow: visible; }
+.fusion-orbit { transform-origin: center; animation: fusion-orbit var(--fusion-orbit-duration) linear infinite; }
+.fusion-orbit-track { fill: none; stroke: var(--fusion-tick); stroke-width: .8; stroke-dasharray: 2 4.5; opacity: .32; }
+.fusion-solar-tick { stroke: var(--fusion-tick); stroke-width: var(--fusion-tick-width); stroke-linecap: round; opacity: .58; }
+.fusion-solar-tick[data-major="true"] { opacity: 1; }
+.fusion-orbit-canvas [data-kind="qi"] {
+  --fusion-progress: var(--fusion-qi-progress);
+  --fusion-progress-dot: var(--fusion-qi-active);
+  --fusion-progress-radius: var(--fusion-qi-dot-radius);
+}
+.fusion-orbit-canvas [data-kind="movement"] {
+  --fusion-progress: var(--fusion-movement-progress);
+  --fusion-progress-dot: var(--fusion-movement-active);
+  --fusion-progress-radius: var(--fusion-movement-dot-radius);
+}
+.fusion-progress-arc { fill: none; stroke: var(--fusion-progress); stroke-width: 2; stroke-linecap: round; }
+.fusion-progress-dot, .fusion-progress-pulse { r: var(--fusion-progress-radius); fill: var(--fusion-progress-dot); }
+.fusion-progress-dot { stroke: var(--fusion-surface-raised); stroke-width: 1.3; }
+.fusion-dial [data-ring="qi"] {
+  --fusion-sector-rest: var(--fusion-qi-rest);
+  --fusion-sector-current: var(--fusion-qi-active);
+  --fusion-sector-glow: var(--fusion-qi-progress);
+}
+.fusion-dial [data-ring="movement"] {
+  --fusion-sector-rest: var(--fusion-movement-rest);
+  --fusion-sector-current: var(--fusion-movement-active);
+  --fusion-sector-glow: var(--fusion-movement-progress);
+}
+.fusion-dial .fusion-sector__shape { fill: var(--fusion-related-sector, var(--fusion-sector-rest)); }
+.fusion-dial .current-wheel-reveal { fill: none; stroke: var(--fusion-related-sector, var(--fusion-sector-current)); }
+.fusion-sector[data-emphasis="related"] { --fusion-related-sector: var(--fusion-sector-current); }
+.fusion-sector[data-emphasis="warm"] {
+  --fusion-related-sector: var(--fusion-warm-sector);
+  --fusion-sector-glow: var(--fusion-warm-sector);
+}
+.fusion-dial .fusion-sector[data-emphasis="related"] .current-year-wheel__tick { fill: var(--accent-on); }
+.fusion-dial .fusion-sector[data-emphasis="warm"] .current-year-wheel__tick { fill: var(--fusion-warm-ink); }
+.fusion-sector[data-emphasis="quiet"] { opacity: .40; }
+.fusion-sector:is([data-emphasis="inspected"], [data-emphasis="related"], [data-emphasis="warm"]) {
+  filter: drop-shadow(0 var(--space-0_5) var(--space-1_5) color-mix(in srgb, var(--fusion-sector-glow) 48%, transparent));
+}
+.current-overview[data-fusion-running="true"] .fusion-sector {
+  transition: opacity var(--motion-base) var(--ease-standard), filter var(--motion-base) var(--ease-standard);
+}
 .current-overview .fusion-loop { animation-play-state: paused; }
 .current-overview[data-fusion-running="true"] .fusion-loop { animation-play-state: running; }
-.current-overview[data-fusion-running="false"] .fusion-surface__body { transform: none; translate: none; }
-.current-overview:not([data-fusion-mode="0"]) .current-period-grid { column-gap: var(--space-2); }
-.current-overview:not([data-fusion-mode="0"]) .current-period-grid__divider { display: none; }
-.current-overview:not([data-fusion-mode="0"]) .current-period-column {
-  display: grid;
-  grid-template-rows: subgrid;
-  grid-row: 1 / 7;
-  border-radius: var(--radius-md);
-}
-.current-overview:not([data-fusion-mode="0"]) .current-period-column > .fusion-surface__body {
-  display: grid;
-  grid-template-rows: subgrid;
-  grid-row: 1 / 7;
-  padding: var(--space-2);
-  overflow: clip;
-  background-color: var(--fusion-surface);
-}
-.current-overview:not([data-fusion-mode="0"]) .current-period-column[data-resonance="related"] > .fusion-surface__body { background-color: var(--fusion-surface-raised); }
-.current-overview:not([data-fusion-mode="0"]) .current-period-card { padding: var(--space-2_5); }
-.current-overview[data-fusion-mode="0"] :is(.fusion-wheel-surface, .fusion-wheel-surface > .fusion-surface__body, .current-period-column > .fusion-surface__body) { display: contents; }
+
 @keyframes fusion-breathe-primary {
-  0%, 100% { transform: scale(calc(1 - var(--fusion-breathe-scale) * var(--fusion-amplitude))) rotate(0deg); }
-  50% { transform: scale(calc(1 + var(--fusion-breathe-scale) * var(--fusion-amplitude))) rotate(calc(var(--fusion-breathe-rotation) * var(--fusion-amplitude))); }
+  0%, 100% { transform: scale(calc(1 - var(--fusion-breathe-scale) * var(--fusion-amplitude))); }
+  50% { transform: scale(calc(1 + var(--fusion-breathe-scale) * var(--fusion-amplitude))); }
 }
 @keyframes fusion-breathe-secondary {
-  0%, 100% { transform: scale(calc(1 + var(--fusion-breathe-scale) * var(--fusion-amplitude))) rotate(0deg); }
-  50% { transform: scale(calc(1 - var(--fusion-breathe-scale) * var(--fusion-amplitude))) rotate(calc(-1 * var(--fusion-breathe-rotation) * var(--fusion-amplitude))); }
+  0%, 100% { transform: scale(calc(1 + var(--fusion-breathe-scale) * var(--fusion-amplitude))); }
+  50% { transform: scale(calc(1 - var(--fusion-breathe-scale) * var(--fusion-amplitude))); }
 }
 @keyframes fusion-orbit { to { transform: rotate(360deg); } }
 @keyframes fusion-pulse {
   0% { transform: scale(1); opacity: .65; }
-  85%, 100% { transform: scale(calc(1 + var(--fusion-amplitude))); opacity: 0; }
+  85%, 100% { transform: scale(calc(1 + var(--fusion-amplitude) * 1.8)); opacity: 0; }
 }
-@keyframes fusion-drift {
-  0% { transform: translate3d(0, calc(-1 * var(--space-4)), 0); opacity: 0; }
-  15%, 80% { opacity: var(--fusion-particle-opacity); }
-  100% { transform: translate3d(calc(var(--space-4) * var(--fusion-amplitude)), var(--current-wheel-size), 0); opacity: 0; }
+
+/* Keep the original six shared rows while giving each linked column a hit area. */
+.current-period-column.fusion-surface,
+.current-period-column.fusion-surface > .fusion-surface__body {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: 1 / 7;
+  align-self: stretch;
 }
+.current-period-column.fusion-surface { border-radius: var(--radius-md); }
+.current-overview[data-current-fusion] .current-period-column:is([data-resonance], :focus-visible) > .fusion-surface__body {
+  background-color: transparent;
+  color: inherit;
+}
+.current-overview[data-current-fusion] .current-period-column[data-resonance="related"] > .fusion-surface__body {
+  box-shadow: var(--fusion-shadow);
+}
+
 @media (max-height: 740px) {
-  .current-overview:not([data-fusion-mode="0"])[data-fusion-mode] { --current-wheel-size: var(--fusion-wheel-compact-size); }
-  .fusion-astrolabe .current-year-wheel .current-year-wheel__tick { font-size: var(--ts-body); }
-  .fusion-astrolabe .current-year-heading h3 { font-size: var(--ts-display-column); }
-  .fusion-astrolabe .current-year-heading p { max-width: 50%; text-align: center; }
-  .fusion-readout { width: 58%; }
-}
-/* Contrast preferences remove painted decoration without adding card edges.
-   Focus underlines and the selected controls' solid fills stay independent. */
-@media (prefers-contrast: more), (forced-colors: active) {
-  .current-overview[data-fusion-mode] { --fusion-shadow: none; }
-  .panel-shell:has(.current-overview[data-fusion-tint][data-fusion-awake="true"]) > .ds-panel-header { background-image: none; }
-  .current-overview[data-fusion-mode] :is(
-    .fusion-mode select, .fusion-controls .ds-segmented-control, .fusion-controls button,
-    .fusion-shichen-previews button, .fusion-care, .fusion-surface__body
-  ) {
-    background-image: none;
-    box-shadow: none;
+  .current-overview[data-current-fusion] {
+    --current-wheel-size: clamp(var(--fusion-wheel-short-size),
+      calc(var(--fusion-wheel-compact-size) - (740px - 100dvh) / 2), var(--fusion-wheel-compact-size));
+    gap: var(--space-2);
   }
-  .current-overview[data-fusion-mode] .fusion-care { background-color: var(--fusion-surface); }
-  .current-overview[data-fusion-mode] .fusion-surface__body::before,
-  .current-overview[data-fusion-mode] .fusion-surface__body::after { content: none; }
-}
-@media (forced-colors: active) {
-  .current-overview[data-fusion-mode] { --fusion-surface: Canvas; --fusion-surface-raised: Canvas; --fusion-focus-surface: ButtonText; --fusion-focus-ink: ButtonFace; }
-  .current-overview :is(.fusion-breath-field, .fusion-particles, .fusion-orbit-canvas, .fusion-live-mark) { display: none; }
-  .current-overview .fusion-loop { animation: none; }
-  .fusion-care, .fusion-shichen-previews button, .fusion-mode select { background: Canvas; color: CanvasText; }
-  .fusion-controls .ds-segmented-control [aria-checked="true"],
-  .fusion-shichen-previews button[aria-pressed="true"] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
-  .fusion-resonance-canvas path { fill: Highlight; fill-opacity: .3; }
-  .fusion-readout { background: Canvas; color: CanvasText; }
-  .fusion-ring-hit { forced-color-adjust: none; }
-}
-
-/* Reserve one fixed line for either the legend or the inspected phase. */
-.fusion-astrolabe .current-year-wheel__legend > span { flex: none; white-space: nowrap; }
-.fusion-astrolabe:not([data-inspecting="true"]) .fusion-inspection-caption { visibility: hidden; }
-.fusion-astrolabe[data-inspecting="true"] .current-year-wheel__legend { visibility: hidden; }
-.current-overview:not([data-fusion-mode="0"]) .current-period-grid { row-gap: var(--space-1); }
-.current-overview:not([data-fusion-mode="0"]) .current-period-cell--value {
-  flex-direction: row;
-  justify-content: center;
-  gap: var(--space-1);
-}
-.current-overview:not([data-fusion-mode="0"]) .current-relations { margin-top: var(--space-1); }
-.current-overview:not([data-fusion-mode="0"])[data-fusion-mode] { gap: var(--space-2); }
-.fusion-controls .ds-segmented-control { padding-block: var(--space-0_5); }
-.fusion-care { padding-block: var(--space-1); }
-
-/* Readable metadata on the brighter porcelain surface in both themes. */
-.current-overview:not([data-fusion-mode="0"]) :is(.ds-info-card__label, .ds-info-card__meta, .current-year-heading p, .current-year-wheel__legend, .current-period-cell--range) { color: var(--ink-secondary); }
-
-.current-overview:not([data-fusion-mode="0"]) :is(.current-annual-grid dt, .current-meta, .current-period-cell--remaining) { color: var(--ink-secondary); }
-.fusion-astrolabe:focus-visible .current-year-heading h3 { text-decoration: underline; text-decoration-thickness: var(--space-0_5); text-underline-offset: var(--space-1); }
-
-/* At the supported 400px desktop width, short windows place annual facts
-   beside the rings so the four live host/guest values stay on the first screen. */
-@media (max-height: 740px) {
-  .current-overview:not([data-fusion-mode="0"]) .current-overview__annual > .ds-info-card { padding: var(--space-2); }
-  .current-overview:not([data-fusion-mode="0"]) .current-overview__annual .ds-info-card__content {
+  .fusion-inspection-caption { margin-block-start: calc(-1 * var(--space-3)); }
+  .fusion-dial .current-year-wheel .current-year-wheel__tick { font-size: var(--ts-body); }
+  .fusion-dial .current-year-heading h3 { font-size: var(--ts-display-column); line-height: var(--ts-display-column-line); }
+  .current-overview[data-current-fusion] .current-overview__annual > .ds-info-card { padding: var(--space-2); }
+  .current-overview[data-current-fusion] .current-overview__annual .ds-info-card__content {
     display: grid;
     grid-template-columns: minmax(0, 1fr) var(--fusion-compact-facts-width);
     column-gap: var(--space-2);
     align-items: center;
   }
-  .current-overview:not([data-fusion-mode="0"]) .current-annual-grid {
+  .current-overview[data-current-fusion] .current-annual-grid {
     grid-column: 2;
     grid-template-columns: minmax(0, 1fr);
     align-self: center;
     gap: var(--space-1);
   }
-  .current-overview:not([data-fusion-mode="0"]) .fusion-annual-value > .fusion-surface__body { padding-block: var(--space-1); }
-  .current-overview:not([data-fusion-mode="0"]) .current-overview__annual .ds-info-card__hint { margin-top: var(--space-1); }
-  .current-overview:not([data-fusion-mode="0"]) .fusion-annual-relation > .fusion-surface__body { padding-block: var(--space-0_5); }
+  .fusion-annual-value > .fusion-surface__body { padding: var(--space-1) var(--space-2); }
+  .current-overview[data-current-fusion] .current-overview__annual .ds-info-card__hint { margin-top: var(--space-3); }
+  .fusion-annual-relation > .fusion-surface__body { padding-block: var(--space-0_5); }
 }
 @container workbench (width < 380px) {
   @media (max-height: 740px) {
-    .current-overview:not([data-fusion-mode="0"]) .current-overview__annual .ds-info-card__content { display: flex; }
-    .current-overview:not([data-fusion-mode="0"]) .current-annual-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); align-self: stretch; }
+    .current-overview[data-current-fusion] .current-overview__annual .ds-info-card__content { display: flex; }
+    .current-overview[data-current-fusion] .current-annual-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); align-self: stretch; }
   }
 }
-.fusion-annual-relation { --fusion-pigment: var(--relation-neutral-fg); }
-.fusion-annual-relation:has(.ds-relation__chip--favorable) { --fusion-pigment: var(--relation-favorable-fg); }
-.fusion-annual-relation:has(.ds-relation__chip--adverse) { --fusion-pigment: var(--relation-adverse-fg); }
-
-.fusion-astrolabe:focus-visible { outline: 0; }
+@media (prefers-contrast: more), (forced-colors: active) {
+  .fusion-breath-field { visibility: hidden; }
+  .fusion-sector[data-emphasis="quiet"] { opacity: 1; }
+  .fusion-sector[data-emphasis] { filter: none; }
+  .current-overview[data-current-fusion] :is(.fusion-care, .fusion-dial-tooltip),
+  .current-overview[data-current-fusion] .current-overview__annual > .ds-info-card,
+  .current-overview[data-current-fusion] .fusion-surface[data-resonance="related"] > .fusion-surface__body {
+    box-shadow: none;
+  }
+}
+@media (forced-colors: active) {
+  .current-overview[data-current-fusion] {
+    --fusion-surface: Canvas;
+    --fusion-surface-raised: Canvas;
+    --fusion-focus-surface: ButtonText;
+    --fusion-focus-ink: ButtonFace;
+    --fusion-tooltip-surface: CanvasText;
+    --fusion-tooltip-ink: Canvas;
+    --fusion-qi-rest: GrayText;
+    --fusion-movement-rest: GrayText;
+    --fusion-qi-active: Highlight;
+    --fusion-movement-active: Highlight;
+    --fusion-warm-sector: Highlight;
+    --fusion-warm-ink: HighlightText;
+  }
+  .fusion-dial > :is(.fusion-breath-field, .fusion-orbit-canvas), .fusion-live-mark { display: none; }
+  .current-overview .fusion-loop { animation: none; }
+  .fusion-care { background: Canvas; color: CanvasText; }
+  .fusion-care__dot { background: CanvasText; forced-color-adjust: none; }
+  .fusion-dial-tooltip, .fusion-ring-hit, .fusion-dial .fusion-sector { forced-color-adjust: none; }
+  .fusion-dial-tooltip .ds-element__dot { background-color: Canvas; }
+  .fusion-dial-tooltip .ds-element__dot--metal { background-color: transparent; border-color: Canvas; }
+  .fusion-dial .current-year-wheel__tick { fill: Canvas; }
+  .fusion-dial .fusion-sector.is-current .current-year-wheel__tick,
+  .fusion-dial .fusion-sector:is([data-emphasis="related"], [data-emphasis="warm"]) .current-year-wheel__tick { fill: HighlightText; }
+  .fusion-sector[data-emphasis="inspected"] { --fusion-related-sector: Highlight; }
+}

@@ -11,7 +11,7 @@ export interface ShichenViewModel {
 }
 
 // Presentation copy only: these entries do not infer physiology or change the
-// authoritative service clock. The four previews never construct a fake date.
+// authoritative service clock.
 const SHICHEN: readonly ShichenViewModel[] = [
   { branch: '子', label: '子时', timeRange: '23:00–01:00', message: '夜已深，给自己留一点安静。', tint: 'night' },
   { branch: '丑', label: '丑时', timeRange: '01:00–03:00', message: '夜色深，忙完记得歇一歇。', tint: 'night' },
@@ -27,23 +27,17 @@ const SHICHEN: readonly ShichenViewModel[] = [
   { branch: '亥', label: '亥时', timeRange: '21:00–23:00', message: '夜深了，愿片刻安静与你相伴。', tint: 'night' },
 ];
 
-export const SHICHEN_PREVIEWS = ['巳', '午', '申', '亥'] as const;
-export type ShichenPreview = typeof SHICHEN_PREVIEWS[number];
-
 export function shichenForLocalTime(localTime: string): ShichenViewModel | undefined {
   // Read the already-normalized Beijing hour, without a browser clock or zone.
   const hour = localTime.match(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):/);
   return hour ? SHICHEN[Math.floor((Number(hour[1]) + 1) / 2) % SHICHEN.length] : undefined;
 }
 
-export function shichenForPreview(branch: ShichenPreview): ShichenViewModel {
-  return SHICHEN.find(item => item.branch === branch)!;
-}
-
 export interface AtmosphereBinding {
   readonly id: string;
   readonly entityIds: readonly string[];
   readonly element: ElementKind | undefined;
+  readonly caption?: string;
 }
 
 export interface AtmosphereSegment {
@@ -77,7 +71,6 @@ export interface CurrentAtmosphereViewModel {
     readonly annualRelation: AtmosphereBinding;
     readonly currentQi: AtmosphereBinding;
     readonly currentMovement: AtmosphereBinding;
-    readonly wheel: AtmosphereBinding;
   };
 }
 
@@ -90,20 +83,16 @@ function progressFields(progress: StageProgressViewModel | undefined) {
   return { elapsedRatio: progress?.elapsedRatio, elapsedLabel: progress?.elapsedLabel, remainingLabel: progress?.remainingLabel };
 }
 
-function rangeLabel(start: YunQiTimeViewModel, end: YunQiTimeViewModel): string {
-  return `${start.localTime.slice(5, 10)} → ${end.localTime.slice(5, 10)}`;
-}
-
 /** Resolve repeated DTO identities and explicit relation endpoints only.
  * Equal five-element colors are never evidence of a business relationship. */
 export function mapCurrentAtmosphere(learning: LearningViewModel): CurrentAtmosphereViewModel {
   const { facts, currentMovement } = learning;
   const year = facts.summary.year;
-  const qi = facts.timeline.map((step): AtmosphereSegment => {
+  const qi = facts.timeline.map((step, index): AtmosphereSegment => {
     const binding = stageBinding(year, 'qi', step.index, step.guestElement);
     return { id: binding.id, kind: 'qi', index: step.index, name: step.name, tickLabel: step.tickLabel,
       status: step.status.code, statusLabel: step.status.label, start: step.start, end: step.end,
-      rangeLabel: rangeLabel(step.start, step.end), element: step.guestElement, binding,
+      rangeLabel: learning.annualWheel.qi[index]!.rangeLabel, element: step.guestElement, binding,
       host: { label: '主气', value: step.hostQi, element: step.hostElement },
       guest: { label: '客气', value: step.guestQi, element: step.guestElement },
       ...progressFields(step.status.code === 'current' ? facts.currentStepProgress : undefined) };
@@ -112,7 +101,7 @@ export function mapCurrentAtmosphere(learning: LearningViewModel): CurrentAtmosp
     const binding = stageBinding(year, 'movement', step.index, step.guestElement);
     return { id: binding.id, kind: 'movement', index: step.index, name: step.name, tickLabel: step.tickLabel,
       status: step.status.code, statusLabel: step.status.label, start: step.start, end: step.end,
-      rangeLabel: rangeLabel(step.start, step.end), element: step.guestElement, binding,
+      rangeLabel: step.rangeLabel, element: step.guestElement, binding,
       host: { label: '主运', value: step.hostValue, element: step.hostElement },
       guest: { label: '客运', value: step.guestValue, element: step.guestElement },
       ...progressFields(step.status.code === 'current' ? learning.currentMovementProgress : undefined) };
@@ -120,13 +109,16 @@ export function mapCurrentAtmosphere(learning: LearningViewModel): CurrentAtmosp
   const annualMovementId = `year:${year}:annual:movement`;
   const sitianId = `year:${year}:annual:sitian`;
   const zaiquanId = `year:${year}:annual:zaiquan`;
-  const annualMovement = { id: annualMovementId, entityIds: [annualMovementId], element: facts.annualElements.suiYun };
+  const annualMovement = { id: annualMovementId, entityIds: [annualMovementId], element: facts.annualElements.suiYun,
+    caption: '内环 · ' + learning.annualWheel.annualLabel };
   // The response already supplies third guest = Sitian / sixth guest = Zaiquan.
   // Confirm the supplied identity before linking, rather than deriving a cycle.
   const third = facts.timeline.find(step => step.index === 3 && step.guestQi === facts.summary.sitian);
   const sixth = facts.timeline.find(step => step.index === 6 && step.guestQi === facts.summary.zaiquan);
-  const sitian = { id: sitianId, entityIds: [sitianId, ...(third ? [`year:${year}:qi:${third.index}:guest`] : [])], element: facts.annualElements.sitian };
-  const zaiquan = { id: zaiquanId, entityIds: [zaiquanId, ...(sixth ? [`year:${year}:qi:${sixth.index}:guest`] : [])], element: facts.annualElements.zaiquan };
+  const sitian = { id: sitianId, entityIds: [sitianId, ...(third ? [`year:${year}:qi:${third.index}:guest`] : [])], element: facts.annualElements.sitian,
+    caption: (third ? third.name + '司天位' : '司天') + ' · ' + facts.summary.sitian };
+  const zaiquan = { id: zaiquanId, entityIds: [zaiquanId, ...(sixth ? [`year:${year}:qi:${sixth.index}:guest`] : [])], element: facts.annualElements.zaiquan,
+    caption: (sixth ? sixth.name + '在泉位' : '在泉') + ' · ' + facts.summary.zaiquan };
   const currentQi = stageBinding(year, 'qi', facts.currentStep.index, facts.currentStep.guestElement);
   const movement = stageBinding(year, 'movement', currentMovement.index, currentMovement.guestElement);
   const annualRelationId = `year:${year}:relation:annual`;
@@ -135,10 +127,10 @@ export function mapCurrentAtmosphere(learning: LearningViewModel): CurrentAtmosp
     shichen: shichenForLocalTime(facts.inputTime.localTime), qi, movements,
     resonance: {
       annualMovement, sitian, zaiquan,
-      annualRelation: { id: annualRelationId, entityIds: [annualRelationId, ...annualMovement.entityIds, ...sitian.entityIds], element: undefined },
-      currentQi,
-      currentMovement: movement,
-      wheel: { id: `year:${year}:wheel`, entityIds: [...annualMovement.entityIds, ...currentQi.entityIds, ...movement.entityIds], element: facts.annualElements.suiYun },
+      annualRelation: { id: annualRelationId, entityIds: [annualRelationId, ...annualMovement.entityIds, ...sitian.entityIds], element: undefined,
+        caption: learning.annualRelation.label + ' · ' + learning.annualRelation.relation },
+      currentQi: { ...currentQi, caption: '外环当下 · ' + facts.currentStep.name + ' · ' + learning.currentQi.label },
+      currentMovement: { ...movement, caption: '内环当下 · ' + currentMovement.name + ' · ' + currentMovement.relation.label },
     },
   };
 }

@@ -3,11 +3,10 @@
  * Source: docs/design/current-atmosphere.md. */
 export const ASTROLABE = {
   size: 240, center: 120,
-  qi: { count: 6, inner: 84, outer: 108, progress: 112 },
-  movement: { count: 5, inner: 62, outer: 78, progress: 80 },
-  segmentGap: 3.4, hitSteps: 12,
-  ticks: 24, tickInner: 116, tickMajorInner: 114, tickOuter: 119,
-  particles: 20,
+  qi: { count: 6, inner: 73, outer: 96, progress: 99.25, gap: 3.3 },
+  movement: { count: 5, inner: 54.5, outer: 68.3, progress: 70.6, gap: 3.8 },
+  hitSteps: 12,
+  ticks: 24, track: 105.2, tickInner: 104, tickMajorInner: 103, tickOuter: 106.9, tickMajorOuter: 108.5,
 } as const;
 
 export function polarPoint(radius: number, degrees: number) {
@@ -18,18 +17,40 @@ export function polarPoint(radius: number, degrees: number) {
   };
 }
 
-export function phasePoint(kind: 'qi' | 'movement', index: number, ratio: number) {
-  const ring = ASTROLABE[kind];
+export type AstrolabeRing = 'qi' | 'movement';
+
+function phaseAngle(kind: AstrolabeRing, index: number, ratio: number) {
   const progress = Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0;
-  return polarPoint(ring.progress, (index - 1 + progress) * 360 / ring.count);
+  return (index - 1 + progress) * 360 / ASTROLABE[kind].count;
+}
+
+export function phasePoint(kind: AstrolabeRing, index: number, ratio: number) {
+  return polarPoint(ASTROLABE[kind].progress, phaseAngle(kind, index, ratio));
+}
+
+function arc(radius: number, start: number, end: number) {
+  const a = polarPoint(radius, start);
+  const b = polarPoint(radius, end);
+  return 'M' + a.x + ' ' + a.y + ' A' + radius + ' ' + radius + ' 0 0 1 ' + b.x + ' ' + b.y;
+}
+
+export function phaseProgressArc(kind: AstrolabeRing, index: number, ratio: number) {
+  const start = phaseAngle(kind, index, 0);
+  const end = phaseAngle(kind, index, ratio);
+  return end > start ? arc(ASTROLABE[kind].progress, start, end) : undefined;
+}
+
+export function phaseRevealArc(kind: AstrolabeRing, index: number) {
+  const { inner, outer, gap } = ASTROLABE[kind];
+  return arc((inner + outer) / 2, phaseAngle(kind, index, 0) + gap / 2, phaseAngle(kind, index, 1) - gap / 2);
 }
 
 /** A real HTML button owns each annular hit area; percent points scale with
  * the SVG and leave the visible gap between segments non-interactive. */
-export function segmentClip(kind: 'qi' | 'movement', index: number): string {
+export function segmentClip(kind: AstrolabeRing, index: number): string {
   const ring = ASTROLABE[kind];
-  const start = (index - 1) * 360 / ring.count + ASTROLABE.segmentGap / 2;
-  const end = index * 360 / ring.count - ASTROLABE.segmentGap / 2;
+  const start = (index - 1) * 360 / ring.count + ring.gap / 2;
+  const end = index * 360 / ring.count - ring.gap / 2;
   const points = [];
   for (const [radius, reverse] of [[ring.outer, false], [ring.inner, true]] as const) {
     for (let step = 0; step <= ASTROLABE.hitSteps; step++) {
@@ -41,10 +62,10 @@ export function segmentClip(kind: 'qi' | 'movement', index: number): string {
   return 'polygon(' + points.join(', ') + ')';
 }
 
-export function segmentPath(kind: 'qi' | 'movement', index: number): string {
+export function segmentPath(kind: AstrolabeRing, index: number): string {
   const ring = ASTROLABE[kind];
-  const start = (index - 1) * 360 / ring.count + ASTROLABE.segmentGap / 2;
-  const end = index * 360 / ring.count - ASTROLABE.segmentGap / 2;
+  const start = (index - 1) * 360 / ring.count + ring.gap / 2;
+  const end = index * 360 / ring.count - ring.gap / 2;
   const point = (radius: number, angle: number) => {
     const value = polarPoint(radius, angle);
     return value.x + ' ' + value.y;

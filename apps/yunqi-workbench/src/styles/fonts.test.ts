@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ATMOSPHERE_MODES } from '../features/yunqi/components/CurrentAtmosphere';
 import { shichenForLocalTime } from '../features/yunqi/presentation/current-atmosphere';
 
 const approvedFonts = {
@@ -73,14 +72,13 @@ describe('local design assets and stylesheet entry', () => {
     }
   });
 
-  it('covers every atmosphere mode and all twelve shichen messages in the UI repertoire', () => {
+  it('covers all twelve live shichen messages in the UI repertoire', () => {
     const text = readFileSync('scripts/ui-font-characters.txt', 'utf8');
     const repertoire = new Set([...text, ...Array.from({ length: 95 }, (_, index) => String.fromCodePoint(index + 0x20))]);
     const shichen = Array.from({ length: 12 }, (_, index) =>
       shichenForLocalTime(`2024-01-01T${String(index * 2).padStart(2, '0')}:00:00`)!,
     );
-    const copy = [...ATMOSPHERE_MODES.map(mode => mode.label),
-      ...shichen.flatMap(item => [item.label, item.timeRange, item.message])];
+    const copy = shichen.flatMap(item => [item.label, item.timeRange, item.message]);
     const missing = [...new Set(copy.join(''))].filter(character => !repertoire.has(character));
     expect(missing, 'Normal atmosphere copy must not load a complete fallback font').toEqual([]);
   });

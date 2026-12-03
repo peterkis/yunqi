@@ -186,13 +186,13 @@ describe('CurrentYunQiPage', () => {
     expect(movement.querySelector('.current-period-cell--remaining')).toHaveTextContent('今日 23:59 交运');
   });
 
-  it.each([0, 0.375, 0.929, 0.999])('keeps the current ring segment solid and announces the supplied ratio %s', (elapsedRatio) => {
+  it.each([0, 0.375, 0.929, 0.999])('keeps the ring drawing separate from the announced ratio %s', (elapsedRatio) => {
     const dto = createLearningDto();
     const learning = mapLearning({ ...dto, facts: { ...dto.facts, currentStepProgress: { ...dto.facts.currentStepProgress, elapsedRatio } } });
     const { container } = render(<CurrentYunQiPage viewModel={learning.facts} learning={learning} />, { wrapper: PageWrapper });
     const progress = screen.getByRole('img');
-    expect(container.querySelectorAll('[data-ring="qi"] .is-current > path')).toHaveLength(1);
-    expect(progress.querySelector('[data-ring="qi"] .is-current > path')).toHaveStyle({ fill: 'var(--accent)' });
+    expect(container.querySelectorAll('[data-ring="qi"] .is-current .current-wheel-reveal')).toHaveLength(1);
+    expect(container.querySelector('.fusion-progress-dot[data-kind="qi"]')).toHaveAttribute('data-progress', String(elapsedRatio));
     expect(progress).toHaveAccessibleName(new RegExp(`当前第3步三之气，已过约 ${Math.round(elapsedRatio * 100)}%`));
     expect(progress.querySelector('linearGradient, clipPath, mask')).toBeNull();
   });

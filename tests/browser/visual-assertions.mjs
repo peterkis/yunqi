@@ -210,7 +210,7 @@ export async function expectFocusRings(page, testInfo) {
         checked.push('heading announcement: no outline');
         continue;
       }
-      if (await target.evaluate(element => element.matches('.fusion-controls :is(select, button), .fusion-shichen-previews button, .fusion-ring-hit, .fusion-astrolabe, .fusion-surface[tabindex]'))) {
+      if (await target.evaluate(element => element.matches('.fusion-ring-hit, .fusion-astrolabe, .fusion-surface[tabindex]'))) {
         // The current-page fusion controls show focus through their visible text.
         await expect(target).toHaveCSS('outline-width', '0px');
         await expect(target).toHaveCSS('outline-style', 'none');
@@ -221,9 +221,9 @@ export async function expectFocusRings(page, testInfo) {
           if (element.matches('.fusion-astrolabe')) label = element.querySelector('.current-year-heading h3');
           if (element.matches('.fusion-ring-hit')) {
             const astrolabe = element.closest('.fusion-astrolabe');
-            label = astrolabe.querySelector('.fusion-readout h3');
-            const selected = astrolabe.querySelector('.fusion-resonance-canvas [data-selected="true"]');
-            if (!selected || selected.dataset.kind !== element.dataset.kind || selected.dataset.index !== element.dataset.index) return false;
+            label = astrolabe.querySelector('.fusion-dial-tooltip__phase');
+            const selected = astrolabe.querySelector('[data-ring="' + element.dataset.kind + '"] > [data-emphasis="inspected"]');
+            if (!selected || selected.dataset.index !== element.dataset.index) return false;
           }
           if (!label || !label.checkVisibility({ checkVisibilityCSS: true })) return false;
           const style = getComputedStyle(label);
