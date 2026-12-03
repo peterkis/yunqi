@@ -22,8 +22,8 @@ function completedTransition() {
 }
 function commitTransition(callback: () => void) {
   const old = screen.getByRole('main').textContent!;
-  const direction = document.documentElement.dataset.navigationDirection;
   callback();
+  const direction = document.documentElement.dataset.navigationDirection;
   snapshots.push({ old, next: screen.getByRole('main').textContent!, direction });
   return completedTransition();
 }
@@ -75,6 +75,32 @@ afterEach(() => {
 });
 
 describe('panel router navigation', () => {
+  it.each([undefined, 'theme', 'slide-fade'] as const)('captures before publishing navigation attributes from %s', previousScope => {
+    let captured: { scope?: string; direction?: string; requestedScope?: string } | undefined;
+    start.mockImplementationOnce((callback, options) => {
+      captured = {
+        scope: document.documentElement.dataset.viewTransition,
+        direction: document.documentElement.dataset.navigationDirection,
+        requestedScope: options?.scope,
+      };
+      return commitTransition(callback);
+    });
+    mount();
+    const previousDirection = previousScope === undefined ? undefined : 'backward';
+    if (previousScope !== undefined) {
+      document.documentElement.dataset.viewTransition = previousScope;
+      document.documentElement.dataset.navigationDirection = previousDirection!;
+    }
+    fireEvent.click(screen.getByRole('link', { name: '体质量表' }));
+    // Assert outside the mock: snapshot errors are intentionally caught by the runtime helper.
+    expect(captured).toEqual({ scope: previousScope, direction: previousDirection, requestedScope: 'navigation' });
+    expect(document.documentElement).toHaveAttribute('data-view-transition', 'navigation');
+    expect(document.documentElement).toHaveAttribute('data-navigation-direction', 'forward');
+    expect(screen.getByLabelText('测试路径')).toHaveTextContent(/^\/yunqi\/constitution$/);
+    expect(screen.getByRole('main')).toHaveFocus();
+    expect(start).toHaveBeenCalledOnce();
+  });
+
   it('commits the route, heading and focus synchronously while animation readiness and completion remain pending', () => {
     start.mockImplementationOnce(callback => {
       callback();
@@ -219,6 +245,36 @@ describe('panel router navigation', () => {
     fireEvent.click(screen.getByRole('link', { name: '体质量表' }));
     fireEvent.click(screen.getByRole('button', { name: '测试浏览器后退' }));
     await act(async () => { callbacks[2](); finishes[2](); finishes[1](); });
+    expect(screen.getByLabelText('测试路径')).toHaveTextContent(/^\/yunqi\/birth$/);
+    expect(screen.getByRole('main')).toHaveFocus();
+  });
+
+  it('keeps newer navigation attributes when an uncommitted older callback arrives late', () => {
+    let lateCallback!: () => void;
+    start.mockImplementationOnce(callback => {
+      lateCallback = callback;
+      return {
+        ready: new Promise<void>(() => {}),
+        updateCallbackDone: new Promise<void>(() => {}),
+        finished: new Promise<void>(() => {}),
+        skipTransition: vi.fn(),
+      };
+    });
+    mount('/yunqi/birth');
+    fireEvent.click(screen.getByRole('link', { name: '体质量表' }));
+    expect(screen.getByLabelText('测试路径')).toHaveTextContent(/^\/yunqi\/birth$/);
+    fireEvent.click(screen.getByRole('link', { name: '当下运气' }));
+    expect(screen.getByLabelText('测试路径')).toHaveTextContent(/^\/yunqi\/current$/);
+    expect(document.documentElement).toHaveAttribute('data-view-transition', 'navigation');
+    expect(document.documentElement).toHaveAttribute('data-navigation-direction', 'backward');
+
+    act(() => { lateCallback(); });
+    expect(screen.getByLabelText('测试路径')).toHaveTextContent(/^\/yunqi\/current$/);
+    expect(document.documentElement).toHaveAttribute('data-view-transition', 'navigation');
+    expect(document.documentElement).toHaveAttribute('data-navigation-direction', 'backward');
+    expect(screen.getByRole('main')).toHaveFocus();
+    expect(start).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: '测试浏览器后退' }));
     expect(screen.getByLabelText('测试路径')).toHaveTextContent(/^\/yunqi\/birth$/);
     expect(screen.getByRole('main')).toHaveFocus();
   });

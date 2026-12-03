@@ -79,7 +79,7 @@ test('a scrolled page snapshot stays below the fixed title throughout forward an
       const picture = document.querySelector('[data-motion-outgoing="slide-fade"]');
       if (root.dataset.motionPhase !== 'playing' || !picture || seen.has(picture)) return;
       seen.add(picture);
-      for (const animation of document.getAnimations().filter(a => a.animationName?.startsWith('workbench-slide-'))) {
+      for (const animation of document.getAnimations().filter(a => ['workbench-slide-in', 'workbench-slide-out'].includes(a.animationName))) {
         animation.pause();
         animation.currentTime = 120;
       }
@@ -89,9 +89,10 @@ test('a scrolled page snapshot stays below the fixed title throughout forward an
   for (const action of [entry, page.getByRole('button', { name: '返回', exact: true })]) {
     await action.click();
     await page.waitForFunction(() => document.getAnimations().filter(a =>
-      a.animationName?.startsWith('workbench-slide-') && a.playState === 'paused').length === 2);
+      ['workbench-slide-in', 'workbench-slide-out'].includes(a.animationName) && a.playState === 'paused').length === 2);
     expect((await page.screenshot({ clip })).equals(expected), 'The stationary foreground is fully visible').toBe(true);
-    await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'paused').forEach(a => a.finish()));
+    await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'paused' &&
+      ['workbench-slide-in', 'workbench-slide-out'].includes(a.animationName)).forEach(a => a.finish()));
     await waitForAnimations(page);
   }
 });

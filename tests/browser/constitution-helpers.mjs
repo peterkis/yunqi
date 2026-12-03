@@ -87,13 +87,15 @@ export async function answerConstitution(page, scope = page, { sex = '男', valu
   let scoreRequest;
   for (let number = 1; number <= 26; number += 1) {
     await expect(form.locator('.constitution-position')).toHaveAttribute('aria-label', new RegExp(`当前第 ${number} 题`));
-    await expect(form.locator('.constitution-position')).toHaveText(`已答 ${number - 1} / 26`);
-    await expect(form.locator('.constitution-position.num')).toHaveCSS('font-variant-numeric', 'tabular-nums');
-    await expect(form.locator('.constitution-question-screen')).toHaveCount(1);
-    await expect(scope.getByRole('radiogroup')).toHaveCount(1);
-    await expect(scope.getByRole('radiogroup').getByRole('radio')).toHaveCount(5);
-    await expect(scope.getByRole('radiogroup').getByRole('radio', { checked: true })).toHaveCount(0);
-    await expect(form.locator('.constitution-actions').getByRole('button', { name: '结束并销毁', exact: true })).toHaveCount(1);
+    await Promise.all([
+      expect(form.locator('.constitution-position')).toHaveText(`已答 ${number - 1} / 26`),
+      expect(form.locator('.constitution-position.num')).toHaveCSS('font-variant-numeric', 'tabular-nums'),
+      expect(form.locator('.constitution-question-screen')).toHaveCount(1),
+      expect(scope.getByRole('radiogroup')).toHaveCount(1),
+      expect(scope.getByRole('radiogroup').getByRole('radio')).toHaveCount(5),
+      expect(scope.getByRole('radiogroup').getByRole('radio', { checked: true })).toHaveCount(0),
+      expect(form.locator('.constitution-actions').getByRole('button', { name: '结束并销毁', exact: true })).toHaveCount(1),
+    ]);
     if (number === 26) {
       if (stopBeforeLast) return;
       scoreRequest = page.waitForRequest(request => request.url().endsWith('/constitution/assess'));

@@ -26,6 +26,7 @@ import './styles/views/current-motion.css';
 import './styles/views/panel-motion.css';
 import './styles/views/slide-fade.css';
 import './styles/background-surface.css';
+import './styles/views/current-atmosphere.css';
 
 if (import.meta.env.DEV) {
   document.body.classList.add('workbench-dev-host');

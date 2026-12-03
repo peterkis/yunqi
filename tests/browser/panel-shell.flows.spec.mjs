@@ -129,6 +129,7 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 400, height: 860 
       const expand = page.getByRole('button', { name: /^展开运气通/ });
       await expect(compact).toBeFocused();
       await expectNotchGeometry(page, 'compact');
+      expect(diagnostics.requests, 'Collapsing suspends current-page refreshes').toHaveLength(requestCount);
       await compact.press('Enter');
       await expect(expand).toBeFocused();
       await expectNotchGeometry(page, 'preview');
@@ -143,14 +144,22 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 400, height: 860 
       const scan = await scanAccessibility(page);
       await testInfo.attach('notch-axe-results', { body: JSON.stringify(scan, null, 2), contentType: 'application/json' });
       expect(scan.violations).toEqual([]);
+      expect(diagnostics.requests, 'The compact preview remains asleep').toHaveLength(requestCount);
+      const wakeResponsePromise = page.waitForResponse(response =>
+        response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/v1/yunqi/learning/current');
       await page.keyboard.press('Space');
       await page.setViewportSize(viewport);
+      const wakeResponse = await wakeResponsePromise;
+      expect(wakeResponse.status()).toBe(200);
       await expect(collapse).toBeFocused();
       await expect(collapse).toHaveCSS('outline-width', '2px');
       await expect(collapse).toHaveCSS('outline-offset', '2px');
       expect(await page.getByRole('main').evaluate(main => main.scrollTop)).toBe(scrollTop);
       await settle(page);
-      expect(diagnostics.requests).toHaveLength(requestCount);
+      expect(diagnostics.requests).toHaveLength(requestCount + 1);
+      expect(diagnostics.requests.slice(requestCount)).toEqual([
+        { method: 'GET', url: wakeResponse.url(), body: null },
+      ]);
       expect(page.url()).toBe(url);
       expect(await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } }))).toEqual(storageBefore);
       await collapse.click();

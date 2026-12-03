@@ -11,7 +11,7 @@ import { ANSWER_HOLD_MS } from '../features/constitution/components/Constitution
 import { App } from './App';
 
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('jest', { advanceTimersByTime: vi.advanceTimersByTime }); });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 function ExternalTab() {
   const navigate = useNavigate();
@@ -20,6 +20,8 @@ function ExternalTab() {
 
 describe('tab session retention', () => {
   it('stops hidden current refresh and questionnaire refetch while keeping visible current refresh', async () => {
+    // This polling scenario represents an expanded foreground desktop window.
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const client = createClientStub();
     const queryClient = createWorkbenchQueryClient();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

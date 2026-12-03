@@ -39,7 +39,8 @@ describe('CurrentYunQiPage', () => {
       expect(cells[0].querySelector('.current-period-cell--remaining')).toHaveTextContent('还有 34 天');
       expect(cells.slice(1).map((cell) => cell.textContent)).toEqual(text);
       for (const [index, cell] of cells.entries()) {
-        expect(cell).toHaveStyle({ gridColumn: `${column}`, gridRow: `${index + 1}` });
+        expect(cell).toHaveStyle({ gridColumn: '1', gridRow: `${index + 1}` });
+        expect(region).toHaveStyle({ gridColumn: String(column) });
       }
     }
     const page = grid.closest('.current-overview')!;

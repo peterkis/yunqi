@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { test as base, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { expectFusionLoops, fusionLoopRules, readFusionLoopSnapshot } from './fusion-motion-helpers.mjs';
 
 const notchType = JSON.parse(readFileSync(new URL('../../docs/design/notch/tokens.json', import.meta.url), 'utf8')).tokens.type;
 
@@ -105,9 +106,10 @@ export async function settle(page) {
 
 export async function waitForAnimations(page, { timeout = 5_000 } = {}) {
   await page.evaluate(() => document.fonts.ready);
-  // Observe natural completion, including @starting-style transitions. A
-  // paused or looping effect must time out rather than silently skip the scan.
-  await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState === 'finished'), undefined, { polling: 'raf', timeout });
+  // Only the approved, explicitly marked ambient CSS loops can stay alive.
+  // Every unrelated paused or infinite effect must still time out.
+  await page.waitForFunction(readFusionLoopSnapshot, { rules: fusionLoopRules, settledOnly: true }, { polling: 'raf', timeout });
+  await expectFusionLoops(page);
 }
 
 export async function scanAccessibility(page) {

@@ -95,6 +95,13 @@ for (const theme of ['light', 'dark']) {
     if (theme === 'dark') await page.getByRole('button', { name: '切换至深色主题' }).click();
     await settle(page);
     const requests = diagnostics.requests.length;
+    expect(requests, 'The current page starts from one completed service snapshot').toBe(1);
+    // Compact/preview reuse that snapshot; each real panel wake refreshes once.
+    let completedRestores = 0;
+    const expectNoNewRequests = message =>
+      expect(diagnostics.requests, message).toHaveLength(requests + completedRestores);
+    const nextCurrentResponse = () => page.waitForResponse(response =>
+      response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/v1/yunqi/learning/current');
     const collapse = page.getByRole('button', { name: '收起为贴顶刘海', exact: true });
     const compact = page.getByRole('button', { name: /^速览运气通/ });
     const expand = page.getByRole('button', { name: /^展开运气通/ });
@@ -104,6 +111,7 @@ for (const theme of ['light', 'dark']) {
     await collapse.press('Enter');
     await page.setViewportSize({ width: 416, height: 184 });
     await expect(compact).toBeFocused();
+    expectNoNewRequests('Collapsing and focusing the compact notch do not refresh');
     await expect(notch).toContainText(data.facts.stemBranch.ganzhi);
     await expect(page.getByRole('main')).toHaveCount(0);
     await expectContour(page, 'compact');
@@ -116,6 +124,7 @@ for (const theme of ['light', 'dark']) {
     expect((await scanAccessibility(page)).violations).toEqual([]);
     await compact.press('Space');
     await expect(expand).toBeFocused();
+    expectNoNewRequests('Keyboard preview and focus reuse the existing summary');
     await expect(notch).toContainText(`${data.facts.suiYun.element}运${data.facts.suiYun.state}`);
     await expectContour(page, 'preview');
     await expectHintFinish(page, 'keyboard');
@@ -163,8 +172,10 @@ for (const theme of ['light', 'dark']) {
     ]);
     await screenshot(page, testInfo, `notch-preview-${theme}`);
     expect((await scanAccessibility(page)).violations).toEqual([]);
+    expectNoNewRequests('Preview appearance, pointer focus and accessibility do not refresh');
     await expand.press('Escape');
     await expect(compact).toBeFocused();
+    expectNoNewRequests('Escape returns to the cached compact summary');
 
     // A larger transparent host represents the space outside the native HWND.
     await page.setViewportSize({ width: 480, height: 240 });
@@ -173,10 +184,12 @@ for (const theme of ['light', 'dark']) {
     for (let i = 0; i < 4; i += 1) {
       await page.mouse.move(8, 230);
       await page.mouse.move(240, 0);
+      expectNoNewRequests('Hover cycle ' + i + ' does not refresh');
     }
     await expectNotchGeometry(page, 'preview');
     await page.mouse.move(8, 230);
     await expectNotchGeometry(page, 'compact');
+    expectNoNewRequests('Hovering in and out leaves the business request count unchanged');
     // Aim at the visible element's coordinates. Locator.click() on the action
     // alone cannot distinguish a surface-sized target from the former small button.
     const targets = ['.yqt-notch__preview .yqt-notch__progress-ring', '.yqt-notch__annual strong',
@@ -186,6 +199,7 @@ for (const theme of ['light', 'dark']) {
         await page.mouse.move(8, 230);
         await collapse.click();
         await page.setViewportSize({ width: 480, height: 240 });
+        expectNoNewRequests(target + ': re-collapsing does not refresh');
       }
       await page.mouse.move(240, 0);
       const body = await expectNotchGeometry(page, 'preview');
@@ -195,20 +209,32 @@ for (const theme of ['light', 'dark']) {
         : target === 'right-ear' ? [body.x + body.width + 1, 1]
         : target === 'body-padding' ? [body.x + body.width / 2, body.height - 4]
         : [box.x + box.width / 2, box.y + box.height / 2];
+      expectNoNewRequests(target + ': preview uses the cached summary');
+      let refreshed;
       if (target === '.yqt-notch__hint') {
         await page.mouse.move(x, y);
         await expectHintFinish(page, 'hover');
         await page.mouse.down();
         await expectHintFinish(page, 'pressed');
+        expectNoNewRequests(target + ': pressing without restoring does not refresh');
+        refreshed = nextCurrentResponse();
         await page.mouse.up();
       } else {
+        refreshed = nextCurrentResponse();
         await page.mouse.click(x, y);
       }
       await page.setViewportSize({ width: 400, height: 860 });
       await expect(collapse, target).toBeFocused();
+      const response = await refreshed;
+      expect(response.status(), target + ': waking refresh succeeds').toBe(200);
+      expect(await response.finished(), target + ': waking refresh completes').toBeNull();
+      completedRestores += 1;
+      expectNoNewRequests(target + ': waking adds exactly one business request');
+      expect(diagnostics.requests.at(-1)).toEqual({ method: 'GET', url: response.url(), body: null });
     }
     await expect(page.locator('.theme-root')).toHaveAttribute('data-theme', theme);
-    expect(diagnostics.requests).toHaveLength(requests);
+    expect(completedRestores).toBe(targets.length);
+    expect(diagnostics.requests).toHaveLength(requests + completedRestores);
   });
 }
 

@@ -8,6 +8,7 @@ export type RelationTone = 'favorable' | 'adverse' | 'neutral';
 export type ElementKind = 'wood' | 'fire' | 'earth' | 'metal' | 'water';
 
 export interface StageProgressViewModel {
+  readonly elapsedRatio: number;
   readonly rangeLabel: string;
   readonly remainingLabel: string;
   readonly subtitle: string;

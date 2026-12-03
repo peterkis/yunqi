@@ -18,6 +18,7 @@ import { PanelHeader } from '../design/PanelHeader';
 import { SegmentedNav } from '../design/SegmentedNav';
 import { PanelSummaryContext } from './PanelSummary';
 import { PanelViewContext, type PanelViewOptions } from './PanelView';
+import { PanelExpanded } from './SessionVisibility';
 import { WindowPinButton, type WindowPin } from './WindowPinButton';
 import { DesktopUpdateNotice, type DesktopUpdates } from './DesktopUpdateNotice';
 
@@ -166,7 +167,7 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
                 </div>
               : secondaryHeader}
           </div>
-          <main className="panel-shell__content" id="workbench-content" ref={mainRef} tabIndex={0} aria-label={title}>{children}</main>
+          <main className="panel-shell__content" id="workbench-content" ref={mainRef} tabIndex={0} aria-label={title}><PanelExpanded.Provider value={phase === 'expanded'}>{children}</PanelExpanded.Provider></main>
           {viewActions && <div className="panel-shell__actions">{viewActions}</div>}
           {updates && <DesktopUpdateNotice updates={updates} />}
           <footer className="panel-shell__footer">

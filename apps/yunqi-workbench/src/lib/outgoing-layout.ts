@@ -13,8 +13,21 @@ function childrenInPaint(node: Element): Element[] {
   return [...node.children].filter(child => !child.hasAttribute('hidden'));
 }
 
-export function boundOutgoingLayout(source: HTMLElement, mirrorFor: (node: Element) => HTMLElement): ReadonlySet<Element> {
+// A shallow single line offers little descendant layout to skip, while paint
+// containment can still change how its visible siblings are rasterized.
+function isSingleLineLeafBranch(node: HTMLElement, rect: DOMRect, style: CSSStyleDeclaration): boolean {
+  if (node.childElementCount > 2 || [...node.children].some(child => child.childElementCount > 0)) return false;
+  const lineHeight = parseFloat(style.lineHeight);
+  if (!Number.isFinite(lineHeight) || lineHeight <= 0) return false;
+  const insets = ['padding-top', 'padding-bottom', 'border-top-width', 'border-bottom-width']
+    .reduce((sum, property) => sum + (parseFloat(style.getPropertyValue(property)) || 0), 0);
+  return Math.ceil(rect.height) <= Math.ceil(lineHeight + insets);
+}
+
+export function boundOutgoingLayout(source: HTMLElement, mirrorFor: (node: Element) => HTMLElement,
+  frozenTargets: readonly Element[]): ReadonlySet<Element> {
   const skipped = new Set<Element>();
+  const preserved = new Set<Element>();
   if (typeof CSS === 'undefined' || !CSS.supports?.('content-visibility', 'hidden')) return skipped;
   const width = window.innerWidth;
   const height = window.innerHeight;
@@ -46,8 +59,16 @@ export function boundOutgoingLayout(source: HTMLElement, mirrorFor: (node: Eleme
       // Nested scrollers are visited independently below.
       if (rect.top >= -PAINT_GUARD && rect.bottom <= height + PAINT_GUARD &&
           rect.left >= -PAINT_GUARD && rect.right <= width + PAINT_GUARD) return;
-      if (!intersects(rect) && node instanceof HTMLElement) {
+      const offscreen = !intersects(rect);
+      if (offscreen && frozenTargets.some(target => node.contains(target) || target.contains(node))) {
+        // Removing offscreen frozen paint can change visible siblings' rasterization.
+        // Keep this entire branch, including any nested reading regions.
+        preserved.add(node);
+        return;
+      }
+      if (offscreen && node instanceof HTMLElement) {
         const style = styleFor(node);
+        if (isSingleLineLeafBranch(node, rect, style)) return;
         const parentDisplay = node.parentElement ? styleFor(node.parentElement).display : '';
         // Ordinary block wrappers can collapse child margins through their edges.
         // Grid/flex boxes and their items already isolate that margin behaviour.
@@ -79,7 +100,8 @@ export function boundOutgoingLayout(source: HTMLElement, mirrorFor: (node: Eleme
   }
   for (const region of source.querySelectorAll(READING_REGIONS)) {
     if (region.closest('[hidden], details:not([open])') ||
-        [...skipped].some(node => node.contains(region))) continue;
+        frozenTargets.some(target => target.contains(region)) ||
+        [...skipped, ...preserved].some(node => node.contains(region))) continue;
     for (const child of childrenInPaint(region)) visit(child);
   }
   return skipped;

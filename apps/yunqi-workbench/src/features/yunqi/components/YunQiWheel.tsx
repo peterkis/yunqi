@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useSessionVisible } from '../../../components/layout/SessionVisibility';
 import { useMotionInFlightObserver, useMotionLevel } from '../../../providers/MotionProvider';
 import { animateMotion, motionMilliseconds } from '../../../lib/motion';
@@ -55,9 +55,10 @@ function highlightPath(ring: 'qi' | 'movement', index: number) {
   };
 }
 
-export function YunQiWheel({ viewModel }: { readonly viewModel: YunQiWheelViewModel }) {
+export function YunQiWheel({ viewModel, staticMode = false }: { readonly viewModel: YunQiWheelViewModel; readonly staticMode?: boolean }) {
   const visible = useSessionVisible();
-  const level = useMotionLevel();
+  const motionLevel = useMotionLevel();
+  const level = staticMode ? 'off' : motionLevel;
   const observeInFlight = useMotionInFlightObserver();
   const svgRef = useRef<SVGSVGElement>(null);
   const outgoingRef = useRef<SVGGElement>(null);
@@ -125,7 +126,8 @@ export function YunQiWheel({ viewModel }: { readonly viewModel: YunQiWheelViewMo
     };
   }, [visible, qi, movement, level, observeInFlight]);
 
-  return <>
+  // Retain the drawing while visibility and motion hooks keep their lifecycle.
+  return useMemo(() => <>
     <div className="current-year-wheel">
       <svg ref={svgRef} viewBox="0 0 240 240" role="img" aria-label={viewModel.label}>
         <g aria-hidden="true" style={{ fill: 'var(--surface-sunken)' }}>
@@ -157,5 +159,5 @@ export function YunQiWheel({ viewModel }: { readonly viewModel: YunQiWheelViewMo
       <span><span className="current-year-wheel__key current-year-wheel__key--qi" aria-hidden="true" />外环 · 六步气</span>
       <span><span className="current-year-wheel__key current-year-wheel__key--movement" aria-hidden="true" />内环 · 五步运</span>
     </div>
-  </>;
+  </>, [viewModel]);
 }

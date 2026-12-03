@@ -171,6 +171,8 @@ describe('M1-d wheel and changed columns', () => {
   });
 
   it('refreshes the visible view at the real polling interval, while focus alone does not fetch', async () => {
+    // This polling scenario represents an expanded foreground desktop window.
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const client = createClientStub();
     const view = render(<CurrentYunQiView />, { wrapper: createTestWrapper(client) });
     try {

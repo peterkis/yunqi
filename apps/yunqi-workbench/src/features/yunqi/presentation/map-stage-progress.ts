@@ -14,6 +14,7 @@ export function mapStageProgress(progress: StageProgressDto, boundary: {
   const elapsedPercent = progress.elapsedRatio * 100;
   const rangeLabel = `${boundary.startLabel} → ${boundary.endLabel}`;
   return {
+    elapsedRatio: progress.elapsedRatio,
     rangeLabel,
     remainingLabel: remaining,
     subtitle: `${rangeLabel} · ${remaining}`,

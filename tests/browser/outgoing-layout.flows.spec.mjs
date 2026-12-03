@@ -1,5 +1,6 @@
 import { test, expect, loadCurrent, waitForAnimations } from './fixtures.mjs';
 import { fillBirthDate } from './birth-helpers.mjs';
+import { expectFusionLoops, fusionLoopRules } from './fusion-motion-helpers.mjs';
 
 // Geometry and state use the real page immediately before capture. Pixels use
 // the production fallback and optimized pictures in this same browser run.
@@ -383,7 +384,15 @@ for (const viewport of [{ width: 400, height: 640 }, { width: 1366, height: 900 
       // Scrolling can make a stage visible and start its marker transition
       // after the earlier idle wait. Finish that real paint before pairing.
       await waitForAnimations(page);
-      const settledPaint = await page.evaluate(() => {
+      await expectFusionLoops(page, testInfo, mode + '-deep-main-ambient-loops');
+      const settledPaint = await page.evaluate(({ loopRules }) => {
+        // Same strict identity gate as waitForAnimations; unknown paused or
+        // infinite effects remain part of the unfinished-paint assertion.
+        const approvedLoop = animation => animation instanceof CSSAnimation &&
+          animation.effect?.target instanceof Element && !animation.effect.pseudoElement &&
+          animation.effect.target.matches('.fusion-loop') &&
+          Boolean(animation.effect.target.closest('[data-fusion-mode]')) &&
+          Object.hasOwn(loopRules, animation.animationName) && animation.effect.getTiming().iterations === Infinity;
         const properties = ['background-color', 'background-image', 'background-size', 'background-position',
           'background-blend-mode', 'opacity', 'filter', 'backdrop-filter', 'transform',
           'color', 'font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing'];
@@ -401,11 +410,11 @@ for (const viewport of [{ width: 400, height: 640 }, { width: 1366, height: 900 
           }),
           markers: [...document.querySelectorAll('.current-stage-marker[data-marked]')].map(node =>
             ({ text: node.textContent, ...describe(node) })),
-          unfinishedAnimations: document.getAnimations().filter(animation => animation.playState !== 'finished')
+          unfinishedAnimations: document.getAnimations().filter(animation => animation.playState !== 'finished' && !approvedLoop(animation))
             .map(animation => ({ name: animation.animationName ?? null,
               property: animation.transitionProperty ?? null, state: animation.playState })),
         } };
-      });
+      }, { loopRules: fusionLoopRules });
       await testInfo.attach(`${mode}-deep-main-settled-paint`, {
         body: JSON.stringify(settledPaint, null, 2), contentType: 'application/json',
       });

@@ -1,4 +1,5 @@
 import { expect, waitForAnimations } from './fixtures.mjs';
+import { expectFusionLoops, fusionLoopRules } from './fusion-motion-helpers.mjs';
 
 export const expectedMotionLevel = mode => mode === 'missing-transition' ? 'reduced' : mode;
 
@@ -82,13 +83,16 @@ export async function expectControlTransitions(page, target, fullOnlyProperty) {
 }
 
 export async function expectMotionDurations(page, testInfo, name = 'motion-durations') {
-  const snapshot = await page.evaluate(() => {
+  const fusionLoops = await expectFusionLoops(page);
+  const snapshot = await page.evaluate(({ loopRules }) => {
     const level = document.querySelector('.theme-root').dataset.motion;
     const allowed = ['opacity', 'color', 'background-color', 'border-color'];
     const samples = [];
     const illegalReduced = [];
     const cssOverBudget = [];
     const budget = { full: 320, reduced: 120, off: 0 }[level];
+    const markedLoop = (target, pseudo, name, iterations) => !pseudo && target?.matches?.('.fusion-loop') &&
+      Boolean(target.closest('[data-fusion-mode]')) && Object.hasOwn(loopRules, name) && iterations === Infinity;
     // Full-duration component effects are scoped to their exact targets and properties.
     const notchProperties = new Set(['width', 'height', 'border-radius',
       'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius']);
@@ -133,10 +137,11 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
       // SVG.className is an SVGAnimatedString and serializes as {}. Preserve
       // the actual element and property when a live downgrade leaves motion.
       return { target: target?.getAttribute?.('class'), tag: target?.tagName, id: target?.id, pseudo: animation.effect?.pseudoElement,
+        fusionLoop: animation instanceof CSSAnimation && markedLoop(target, animation.effect?.pseudoElement, animation.animationName, timing?.iterations),
         component: componentBudget(target, animation.effect?.pseudoElement, properties, animation.animationName),
         duration: Number(timing?.duration ?? 0), delay: timing?.delay ?? 0, end: Number(end ?? 0), properties };
     });
-    const pageTimelines = timelines.filter(timeline => !timeline.component);
+    const pageTimelines = timelines.filter(timeline => !timeline.component && !timeline.fusionLoop);
     const componentTimelines = timelines.filter(timeline => timeline.component);
     for (const timeline of componentTimelines) {
       if (timeline.duration > timeline.component.duration || timeline.end > timeline.component.end) cssOverBudget.push(timeline);
@@ -150,7 +155,11 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
     for (const element of document.querySelectorAll('*')) {
       for (const pseudo of [null, '::before', '::after', ...(element.tagName === 'DETAILS' ? ['::details-content'] : [])]) {
         const style = getComputedStyle(element, pseudo);
-        const durations = [style.transitionDuration, style.animationDuration].flatMap(value => value.split(',').map(part => Number.parseFloat(part) * (part.trim().endsWith('ms') ? 1 : 1000)));
+        // The exact loop declaration has its own strict duration/state oracle.
+        // Its transitions and every other animation retain the original budget.
+        const fusionLoop = markedLoop(element, pseudo, style.animationName, style.animationIterationCount === 'infinite' ? Infinity : NaN) &&
+          style.animationDuration.split(',').length === 1;
+        const durations = [style.transitionDuration, ...(fusionLoop ? [] : [style.animationDuration])].flatMap(value => value.split(',').map(part => Number.parseFloat(part) * (part.trim().endsWith('ms') ? 1 : 1000)));
         const properties = style.transitionProperty.split(',').map(value => value.trim());
         const animationProperties = { 'workbench-slide-in': ['opacity', 'translate'],
           'workbench-slide-out': ['opacity', 'translate'], 'theme-circle-reveal': ['clipPath'],
@@ -163,12 +172,13 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
           transitionProperty: style.transitionProperty, transitionDuration: style.transitionDuration, animation: style.animationName, animationDuration: style.animationDuration });
         if (level === 'reduced' && !component && durations.some(value => value > 0)) {
           if (properties.some(property => !allowed.includes(property))) illegalReduced.push({ element: element.className, pseudo, properties });
-          if (style.animationName !== 'none') illegalReduced.push({ element: element.className, pseudo, animation: style.animationName });
+          if (style.animationName !== 'none' && !fusionLoop) illegalReduced.push({ element: element.className, pseudo, animation: style.animationName });
         }
       }
     }
     return { level, count: samples.length, maximum: Math.max(...samples), maximumEnd: Math.max(0, ...pageTimelines.map(timeline => timeline.end)), illegalReduced, cssOverBudget, viewTransitions, timelines };
-  });
+  }, { loopRules: fusionLoopRules });
+  snapshot.fusionLoops = fusionLoops;
   if (testInfo) await testInfo.attach(name, { body: JSON.stringify(snapshot), contentType: 'application/json' });
   expect(snapshot.count).toBeGreaterThan(0);
   expect(snapshot.maximum).toBeLessThanOrEqual({ full: 320, reduced: 120, off: 0 }[snapshot.level]);

@@ -119,7 +119,13 @@ export function createOutgoingVisual(scope: string) {
   shadow.append(branch);
   host.append(picture);
 
-  const skipped = boundOutgoingLayout(source, node => counterpart(source, copy, node) as HTMLElement);
+  // Share one animation snapshot between paint preservation and property freezing.
+  const frozenEffects = document.getAnimations().map(animation => animation.effect)
+    .filter((effect): effect is KeyframeEffect & { target: Element } =>
+      effect instanceof KeyframeEffect && effect.target instanceof Element &&
+      source.contains(effect.target) && !effect.target.closest(HIDDEN_SESSION));
+  const skipped = boundOutgoingLayout(source, node => counterpart(source, copy, node) as HTMLElement,
+    frozenEffects.map(effect => effect.target));
   const scrollers = [...source.querySelectorAll<HTMLElement>(SCROLLERS)]
     .filter(node => !node.closest('[hidden], details:not([open])') &&
       ![...skipped].some(ancestor => ancestor.contains(node)))
@@ -148,12 +154,10 @@ export function createOutgoingVisual(scope: string) {
       mirror.style.setProperty(property, computed.getPropertyValue(property), 'important');
     }
   }
-  // Freeze animated properties only for elements with motion in flight;
+  // Freeze the same captured effects, including paused and filling effects;
   // the remaining copy continues to use the shared stylesheet cache.
   let frozenId = 0;
-  for (const animation of document.getAnimations()) {
-    const effect = animation.effect;
-    if (!(effect instanceof KeyframeEffect) || !(effect.target instanceof Element) || !source.contains(effect.target) || effect.target.closest(HIDDEN_SESSION)) continue;
+  for (const effect of frozenEffects) {
     const mirror = counterpart(source, copy, effect.target) as HTMLElement | SVGElement;
     const pseudo = effect.pseudoElement;
     const computed = getComputedStyle(effect.target, pseudo);
@@ -202,11 +206,13 @@ export function createOutgoingVisual(scope: string) {
     readingCopy.style.clipPath = `inset(${Math.max(0, top - readingBounds.top)}px 0 ${Math.max(0, readingBounds.bottom - bottom)}px 0)`;
   }, mount() {
     document.body.append(host);
-    // Writes are batched after attaching the fully styled tree; only known
-    // scrolling regions are restored, including nested classics readers.
+    // Fresh ordinary copies already start at zero; avoid layout-flushing
+    // writes for those axes. Native controls may scroll during value setup,
+    // so restore both axes after attachment even when their snapshot is zero.
     for (const { node, top, left } of scrollers) {
-      node.scrollTop = top;
-      node.scrollLeft = left;
+      const nativeControl = node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement;
+      if (nativeControl || top !== 0) node.scrollTop = top;
+      if (nativeControl || left !== 0) node.scrollLeft = left;
     }
   } };
 }

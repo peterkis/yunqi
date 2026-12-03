@@ -196,8 +196,12 @@ for (const theme of ['light', 'dark']) {
     await expect(selected).toHaveCSS('outline-style', 'solid');
     await expect(selected).toHaveCSS('outline-width', '2px');
     await expect(selected).toHaveCSS('outline-offset', '2px');
+    await expect(selected).toHaveCSS('border-top-width', '1px');
     await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('radio', { name: '3 有时（有些）', exact: true })).toBeFocused();
+    const next = page.getByRole('radio', { name: '3 有时（有些）', exact: true });
+    await expect(next).toBeFocused();
+    await expect(next).toHaveCSS('outline-width', '2px');
+    await expect(next).toHaveCSS('border-top-width', '1px');
     await expect(selected).toBeChecked();
     await expect(page.locator('.constitution-position')).toHaveText('已答 1 / 26');
     await expectConstitutionAnswerLayout(page, testInfo);

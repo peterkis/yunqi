@@ -27,6 +27,108 @@ async function heldFrame(page) {
   });
 }
 
+async function quietThemeClip(page) {
+  const card = page.locator('.current-overview__annual > .ds-info-card');
+  const [box, content] = await Promise.all([
+    card.boundingBox(), card.locator(':scope > .ds-info-card__content').boundingBox(),
+  ]);
+  expect(box).not.toBeNull();
+  expect(content).not.toBeNull();
+  // One semantic location: the content's lower-right gap, above the relation row
+  // and below the compact annual facts. Never search pixels for a passing region.
+  const clip = { x: Math.floor(box.x + box.width - 32), y: Math.floor(content.y + content.height - 20), width: 16, height: 12 };
+  const evidence = await card.evaluate((node, clip) => {
+    const overlaps = box => box.width > 0 && box.height > 0 &&
+      box.right > clip.x && box.left < clip.x + clip.width &&
+      box.bottom > clip.y && box.top < clip.y + clip.height;
+    const alpha = color => {
+      if (color === 'transparent') return 0;
+      const match = color.match(/\/\s*([\d.]+%?)\s*\)$/) ??
+        color.match(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+%?)\s*\)$/);
+      return match ? Number.parseFloat(match[1]) / (match[1].endsWith('%') ? 100 : 1) : 1;
+    };
+    const noPseudoPaint = element => ['::before', '::after'].every(pseudo => {
+      const style = getComputedStyle(element, pseudo);
+      return ['none', 'normal'].includes(style.content) || style.display === 'none' || Number(style.opacity) === 0;
+    });
+    const transparentPath = target => {
+      if (!(target instanceof Element) || !node.contains(target)) return false;
+      for (let element = target; element !== node; element = element.parentElement) {
+        const style = getComputedStyle(element);
+        if (style.backgroundImage !== 'none' || alpha(style.backgroundColor) !== 0 ||
+            style.boxShadow !== 'none' || style.filter !== 'none' || style.backdropFilter !== 'none' ||
+            style.mixBlendMode !== 'normal' || style.maskImage !== 'none' || Number(style.opacity) !== 1 ||
+            ['borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth']
+              .some(property => Number.parseFloat(style[property]) > 0) ||
+            (style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0 && alpha(style.outlineColor) > 0) ||
+            !noPseudoPaint(element)) return false;
+      }
+      return true;
+    };
+    const text = [];
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      if (!walker.currentNode.textContent.trim() ||
+          !walker.currentNode.parentElement.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })) continue;
+      const range = document.createRange();
+      range.selectNodeContents(walker.currentNode);
+      if ([...range.getClientRects()].some(overlaps)) text.push(walker.currentNode.textContent);
+    }
+    const points = [[clip.x + 1, clip.y + 1], [clip.x + clip.width - 1, clip.y + 1],
+      [clip.x + 1, clip.y + clip.height - 1], [clip.x + clip.width - 1, clip.y + clip.height - 1],
+      [clip.x + clip.width / 2, clip.y + clip.height / 2]];
+    const style = getComputedStyle(node);
+    const bounds = node.getBoundingClientRect();
+    const content = node.querySelector(':scope > .ds-info-card__content').getBoundingClientRect();
+    const corner = Math.max(...['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius']
+      .map(property => Number.parseFloat(style[property])));
+    const controls = [...node.querySelectorAll('button, a, input, select, textarea, [tabindex], [role="button"], [role="radio"], [role="combobox"], [contenteditable]:not([contenteditable="false"])')]
+      .filter(target => overlaps(target.getBoundingClientRect())).map(target => target.getAttribute('aria-label') || target.tagName);
+    const movingPaint = node.getAnimations({ subtree: true })
+      .filter(animation => animation.playState !== 'finished' && animation.effect?.target instanceof Element &&
+        overlaps(animation.effect.target.getBoundingClientRect())).map(animation => animation.animationName || animation.transitionProperty || 'animation');
+    return {
+      visible: node.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }),
+      inside: clip.x >= bounds.left && clip.y >= content.top &&
+        clip.x + clip.width <= Math.min(bounds.right, innerWidth) &&
+        clip.y + clip.height <= Math.min(content.bottom, bounds.bottom, innerHeight),
+      outsideCorners: Math.min(clip.x - bounds.left, bounds.right - clip.x - clip.width,
+        clip.y - bounds.top, bounds.bottom - clip.y - clip.height) >= corner,
+      backgroundImage: style.backgroundImage,
+      opaqueBackground: alpha(style.backgroundColor) === 1 && Number(style.opacity) === 1,
+      noCardPseudoPaint: noPseudoPaint(node),
+      emptyText: text,
+      transparentHitPaths: points.every(([x, y]) => transparentPath(document.elementFromPoint(x, y))),
+      controls,
+      ambientOverlap: [...node.querySelectorAll('.fusion-loop')]
+        .filter(target => overlaps(target.getBoundingClientRect())).map(target => target.className),
+      movingPaint,
+    };
+  }, clip);
+  expect(evidence, 'The palette probe stays on the real opaque card fill, without text, controls or decorative paint').toEqual({
+    visible: true, inside: true, outsideCorners: true, backgroundImage: 'none', opaqueBackground: true,
+    noCardPseudoPaint: true, emptyText: [], transparentHitPaths: true, controls: [], ambientOverlap: [], movingPaint: [],
+  });
+  return clip;
+}
+
+function expectOldPictureCovers(clip, frame, buttonBox, { covered = true } = {}) {
+  const center = { x: buttonBox.x + buttonBox.width / 2, y: buttonBox.y + buttonBox.height / 2 };
+  const corners = [[clip.x, clip.y], [clip.x + clip.width, clip.y],
+    [clip.x, clip.y + clip.height], [clip.x + clip.width, clip.y + clip.height]];
+  const circular = frame.clip.startsWith('circle(');
+  if (!circular) expect(frame.clip).toMatch(/^path\(evenodd,/);
+  if (circular === covered) {
+    expect(Math.max(...corners.map(([x, y]) => Math.hypot(x - center.x, y - center.y))),
+      covered ? 'Every probe pixel stays inside the retained old circle' : 'Every probe pixel stays inside the restored live hole').toBeLessThan(frame.radius);
+  } else {
+    const nearestX = Math.max(clip.x, Math.min(center.x, clip.x + clip.width));
+    const nearestY = Math.max(clip.y, Math.min(center.y, clip.y + clip.height));
+    expect(Math.hypot(nearestX - center.x, nearestY - center.y),
+      covered ? 'Every probe pixel stays outside the newly revealed hole' : 'Every probe pixel stays outside the reversed old circle').toBeGreaterThan(frame.radius);
+  }
+}
+
 for (const initialTheme of ['light', 'dark']) test(`rapid theme reversal from ${initialTheme} retains the currently revealed circle instead of flashing the committed palette`, async ({ page, motionMode }, testInfo) => {
   test.skip(motionMode !== 'full', 'This regression observes an interrupted circular reveal.');
   await page.setViewportSize({ width: 400, height: 640 });
@@ -36,14 +138,18 @@ for (const initialTheme of ['light', 'dark']) test(`rapid theme reversal from ${
   const box = await button.boundingBox();
   const click = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   if (initialTheme === 'dark') { await click(); await waitForAnimations(page); }
-  // This quiet card interior is far outside the small 80ms circle. Keep the
-  // browser's real painted pixels as the oracle, alongside its clip geometry.
-  const clip = { x: 190, y: 390, width: 20, height: 20 };
+  // Sample the real opaque annual-card fill while its rings keep moving.
+  // Verify its semantic blank area and old-picture coverage before exact PNG comparison.
+  const clip = await quietThemeClip(page);
+  await testInfo.attach('theme-pixel-clip', { body: JSON.stringify(clip), contentType: 'application/json' });
   const initial = await page.screenshot({ clip });
+  await testInfo.attach('theme-initial-pixels', { body: initial, contentType: 'image/png' });
   await holdNextReveal(page, 80);
   await click();
   const forward = await heldFrame(page);
   const forwardPixels = await page.screenshot({ clip });
+  await testInfo.attach('theme-forward-pixels', { body: forwardPixels, contentType: 'image/png' });
+  expectOldPictureCovers(clip, forward, box);
   expect(forwardPixels.equals(initial)).toBe(true);
 
   await holdNextReveal(page, 10);
@@ -54,6 +160,8 @@ for (const initialTheme of ['light', 'dark']) test(`rapid theme reversal from ${
   await testInfo.attach('theme-before-reverse', { body: forwardPixels, contentType: 'image/png' });
   await testInfo.attach('theme-after-reverse', { body: reversedPixels, contentType: 'image/png' });
   expect(reverse.theme).toBe(initialTheme);
+  // The reversed old picture holds the intermediate palette; the initial palette is live.
+  expectOldPictureCovers(clip, reverse, box, { covered: false });
   expect(reversedPixels.equals(initial), 'A second real mouse activation must not replace untouched pixels with the committed palette').toBe(true);
   if (initialTheme === 'light') expect(reverse.radius).toBeLessThanOrEqual(forward.radius);
   else expect(reverse.radius).toBeGreaterThanOrEqual(forward.radius);
@@ -96,7 +204,7 @@ test('successive theme reversals start at the exact visible boundary on every ac
   await expect(page.locator('[data-motion-outgoing]')).toHaveCount(0);
 });
 
-test('reversing after another real keyboard focus keeps the exposed palette instead of reviving an old circle', async ({ page, motionMode }) => {
+test('reversing after another real keyboard focus keeps the exposed palette instead of reviving an old circle', async ({ page, motionMode }, testInfo) => {
   test.skip(motionMode !== 'full', 'This regression observes dismissal of an interrupted reveal.');
   await page.setViewportSize({ width: 400, height: 640 });
   await loadCurrent(page); await waitForAnimations(page);
@@ -107,14 +215,19 @@ test('reversing after another real keyboard focus keeps the exposed palette inst
   await page.keyboard.press('Tab');
   // Input ends the previous decoration and releases its picture immediately.
   await expect(page.locator('[data-motion-outgoing]')).toHaveCount(0);
-  const clip = { x: 190, y: 390, width: 20, height: 20 };
+  const clip = await quietThemeClip(page);
+  await testInfo.attach('theme-pixel-clip', { body: JSON.stringify(clip), contentType: 'application/json' });
   const exposedPixels = await page.screenshot({ clip });
+  await testInfo.attach('theme-initial-pixels', { body: exposedPixels, contentType: 'image/png' });
   await holdNextReveal(page, 0); await click();
   const start = await heldFrame(page);
   expect(start.theme).toBe('light');
   expect(start.duration).toBe(600);
   expect(start.radius).toBeCloseTo(Math.hypot(Math.max(box.x + box.width / 2, 400 - box.x - box.width / 2), 640 - box.y - box.height / 2), 2);
-  expect((await page.screenshot({ clip })).equals(exposedPixels)).toBe(true);
+  const restartedPixels = await page.screenshot({ clip });
+  await testInfo.attach('theme-forward-pixels', { body: restartedPixels, contentType: 'image/png' });
+  expectOldPictureCovers(clip, start, box);
+  expect(restartedPixels.equals(exposedPixels)).toBe(true);
   await page.evaluate(() => window.heldThemeReveal.play()); await waitForAnimations(page);
 });
 

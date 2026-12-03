@@ -185,26 +185,40 @@ export async function expectCurrentPeriodAlignment(page) {
   await expect(grid.locator('.current-period-cell')).toHaveCount(12);
   const qi = grid.getByRole('region', { name: '当步气', exact: true });
   const movement = grid.getByRole('region', { name: '当步运', exact: true });
-  await expect(qi).toHaveCSS('display', 'contents');
-  await expect(movement).toHaveCSS('display', 'contents');
+  const fused = await grid.evaluate(node => Boolean(node.closest('.current-overview[data-fusion-mode]:not([data-fusion-mode="0"])')));
+  await expect(qi).toHaveCSS('display', fused ? 'grid' : 'contents');
+  await expect(movement).toHaveCSS('display', fused ? 'grid' : 'contents');
+  if (fused) for (const column of [qi, movement]) {
+    await expect(column).toHaveCSS('grid-template-rows', /^subgrid/);
+    await expect(column.locator(':scope > .fusion-surface__body')).toHaveCSS('grid-template-rows', /^subgrid/);
+  }
   await waitForAnimations(page);
   await expect(async () => {
-    const columns = await grid.locator('.current-period-column').evaluateAll(regions => regions.map(region => {
+    const columns = await grid.locator('.current-period-column').evaluateAll((regions, fused) => regions.map(region => {
       const rowTops = [...region.querySelectorAll('.current-period-cell')].map(cell => cell.getClientRects()[0]?.top ?? null);
       const header = region.querySelector('.current-period-cell--title').getBoundingClientRect();
       const badge = region.querySelector('.current-period-cell--remaining').getBoundingClientRect();
       const heading = region.querySelector('h3').getBoundingClientRect();
       const center = header.left + header.width / 2;
-      const offsets = [...region.querySelectorAll('.current-period-cell--range, .current-meta, .ds-element, .ds-relation__chip, .ds-relation__explanation')].map(node => {
+      const readingGroups = fused
+        ? '.current-period-cell--range, .current-period-cell--value, .ds-relation__chip, .ds-relation__explanation'
+        : '.current-period-cell--range, .current-meta, .ds-element, .ds-relation__chip, .ds-relation__explanation';
+      const offsets = [...region.querySelectorAll(readingGroups)].map(node => {
         // Measure the text itself for full-width blocks, and the dot/chip as a group.
         const range = document.createRange();
         range.selectNodeContents(node);
         const rect = node.matches('.ds-element, .ds-relation__chip') ? node.getBoundingClientRect() : range.getBoundingClientRect();
         return { text: node.textContent, offset: Math.abs(rect.left + rect.width / 2 - center) };
       });
-      return { rowTops, badgeTop: badge.top, headingTop: heading.top, rightGap: header.right - badge.right,
+      const inlineValues = fused ? [...region.querySelectorAll('.current-period-cell--value')].map(cell => {
+        const label = cell.querySelector('.current-meta').getBoundingClientRect();
+        const value = cell.querySelector('.ds-element').getBoundingClientRect();
+        const box = cell.getBoundingClientRect();
+        return { aligned: Math.abs(label.top + label.height / 2 - value.top - value.height / 2), fits: label.right <= value.left && label.left >= box.left - 1 && value.right <= box.right + 1 };
+      }) : [];
+      return { rowTops, inlineValues, badgeTop: badge.top, headingTop: heading.top, rightGap: header.right - badge.right,
         leftGap: heading.left - header.left, fits: heading.right <= badge.left && badge.right <= header.right + 1, offsets };
-    }));
+    }), fused);
     for (const column of columns) expect(column.rowTops).toHaveLength(6);
     for (let row = 0; row < 6; row += 1) {
       const [left, right] = columns.map(column => column.rowTops[row]);
@@ -216,6 +230,10 @@ export async function expectCurrentPeriodAlignment(page) {
     expect(Math.abs(columns[0].headingTop - columns[1].headingTop), 'Headings share a row').toBeLessThanOrEqual(1);
     for (const column of columns) {
       expect(column.fits).toBe(true);
+      for (const value of column.inlineValues) {
+        expect(value.fits, 'Each host/guest label and value fit without overlap').toBe(true);
+        expect(value.aligned, 'Each host/guest label and value share a visual center').toBeLessThanOrEqual(1);
+      }
       expect(Math.abs(column.leftGap)).toBeLessThanOrEqual(1);
       expect(Math.abs(column.headingTop - column.badgeTop)).toBeLessThanOrEqual(1);
       expect(Math.abs(column.rightGap)).toBeLessThanOrEqual(1);

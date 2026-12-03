@@ -197,7 +197,7 @@ F4's `constitution-questions` and birth-linked `birth-assessment` capture questi
 with five retained answers in every panel project, including 400×860,
 1366×768 and 1920×1080. They check the merged two-column context, nine progress
 cells, 48px options with five 7px degree dots, the question-only accent header
-and ≥4.5:1 header contrast. Two theme flows exercise the 160ms digit advance:
+and ≥4.5:1 header contrast. Two theme flows exercise the 240ms digit advance:
 the new question receives focus with no outline, while Tab to an option keeps
 its 2px ring. Calculation/version details follow the form beside the source
 disclosure; the keyboard traversal assertions follow this new order.
@@ -287,11 +287,17 @@ to reject copying hidden session bodies, while checking that the live retained
 input and answer state remains intact. These controlled-frame comparisons are
 separate from unpaused performance measurements.
 
-Every axe call uses `scanAccessibility`, which waits for fonts and observes
-`document.getAnimations()` until every remaining effect is finished (or none
-remain), with a 5-second timeout. It does not finish, cancel or disable effects;
-non-converging motion fails the wait. The same WCAG tags and scan assertions run
-after convergence in all motion modes and visual projects.
+Accessibility scans wait for fonts and use the shared animation gate before
+running axe. The gate observes `document.getAnimations()` with the existing
+5-second timeout. Finite effects must finish; only approved infinite
+`CSSAnimation` loops on an exact `.fusion-loop` target inside its
+`[data-fusion-mode]` owner are excluded from that completion wait.
+`expectFusionLoops` independently checks their approved names, durations,
+tokens, mode ownership and running/paused lifecycle state; forced colors must
+remove those decorative animations. Unmarked, unknown or non-converging finite
+effects still fail. The gate never finishes, cancels or disables effects.
+The same WCAG tags and scan assertions run after finite effects converge in
+all motion modes and visual projects.
 
 M1-b adds four shared motion flows (also run with the transition API removed):
 indicator/button alignment within 1px after selection and a 360px resize; mouse
@@ -413,3 +419,9 @@ handles without changing the production shadow mode. The paused boundary /
 pixel oracles are functional diagnostics. They do not measure unpaused native
 frame cost or establish a performance improvement. The new files add no retries
 or accessibility exclusions.
+
+### 当下气运融合（2026-12-02）
+
+新增 current-atmosphere.flows.spec.mjs，覆盖0–6方案、70%气韵、三档幅度、真实API全年主客值和两环进度、预览、键盘速读、共鸣与休眠。成功路径使用真实Service；比例边界注入、合成blur/hidden与真实WebView2结果分别记录。
+
+waitForAnimations仍等待所有有限动画完成。仅CSSAnimation、精确名称、.fusion-loop标记、所属融合页面和无限迭代同时成立的循环，使用fusion-motion-helpers.mjs独立验9s/120s/2.8s/粒子18–35.1s及令牌、模式、全局档位、awake、playState；未知无限或暂停动画仍失败，不能通用跳过所有infinite/paused。
