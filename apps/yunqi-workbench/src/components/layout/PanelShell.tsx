@@ -167,7 +167,7 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
               : secondaryHeader}
           </div>
           <main className="panel-shell__content" id="workbench-content" ref={mainRef} tabIndex={0} aria-label={title}><PanelExpanded.Provider value={phase === 'expanded'}>{children}</PanelExpanded.Provider></main>
-          {viewActions && <div className="panel-shell__actions">{viewActions}</div>}
+          {viewActions && <div className="panel-shell__actions"><PanelExpanded.Provider value={phase === 'expanded'}>{viewActions}</PanelExpanded.Provider></div>}
           {updates && <DesktopUpdateNotice updates={updates} />}
           <footer className="panel-shell__footer">
             <span className="panel-shell__byline">

@@ -1,7 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Trash2 } from 'lucide-react';
 import { Button } from '../../../components/design/Button';
-import { useSessionVisible } from '../../../components/layout/SessionVisibility';
+import { PanelExpanded, useSessionVisible } from '../../../components/layout/SessionVisibility';
+import { stepSpring, type SpringAxis } from '../../../lib/spring';
+import { useMotionLevel } from '../../../providers/MotionProvider';
+
+// The reference's 1× jelly spring, with stiffness and damping divided by mass.
+const jellyStiffness = 430 / 0.92;
+const jellyDamping = 25 / 0.92;
+const jellyRest = { distance: 0.0012, speed: 0.004 };
 
 interface Props {
   readonly confirming: boolean;
@@ -13,10 +20,14 @@ interface Props {
 
 export function ConstitutionActionBar({ confirming, onRequest, onCancel, onDestroy, children }: Props) {
   const visible = useSessionVisible();
+  const expanded = useContext(PanelExpanded);
+  const motion = useMotionLevel();
+  const morph = motion === 'full' && typeof requestAnimationFrame === 'function' && typeof cancelAnimationFrame === 'function';
   const bar = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const restoreTriggerFocus = useRef(false);
+  const spring = useRef<SpringAxis>({ value: Number(confirming), velocity: 0 });
 
   useLayoutEffect(() => {
     if (!visible) return;
@@ -28,21 +39,61 @@ export function ConstitutionActionBar({ confirming, onRequest, onCancel, onDestr
   useLayoutEffect(() => {
     const row = bar.current;
     const button = trigger.current;
-    if (!visible || confirming || !row || !button) return;
+    if (!morph || !visible || !expanded || !row || !button) return;
 
     const measure = () => {
-      const { offsetWidth: width, offsetHeight: height } = row;
-      if (!width || !height) return;
-      row.style.setProperty('--destroy-trigger-scale-x', String(button.offsetWidth / width));
-      row.style.setProperty('--destroy-trigger-scale-y', String(button.offsetHeight / height));
+      row.style.setProperty('--destroy-trigger-width', `${button.offsetWidth}px`);
     };
     measure();
     if (typeof ResizeObserver !== 'function') return;
     const observer = new ResizeObserver(measure);
-    observer.observe(row);
     observer.observe(button);
     return () => observer.disconnect();
-  }, [confirming, visible]);
+  }, [expanded, morph, visible]);
+
+  useLayoutEffect(() => {
+    const row = bar.current;
+    const target = Number(confirming);
+    const axis = spring.current;
+    if (!row || !morph || !visible || !expanded) {
+      axis.value = target;
+      axis.velocity = 0;
+      return;
+    }
+    if (axis.value === target && axis.velocity === 0) return;
+
+    const paint = () => {
+      row.style.setProperty('--destroy-spring', String(axis.value));
+      // Keep the newly visible data-destruction controls out of pointer reach
+      // until their labels have appeared. Keyboard focus stays on Cancel.
+      row.toggleAttribute('data-destroy-revealing', confirming && axis.value <= 0.71);
+    };
+    const clear = () => {
+      row.style.removeProperty('--destroy-spring');
+      row.removeAttribute('data-destroy-moving');
+      row.removeAttribute('data-destroy-revealing');
+    };
+    let last = performance.now();
+    let frame: number;
+
+    // When the target changes, the next loop starts at the painted position and velocity.
+    const tick = (now: number) => {
+      const settled = stepSpring(axis, target, jellyStiffness, jellyDamping, (now - last) / 1000, jellyRest);
+      last = now;
+      if (settled) clear();
+      else {
+        paint();
+        frame = requestAnimationFrame(tick);
+      }
+    };
+    row.setAttribute('data-destroy-moving', '');
+    paint();
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+      clear();
+    };
+  }, [confirming, expanded, morph, visible]);
 
   useEffect(() => {
     const row = bar.current;
@@ -60,22 +111,25 @@ export function ConstitutionActionBar({ confirming, onRequest, onCancel, onDestr
     onCancel();
   }
 
-  return <div ref={bar} className="constitution-actions" data-confirming={confirming || undefined} onKeyDown={event => {
+  const triggerLabel = <><Trash2 aria-hidden="true" />结束并销毁</>;
+  return <div ref={bar} className="constitution-actions" data-confirming={confirming || undefined} data-destroy-fluid={morph || undefined} onKeyDown={event => {
     if (confirming && event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
       cancelAndReturnFocus();
     }
   }}>
-    {confirming ? <div key="confirm" className="constitution-actions__state" role="group" aria-label="销毁本次答卷与结果？">
-      <span className="constitution-actions__prompt">销毁本次答卷与结果？</span>
-      <Button ref={cancel} variant="text" onClick={cancelAndReturnFocus}>取消</Button>
-      <Button variant="secondary" data-confirm-destroy onClick={onDestroy}>确认销毁</Button>
-    </div> : <div key="edit" className="constitution-actions__state">
+    {(morph || !confirming) && <div key="edit" className="constitution-actions__state" inert={confirming} aria-hidden={confirming || undefined}>
       {children}
       <Button ref={trigger} variant="secondary" data-request-destroy onClick={onRequest}>
-        <Trash2 aria-hidden="true" />结束并销毁
+        {morph ? <span className="constitution-actions__trigger-label">{triggerLabel}</span> : triggerLabel}
       </Button>
+    </div>}
+    {(morph || confirming) && <div key="confirm" className="constitution-actions__state constitution-actions__state--confirm"
+      role="group" aria-label="销毁本次答卷与结果？" inert={!confirming} aria-hidden={!confirming || undefined}>
+      <span className="constitution-actions__prompt">销毁本次答卷与结果？</span>
+      <Button ref={cancel} variant="text" onClick={cancelAndReturnFocus}>取消</Button>
+      <Button variant="secondary" data-confirm-destroy onClick={onDestroy}><span>确认销毁</span></Button>
     </div>}
   </div>;
 }

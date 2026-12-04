@@ -436,21 +436,23 @@
   border-radius: var(--radius-full);
   background: var(--destroy-surface);
   opacity: 0;
-  transform: scale(var(--destroy-trigger-scale-x, 0), var(--destroy-trigger-scale-y, 1));
-  transform-origin: right center;
 }
-.constitution-actions[data-confirming]::before { opacity: 1; transform: scale(1); }
+.constitution-actions[data-confirming]::before { opacity: 1; }
 .constitution-actions__state {
   display: flex;
   align-items: center;
   gap: var(--space-1);
   height: 100%;
 }
-.constitution-actions[data-confirming] .constitution-actions__state { padding-inline: var(--space-3) var(--space-1); }
+.constitution-actions__state--confirm { padding-inline: var(--space-3) var(--space-1); }
 .constitution-actions .ds-button { flex: none; height: var(--input-height); border: 0; border-radius: var(--radius-full); }
 .constitution-actions .ds-button--primary { height: var(--control-height); }
 .constitution-actions .ds-button--text { padding-inline: var(--space-2); }
-.constitution-actions .ds-button:disabled { color: var(--ink-tertiary); opacity: .65; }
+.constitution-actions .ds-button:disabled {
+  --constitution-action-opacity: .65;
+  color: var(--ink-tertiary);
+  opacity: var(--constitution-action-opacity);
+}
 .constitution-actions svg { width: var(--space-4); height: var(--space-4); }
 .constitution-actions [data-request-destroy] {
   --control-interaction-surface: color-mix(in srgb, var(--destroy-trigger-bg) 88%, var(--input-error-fg));
@@ -483,13 +485,13 @@
   background: var(--destroy-emphasis);
 }
 .constitution-actions [data-request-destroy]:hover:not(:disabled) { background: var(--control-interaction-surface); }
-.constitution-actions[data-confirming] .ds-button--text:hover:not(:disabled) {
+.constitution-actions__state--confirm .ds-button--text:hover:not(:disabled) {
   background: color-mix(in srgb, var(--destroy-surface) 91%, var(--destroy-ink));
 }
 .constitution-actions [data-confirm-destroy]:hover:not(:disabled) { background: var(--destroy-ink); }
 @container workbench (width < 360px) {
   .constitution-actions__prompt { font-size: var(--ts-small); }
-  .constitution-actions[data-confirming] .ds-button { padding-inline: var(--space-2); }
+  .constitution-actions .constitution-actions__state--confirm .ds-button { padding-inline: var(--space-2); }
 }
 .constitution-session-footer { padding-block: var(--space-2); }
 .constitution-notice { margin: var(--space-2) 0 0; padding: var(--space-2_5) var(--space-3); border-radius: var(--radius-sm); background: var(--surface-sunken); color: var(--ink-secondary); font-size: var(--ts-small); }

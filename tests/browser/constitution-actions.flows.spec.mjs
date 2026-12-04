@@ -13,35 +13,92 @@ const profiles = [
   { count: 7, title: '偏颇质兼夹', values: [1, 2, 2, 3, 5, 4, 3, 2, 5, 5, 4, 2, 3, 5, 3, 1, 5, 3, 3, 4, 1, 4, 5, 4, 4, 3] },
 ];
 
-async function expectDestroyCapsuleMotion(bar, button, row, testInfo) {
-  const motion = await bar.evaluate(element => {
-    getComputedStyle(element, '::before').transform;
-    const level = element.closest('[data-motion]').dataset.motion;
-    const track = element.getAnimations({ subtree: true }).find(animation =>
-      animation.transitionProperty === 'transform' && animation.effect.pseudoElement === '::before');
-    if (!track) return { level };
-    const duration = track.effect.getTiming().duration;
-    track.pause();
-    const frames = [0, .48, .76, 1].map(fraction => {
-      track.currentTime = duration * fraction;
-      const matrix = new DOMMatrixReadOnly(getComputedStyle(element, '::before').transform);
-      return { x: matrix.a, y: matrix.d };
-    });
-    track.finish();
-    return { level, duration, frames };
+async function openDestroyCapsule(bar, trigger, button, row, testInfo) {
+  const page = bar.page();
+  const level = await bar.evaluate(element => element.closest('[data-motion]').dataset.motion);
+  if (level !== 'full') {
+    await trigger.click();
+    await expect(bar).not.toHaveAttribute('data-destroy-fluid');
+    await expect(bar).not.toHaveAttribute('data-destroy-moving');
+    expect(await bar.evaluate(element => getComputedStyle(element, '::before').transform)).toBe('none');
+    return;
+  }
+
+  const cancel = bar.getByRole('button', { name: '取消', exact: true });
+  const read = () => bar.evaluate(element => {
+    const pill = getComputedStyle(element, '::before');
+    const core = element.querySelector('[data-confirm-destroy]');
+    const confirm = element.querySelector('.constitution-actions__state--confirm');
+    const coreFace = getComputedStyle(core, '::before');
+    const { x, y, width, height } = element.getBoundingClientRect();
+    const host = element.parentElement;
+    const fixed = host.matches('.panel-shell__actions') ? {
+      mainBottom: host.previousElementSibling.getBoundingClientRect().bottom,
+      footerTop: host.nextElementSibling.getBoundingClientRect().top,
+    } : undefined;
+    return {
+      row: { x, y, width, height }, fixed,
+      width: parseFloat(pill.width), height: parseFloat(pill.height), right: parseFloat(pill.right),
+      coreWidth: parseFloat(coreFace.width), coreRight: parseFloat(coreFace.right),
+      triggerOpacity: Number(getComputedStyle(element.querySelector('.constitution-actions__trigger-label')).opacity),
+      confirmOpacity: Number(getComputedStyle(core.firstElementChild).opacity),
+      promptOpacity: Number(getComputedStyle(confirm.firstElementChild).opacity),
+      cancelOpacity: Number(getComputedStyle(confirm.querySelector('.ds-button--text')).opacity),
+      pointer: getComputedStyle(core).pointerEvents,
+    };
   });
-  if (motion.level === 'full') {
-    expect(motion.duration).toBe(320);
-    const [origin, peak, settling, rest] = motion.frames;
-    expect(origin.x * row.width).toBeCloseTo(button.width, 0);
-    expect(origin.y * row.height).toBeCloseTo(button.height, 0);
-    expect(peak.x).toBeGreaterThan(1);
-    expect(peak.x).toBeLessThan(1.04);
-    expect(settling.x).toBeGreaterThan(1);
-    expect(settling.x).toBeLessThan(peak.x);
-    expect(rest).toEqual({ x: 1, y: 1 });
-  } else expect(motion.frames).toBeUndefined();
-  await testInfo.attach('destroy-capsule-frames', { body: JSON.stringify(motion), contentType: 'application/json' });
+
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 200));
+  try {
+    await trigger.press('Enter');
+    await expect(cancel).toBeFocused();
+    await expect(bar.getByRole('button')).toHaveText(['取消', '确认销毁']);
+    const origin = await read();
+    expect(origin.width).toBeCloseTo(button.width, 0);
+    expect(origin.height).toBeCloseTo(button.height, 0);
+    expect(origin.coreWidth).toBeCloseTo(button.width, 0);
+    expect(origin).toMatchObject({ triggerOpacity: 1, confirmOpacity: 0, pointer: 'none' });
+    // Allow one frame of phase offset between the click and the clock's first rAF.
+    await page.clock.runFor(80);
+    const opening = await read();
+    expect(opening.width).toBeGreaterThan(origin.width);
+    expect(opening.width).toBeLessThan(row.width);
+    expect(opening.coreWidth).toBeLessThan(origin.coreWidth);
+    expect(opening.promptOpacity).toBeGreaterThan(opening.cancelOpacity);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    const reversed = await read();
+    expect(reversed.width).toBe(opening.width);
+    await page.clock.runFor(16);
+    const momentum = await read();
+    expect(momentum.width, 'The pill retains its outward momentum on reversal').toBeGreaterThan(reversed.width);
+    await page.clock.runFor(640);
+    await expect(bar).not.toHaveAttribute('data-destroy-moving');
+    expect((await read()).width).toBeCloseTo(button.width, 0);
+
+    await trigger.press('Enter');
+    await page.clock.runFor(176);
+    const peak = await read();
+    expect(peak.width).toBeGreaterThan(row.width + 5);
+    expect(peak.width).toBeLessThanOrEqual(row.width + 16);
+    expect(peak).toMatchObject({ height: row.height, confirmOpacity: 1, promptOpacity: 1, cancelOpacity: 1, pointer: 'auto' });
+    await page.clock.runFor(480);
+    await expect(bar).not.toHaveAttribute('data-destroy-moving');
+    const rest = await read();
+    expect(rest.width).toBeCloseTo(row.width, 0);
+    expect(rest.coreRight).toBe(0);
+    for (const frame of [origin, opening, reversed, momentum, peak, rest]) {
+      expect(frame.right).toBe(0);
+      expect(frame.row).toEqual(row);
+      expect(frame.fixed).toEqual(origin.fixed);
+    }
+    await testInfo.attach('destroy-capsule-frames', {
+      body: JSON.stringify({ origin, opening, reversed, momentum, peak, rest }), contentType: 'application/json',
+    });
+  } finally {
+    await page.clock.resume();
+  }
 }
 
 async function expectDecisionDetails(result, testInfo) {
@@ -204,6 +261,9 @@ for (const [width, theme] of [[400, 'light'], [320, 'dark']]) {
     await page.goto('/yunqi/constitution');
     if (theme === 'dark') await page.getByRole('button', { name: '切换至深色主题' }).click();
     await page.getByRole('radio', { name: '男性量表', exact: true }).click();
+    const previous = page.getByRole('button', { name: '上一题', exact: true });
+    await expect(previous).toBeDisabled();
+    await expect(previous).toHaveCSS('opacity', '0.65');
     await page.keyboard.press('2');
     const progress = page.locator('.constitution-position');
     await expect(progress).toHaveAttribute('aria-label', /当前第 2 题/);
@@ -223,10 +283,9 @@ for (const [width, theme] of [[400, 'light'], [320, 'dark']]) {
     const lastButton = await trigger.boundingBox();
     expect(lastButton.x + lastButton.width).toBeCloseTo(before.bar.x + before.bar.width, 0);
     await screenshot(page, testInfo, 'answer-actions');
-    await trigger.click();
+    await openDestroyCapsule(bar, trigger, lastButton, before.bar, testInfo);
     const cancel = bar.getByRole('button', { name: '取消', exact: true });
     await expect(cancel).toBeFocused();
-    await expectDestroyCapsuleMotion(bar, lastButton, before.bar, testInfo);
     expect(await geometry()).toEqual(before);
     const confirm = bar.getByRole('button', { name: '确认销毁', exact: true });
     await expect(confirm).toBeInViewport({ ratio: 1 });
@@ -401,9 +460,11 @@ for (const embedded of [false, true]) {
       await expect(actions.getByRole('button', { name: '核对作答', exact: true })).toBeFocused();
       const bar = actions.locator('.constitution-actions');
       const trigger = bar.getByRole('button', { name: '结束并销毁', exact: true });
-      const [buttonBox, rowBox] = await Promise.all([trigger.boundingBox(), bar.boundingBox()]);
-      await trigger.click();
-      if (profile.count === 7) await expectDestroyCapsuleMotion(bar, buttonBox, rowBox, testInfo);
+      if (profile.count === 7) {
+        await waitForAnimations(page);
+        const [buttonBox, rowBox] = await Promise.all([trigger.boundingBox(), bar.boundingBox()]);
+        await openDestroyCapsule(bar, trigger, buttonBox, rowBox, testInfo);
+      } else await trigger.click();
       await confirmConstitutionDestruction(page);
       await expect(page).toHaveURL(/\/yunqi\/constitution(?:\?motion=off)?$/);
       await expect(page.getByRole('radio', { name: '男性量表', exact: true })).toBeFocused();
