@@ -426,4 +426,4 @@ or accessibility exclusions.
 
 current-atmosphere.flows.spec.mjs 覆盖固定 1.0× 幅度、全年和当步数据、双环进度、真实时辰天光、悬停胶囊、键盘速读、关联卡片及休眠。业务数据使用真实 Service 响应。比例边界注入和合成焦点事件记录各自验证范围。
 
-waitForAnimations 等待有限动画完成。fusion-motion-helpers.mjs 独立校验已知 CSS 循环的名称、所有权、无限迭代、120s／2.8s 时长、令牌和播放状态。未知无限或暂停动画仍失败。
+waitForAnimations 等待有限动画完成。fusion-motion-helpers.mjs 独立校验当下页 CSS 循环的名称、所有权、无限迭代、令牌和播放状态。微轨与进度点按 120s 和 2.8s 校验，年度卡四层弥散场按 10s、12.6s、9.4s 和 10s 校验。未知无限或暂停动画仍失败。

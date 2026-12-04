@@ -4,6 +4,10 @@ import { expect } from '@playwright/test';
 export const fusionLoopRules = {
   'fusion-orbit': { duration: 120000, token: '--fusion-orbit-duration', selector: '[data-current-fusion] .fusion-loop' },
   'fusion-pulse': { duration: 2800, token: '--fusion-pulse-duration', selector: '[data-current-fusion] .fusion-loop' },
+  qiBreathPrimary: { duration: 10000, token: '--fusion-aura-duration', selector: '[data-current-fusion] .fusion-annual-aura > .fusion-aura-primary.fusion-loop' },
+  qiBreathSecondary: { duration: 12600, token: '--fusion-aura-secondary-duration', selector: '[data-current-fusion] .fusion-annual-aura > .fusion-aura-secondary.fusion-loop' },
+  qiBreathCore: { duration: 9400, token: '--fusion-aura-core-duration', selector: '[data-current-fusion] .fusion-annual-aura > .fusion-aura-core.fusion-loop' },
+  qiBreathReflection: { duration: 10000, token: '--fusion-aura-duration', selector: '[data-current-fusion] .fusion-annual-aura > .fusion-aura-reflection.fusion-loop' },
 };
 export const ambientLoopRules = {
   ...fusionLoopRules,
@@ -32,6 +36,9 @@ export function readFusionLoopSnapshot({ rules, settledOnly = false }) {
   const loops = [];
   const declarations = [];
   const forcedColors = typeof matchMedia === 'function' && matchMedia('(forced-colors: active)').matches;
+  const systemReduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const highContrast = matchMedia('(prefers-contrast: more)').matches;
+  const isAura = target => Boolean(target.closest('.fusion-annual-aura'));
   const milliseconds = value => {
     const text = value.trim();
     if (!/^-?(?:\d+(?:\.\d+)?|\.\d+)(?:ms|s)$/.test(text)) return NaN;
@@ -53,7 +60,8 @@ export function readFusionLoopSnapshot({ rules, settledOnly = false }) {
     const shouldRun = level === 'full' && awake === 'true';
     if (running !== String(shouldRun)) fail(record, 'Loop running state contradicts full/awake');
     if (root.closest('[hidden]') && awake === 'true') fail(record, 'A hidden retained view cannot be awake');
-    return { level, awake, running, playState: shouldRun ? 'running' : 'paused' };
+    const plays = shouldRun && !(systemReduced && isAura(target));
+    return { level, awake, running, playState: plays ? 'running' : 'paused' };
   }
 
   function specification(target, name, style, record) {
@@ -75,6 +83,7 @@ export function readFusionLoopSnapshot({ rules, settledOnly = false }) {
     const spec = specification(target, animation.animationName, style, record);
     loops.push({ ...record, awake: spec?.awake, level: spec?.level });
     if (forcedColors) fail(record, 'Forced colors must remove decorative CSS animations');
+    if (highContrast && isAura(target)) fail(record, 'High contrast must remove breathing animations');
     if (timing.iterations !== Infinity) fail(record, 'An approved ambient loop must have infinite iterations');
     if (spec && !sameTime(record.duration, spec.duration)) fail(record, 'Actual loop duration differs from its design budget');
     if (spec && animation.playState !== spec.playState) fail(record, 'Actual loop play state differs from its owner');
@@ -90,16 +99,17 @@ export function readFusionLoopSnapshot({ rules, settledOnly = false }) {
     declarations.push(record);
     if (record.name === 'none') {
       const owner = state(target, record);
-      if (!forcedColors && owner?.running === 'true') fail(record, 'An awake loop has no declared animation');
+      if (!forcedColors && !(highContrast && isAura(target)) && owner?.running === 'true') fail(record, 'An awake loop has no declared animation');
       continue;
     }
     if (!Object.hasOwn(rules, record.name)) { fail(record, 'Marked loop uses an unapproved animation name or list'); continue; }
     const spec = specification(target, record.name, style, record);
-    if (spec?.running === 'true' && !forcedColors && !animations.some(animation => isCandidate(animation) &&
+    if (spec?.playState === 'running' && !forcedColors && !animations.some(animation => isCandidate(animation) &&
         animation.effect.target === target && animation.animationName === record.name)) {
       fail(record, 'A running declaration must own a real CSSAnimation');
     }
     if (forcedColors) fail(record, 'Forced colors must remove decorative animation declarations');
+    if (highContrast && isAura(target)) fail(record, 'High contrast must remove breathing animation declarations');
     if (record.iterations !== 'infinite') fail(record, 'Loop CSS must declare infinite iterations');
     if (spec && !sameTime(milliseconds(record.duration), spec.duration)) fail(record, 'Declared loop duration differs from its design budget');
     if (spec && record.playState !== spec.playState) fail(record, 'Declared loop play state differs from its owner');

@@ -6,6 +6,15 @@ import { CurrentElementValue, CurrentRelation } from './CurrentYunQiParts';
 import { AtmosphereSurface } from './AtmosphereSurface';
 import { YunQiAstrolabe } from './YunQiAstrolabe';
 
+function QiBreathAuraLayer() {
+  return <div className="fusion-annual-aura" aria-hidden="true">
+    <span className="fusion-aura-primary fusion-loop" />
+    <span className="fusion-aura-secondary fusion-loop" />
+    <span className="fusion-aura-core fusion-loop" />
+    <span className="fusion-aura-reflection fusion-loop" />
+  </div>;
+}
+
 export function AtmosphereAnnualCard({ learning }: { readonly learning: LearningViewModel }) {
   const atmosphere = useCurrentAtmosphere()!;
   const { summary, annualElements } = learning.facts;
@@ -16,7 +25,7 @@ export function AtmosphereAnnualCard({ learning }: { readonly learning: Learning
     { label: '在泉', value: summary.zaiquan, element: annualElements.zaiquan, binding: bindings.zaiquan },
   ];
   return <div className="current-overview__annual">
-    <InfoCard label={'全年 · ' + summary.year}
+    <InfoCard className="fusion-annual-card" label={'全年 · ' + summary.year}
       meta={<span className="fusion-handover">
         <span className="fusion-live-mark" aria-hidden="true"><span className="fusion-live-halo fusion-loop" /></span>
         <span>交运 <YunQiTimeDisplay value={summary.interval.start} variant="compact" /></span>
@@ -24,6 +33,7 @@ export function AtmosphereAnnualCard({ learning }: { readonly learning: Learning
       hint={<AtmosphereSurface binding={bindings.annualRelation} className="fusion-annual-relation" readOnlyFocus aria-label={'年度关系 · ' + learning.annualRelation.label}>
         <CurrentRelation relation={learning.annualRelation} />
       </AtmosphereSurface>}>
+      <QiBreathAuraLayer />
       <YunQiAstrolabe learning={learning} />
       <div className="current-annual-grid" role="group" aria-label="年度三项">
         {fields.map(field => <AtmosphereSurface key={field.label} binding={field.binding}

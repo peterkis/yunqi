@@ -27,6 +27,23 @@ async function heldFrame(page) {
   });
 }
 
+async function holdAnnualAura(page) {
+  const animations = await page.locator('.fusion-annual-aura').evaluateHandle(element => {
+    const loops = element.getAnimations({ subtree: true }).filter(animation => animation instanceof CSSAnimation &&
+      /^qiBreath(Primary|Secondary|Core|Reflection)$/.test(animation.animationName));
+    for (const animation of loops) {
+      animation.pause();
+      animation.currentTime = animation.effect.getTiming().duration / 4;
+    }
+    return loops;
+  });
+  await expect.poll(() => animations.evaluate(loops => loops.filter(loop => !loop.pending && loop.playState === 'paused').length)).toBe(4);
+  return async () => {
+    await animations.evaluate(loops => { for (const loop of loops) loop.play(); });
+    await animations.dispose();
+  };
+}
+
 async function quietThemeClip(page) {
   const card = page.locator('.current-overview__annual > .ds-info-card');
   const [box, content] = await Promise.all([
@@ -34,9 +51,8 @@ async function quietThemeClip(page) {
   ]);
   expect(box).not.toBeNull();
   expect(content).not.toBeNull();
-  // One semantic location: the content's lower-right gap, above the relation row
-  // and below the compact annual facts. Never search pixels for a passing region.
-  const clip = { x: Math.floor(box.x + box.width - 32), y: Math.floor(content.y + content.height - 20), width: 16, height: 12 };
+  // The fixed gap between the facts and the relation row is free of controls.
+  const clip = { x: Math.floor(box.x + box.width - 48), y: Math.ceil(content.y + content.height) + 2, width: 16, height: 6 };
   const evidence = await card.evaluate((node, clip) => {
     const overlaps = box => box.width > 0 && box.height > 0 &&
       box.right > clip.x && box.left < clip.x + clip.width &&
@@ -80,18 +96,22 @@ async function quietThemeClip(page) {
     const style = getComputedStyle(node);
     const bounds = node.getBoundingClientRect();
     const content = node.querySelector(':scope > .ds-info-card__content').getBoundingClientRect();
+    const hint = node.querySelector(':scope > .ds-info-card__hint').getBoundingClientRect();
     const corner = Math.max(...['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius']
       .map(property => Number.parseFloat(style[property])));
     const controls = [...node.querySelectorAll('button, a, input, select, textarea, [tabindex], [role="button"], [role="radio"], [role="combobox"], [contenteditable]:not([contenteditable="false"])')]
       .filter(target => overlaps(target.getBoundingClientRect())).map(target => target.getAttribute('aria-label') || target.tagName);
+    const heldAura = animation => animation instanceof CSSAnimation && animation.effect?.target?.closest('.fusion-annual-aura') &&
+      animation.playState === 'paused' && !animation.pending && animation.currentTime === animation.effect.getTiming().duration / 4;
     const movingPaint = node.getAnimations({ subtree: true })
       .filter(animation => animation.playState !== 'finished' && animation.effect?.target instanceof Element &&
-        overlaps(animation.effect.target.getBoundingClientRect())).map(animation => animation.animationName || animation.transitionProperty || 'animation');
+        !heldAura(animation) && overlaps(animation.effect.target.getBoundingClientRect()))
+      .map(animation => animation.animationName || animation.transitionProperty || 'animation');
     return {
       visible: node.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }),
-      inside: clip.x >= bounds.left && clip.y >= content.top &&
+      inside: clip.x >= bounds.left && clip.y >= content.bottom &&
         clip.x + clip.width <= Math.min(bounds.right, innerWidth) &&
-        clip.y + clip.height <= Math.min(content.bottom, bounds.bottom, innerHeight),
+        clip.y + clip.height <= Math.min(hint.top, bounds.bottom, innerHeight),
       outsideCorners: Math.min(clip.x - bounds.left, bounds.right - clip.x - clip.width,
         clip.y - bounds.top, bounds.bottom - clip.y - clip.height) >= corner,
       backgroundImage: style.backgroundImage,
@@ -101,11 +121,11 @@ async function quietThemeClip(page) {
       transparentHitPaths: points.every(([x, y]) => transparentPath(document.elementFromPoint(x, y))),
       controls,
       ambientOverlap: [...node.querySelectorAll('.fusion-loop')]
-        .filter(target => overlaps(target.getBoundingClientRect())).map(target => target.className),
+        .filter(target => overlaps(target.getBoundingClientRect()) && !target.getAnimations().some(heldAura)).map(target => target.className),
       movingPaint,
     };
   }, clip);
-  expect(evidence, 'The palette probe stays on the real opaque card fill, without text, controls or decorative paint').toEqual({
+  expect(evidence, 'The palette probe samples the opaque card at a controlled breathing phase, clear of text and controls').toEqual({
     visible: true, inside: true, outsideCorners: true, backgroundImage: 'none', opaqueBackground: true,
     noCardPseudoPaint: true, emptyText: [], transparentHitPaths: true, controls: [], ambientOverlap: [], movingPaint: [],
   });
@@ -138,8 +158,8 @@ for (const initialTheme of ['light', 'dark']) test(`rapid theme reversal from ${
   const box = await button.boundingBox();
   const click = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   if (initialTheme === 'dark') { await click(); await waitForAnimations(page); }
-  // Sample the real opaque annual-card fill while its rings keep moving.
-  // Verify its semantic blank area and old-picture coverage before exact PNG comparison.
+  // Match the live aura phase across both palette captures.
+  const resumeAura = await holdAnnualAura(page);
   const clip = await quietThemeClip(page);
   await testInfo.attach('theme-pixel-clip', { body: JSON.stringify(clip), contentType: 'application/json' });
   const initial = await page.screenshot({ clip });
@@ -165,6 +185,7 @@ for (const initialTheme of ['light', 'dark']) test(`rapid theme reversal from ${
   expect(reversedPixels.equals(initial), 'A second real mouse activation must not replace untouched pixels with the committed palette').toBe(true);
   if (initialTheme === 'light') expect(reverse.radius).toBeLessThanOrEqual(forward.radius);
   else expect(reverse.radius).toBeGreaterThanOrEqual(forward.radius);
+  await resumeAura();
   await page.evaluate(() => window.heldThemeReveal.play());
   await waitForAnimations(page);
   await expect(page.locator('[data-motion-outgoing]')).toHaveCount(0);
@@ -215,6 +236,7 @@ test('reversing after another real keyboard focus keeps the exposed palette inst
   await page.keyboard.press('Tab');
   // Input ends the previous decoration and releases its picture immediately.
   await expect(page.locator('[data-motion-outgoing]')).toHaveCount(0);
+  const resumeAura = await holdAnnualAura(page);
   const clip = await quietThemeClip(page);
   await testInfo.attach('theme-pixel-clip', { body: JSON.stringify(clip), contentType: 'application/json' });
   const exposedPixels = await page.screenshot({ clip });
@@ -228,6 +250,7 @@ test('reversing after another real keyboard focus keeps the exposed palette inst
   await testInfo.attach('theme-forward-pixels', { body: restartedPixels, contentType: 'image/png' });
   expectOldPictureCovers(clip, start, box);
   expect(restartedPixels.equals(exposedPixels)).toBe(true);
+  await resumeAura();
   await page.evaluate(() => window.heldThemeReveal.play()); await waitForAnimations(page);
 });
 

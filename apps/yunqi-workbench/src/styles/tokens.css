@@ -26,6 +26,12 @@
   --fusion-tooltip-earth: #efbc65;
   --fusion-tooltip-metal: #f5ebd6;
   --fusion-tooltip-water: #83bdff;
+  --fusion-aura-primary-ink: rgba(42,84,70,0.163);
+  --fusion-aura-primary-edge: rgba(74,133,113,0.091);
+  --fusion-aura-secondary-ink: rgba(123,176,158,0.137);
+  --fusion-aura-secondary-edge: rgba(74,133,113,0.058);
+  --fusion-aura-core-ink: rgba(95,152,134,0.098);
+  --fusion-aura-reflection-ink: rgba(56,108,91,0.072);
   --fusion-care-shadow: 0 2px 10px -4px rgba(28,42,36,0.08);
   --fusion-tooltip-shadow: 0 8px 20px -6px rgba(20,38,32,0.35);
   --fusion-card-radius: 20px;
@@ -53,6 +59,9 @@
   --fusion-tick-width: 1px;
   --fusion-orbit-duration: 120s;
   --fusion-pulse-duration: 2.8s;
+  --fusion-aura-duration: 10s;
+  --fusion-aura-secondary-duration: 12.6s;
+  --fusion-aura-core-duration: 9.4s;
   --fusion-amplitude-balanced: 1;
   --fusion-lift: 1px;
   --constitution-answer-time-scale: 2.8;
@@ -287,6 +296,12 @@
   --fusion-tooltip-earth: #efbc65;
   --fusion-tooltip-metal: #f5ebd6;
   --fusion-tooltip-water: #83bdff;
+  --fusion-aura-primary-ink: rgba(42,84,70,0.163);
+  --fusion-aura-primary-edge: rgba(74,133,113,0.091);
+  --fusion-aura-secondary-ink: rgba(123,176,158,0.137);
+  --fusion-aura-secondary-edge: rgba(74,133,113,0.058);
+  --fusion-aura-core-ink: rgba(95,152,134,0.098);
+  --fusion-aura-reflection-ink: rgba(56,108,91,0.072);
   --fusion-care-shadow: 0 2px 10px -4px rgba(0,0,0,0.22);
   --fusion-tooltip-shadow: 0 8px 20px -6px rgba(0,0,0,0.46);
   --fusion-card-radius: 20px;
@@ -314,6 +329,9 @@
   --fusion-tick-width: 1px;
   --fusion-orbit-duration: 120s;
   --fusion-pulse-duration: 2.8s;
+  --fusion-aura-duration: 10s;
+  --fusion-aura-secondary-duration: 12.6s;
+  --fusion-aura-core-duration: 9.4s;
   --fusion-amplitude-balanced: 1;
   --fusion-lift: 1px;
   --constitution-answer-time-scale: 2.8;

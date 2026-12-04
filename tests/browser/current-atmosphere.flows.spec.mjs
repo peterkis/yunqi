@@ -161,6 +161,78 @@ test('golden fusion uses the fixed balanced strength, live care and real progres
   }
 });
 
+test('the annual card breathes in four layers at the specified keyframes and keeps its layout', async ({ page, motionMode }, testInfo) => {
+  await loadAtmosphere(page);
+  const card = page.locator('.current-overview__annual > .fusion-annual-card');
+  const aura = card.locator('.fusion-annual-aura');
+  await expect(page.locator('.fusion-annual-aura')).toHaveCount(1);
+  await expect(aura).toHaveAttribute('aria-hidden', 'true');
+  await expect(aura).toHaveCSS('pointer-events', 'none');
+  await expect(aura).toHaveCSS('overflow', 'hidden');
+  await expect(aura).toHaveCSS('border-radius', '20px');
+  await expect(aura).toHaveCSS('z-index', '-1');
+  await expectFusionLoops(page, testInfo, 'annual-breath-loops');
+
+  const frames = await aura.evaluate(element => {
+    const card = element.closest('.fusion-annual-card');
+    const dial = card.querySelector('.fusion-dial');
+    const layout = () => [card, element, dial].map(node => node.getBoundingClientRect().toJSON());
+    const layers = [...element.children].map(node => {
+      const animation = node.getAnimations().find(value => value instanceof CSSAnimation);
+      return { node, animation, name: animation?.animationName ?? 'none', duration: animation?.effect.getTiming().duration ?? 0,
+        savedTime: animation?.currentTime, playing: animation?.playState === 'running' };
+    });
+    for (const { animation } of layers) animation?.pause();
+    try {
+      const sample = fraction => {
+        for (const { animation, duration } of layers) if (animation) animation.currentTime = fraction * duration;
+        return { layout: layout(), styles: layers.map(({ node }) => {
+          const style = getComputedStyle(node);
+          const matrix = new DOMMatrixReadOnly(style.transform);
+          return { x: matrix.e, y: matrix.f, scale: matrix.a, opacity: Number(style.opacity) };
+        }) };
+      };
+      return {
+        layers: layers.map(({ name, node, duration, animation }) => ({ name, duration,
+          background: getComputedStyle(node).backgroundImage, filter: getComputedStyle(node).filter,
+          properties: [...new Set((animation?.effect.getKeyframes() ?? []).flatMap(Object.keys))].filter(key =>
+            !['offset', 'computedOffset', 'composite', 'easing'].includes(key)).sort() })),
+        start: sample(0), midpoint: sample(0.5),
+      };
+    } finally {
+      for (const { animation, savedTime, playing } of layers) {
+        if (animation) animation.currentTime = savedTime;
+        if (playing) animation.play();
+      }
+    }
+  });
+  const activeKeyframes = [
+    ['qiBreathPrimary', 10000, 'blur(30px)'], ['qiBreathSecondary', 12600, 'blur(32px)'],
+    ['qiBreathCore', 9400, 'blur(18px)'], ['qiBreathReflection', 10000, 'none'],
+  ];
+  expect(frames.layers.map(layer => [layer.name, layer.duration, layer.filter])).toEqual(motionMode === 'off'
+    ? activeKeyframes.map(([, , filter]) => ['none', 0, filter]) : activeKeyframes);
+  for (const layer of frames.layers) {
+    expect(layer.background).toContain('radial-gradient(');
+    expect(layer.properties).toEqual(motionMode === 'off' ? [] : ['opacity', 'transform']);
+  }
+  expect(frames.start.styles).toEqual([
+    { x: -6, y: -4, scale: 0.92, opacity: 0.68 }, { x: 6, y: 6, scale: 1.06, opacity: 0.62 },
+    { x: 0, y: 0, scale: 0.94, opacity: 0.6 }, { x: 0, y: 0, scale: 0.94, opacity: 0.6 },
+  ]);
+  expect(frames.midpoint.styles).toEqual(motionMode === 'off' ? frames.start.styles : [
+    { x: 8, y: 6, scale: 1.08, opacity: 1 }, { x: -10, y: -6, scale: 0.91, opacity: 0.96 },
+    { x: 0, y: 0, scale: 1.07, opacity: 1 }, { x: 0, y: 0, scale: 1.07, opacity: 1 },
+  ]);
+  expect(frames.midpoint.layout).toEqual(frames.start.layout);
+  expect(frames.start.layout[1], 'The underlay spans the card').toEqual(frames.start.layout[0]);
+  await testInfo.attach('annual-breath-keyframes', { body: JSON.stringify(frames, null, 2), contentType: 'application/json' });
+
+  await page.emulateMedia({ contrast: 'more' });
+  await expect(aura).toBeHidden();
+  await expectFusionLoops(page, testInfo, 'annual-breath-high-contrast');
+});
+
 test('live care and skylight follow real snapshots across Beijing time-of-day boundaries', async ({ page }, testInfo) => {
   await page.clock.install();
   let dateTime = '2026-11-23T10:59:59+08:00';

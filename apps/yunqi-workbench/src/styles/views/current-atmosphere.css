@@ -76,6 +76,84 @@
   gap: var(--space-3);
   margin-top: var(--space-1);
 }
+
+/* The isolated underlay clips to the card without clipping ring tooltips. */
+.fusion-annual-card { isolation: isolate; }
+.fusion-annual-aura {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: var(--fusion-card-radius);
+  pointer-events: none;
+}
+:where(.fusion-annual-aura) > span {
+  position: absolute;
+  transform: scale(.94);
+  opacity: .6;
+}
+.fusion-annual-aura > :not(.fusion-aura-reflection) { border-radius: var(--radius-full); }
+
+/* Layer geometry and the 0.65× pigments follow docs/design/current-atmosphere.md. */
+.fusion-aura-primary {
+  inset-block-start: var(--space-1_5);
+  inset-inline-start: calc(50% - 176px);
+  inline-size: 292px;
+  block-size: 276px;
+  transform: translate3d(-6px, -4px, 0) scale(.92);
+  opacity: .68;
+  background: radial-gradient(circle at 46% 44% in srgb, var(--fusion-aura-primary-ink), var(--fusion-aura-primary-edge) 48%, transparent 74%);
+  filter: blur(30px);
+  animation: qiBreathPrimary var(--fusion-aura-duration) ease-in-out infinite;
+}
+.fusion-aura-secondary {
+  inset-block-start: 92px;
+  inset-inline-start: calc(50% - 32px);
+  inline-size: 250px;
+  block-size: 236px;
+  transform: translate3d(6px, 6px, 0) scale(1.06);
+  opacity: .62;
+  background: radial-gradient(circle at 52% 52% in srgb, var(--fusion-aura-secondary-ink), var(--fusion-aura-secondary-edge) 48%, transparent 74%);
+  filter: blur(32px);
+  animation: qiBreathSecondary var(--fusion-aura-secondary-duration) ease-in-out infinite;
+}
+.fusion-aura-core {
+  inset-block-start: 76px;
+  inset-inline-start: calc(50% - 99px);
+  inline-size: 198px;
+  block-size: 198px;
+  background: radial-gradient(circle in srgb, var(--fusion-aura-core-ink), transparent 72%);
+  filter: blur(18px);
+  animation: qiBreathCore var(--fusion-aura-core-duration) ease-in-out infinite;
+}
+.fusion-aura-reflection {
+  inset-block-start: 0;
+  inset-inline: 0;
+  block-size: 128px;
+  background: radial-gradient(100% 90% at 50% -10% in srgb, var(--fusion-aura-reflection-ink), transparent);
+  animation: qiBreathReflection var(--fusion-aura-duration) ease-in-out infinite;
+}
+
+@keyframes qiBreathPrimary {
+  50% { transform: translate3d(8px, 6px, 0) scale(1.08); opacity: 1; }
+}
+@keyframes qiBreathSecondary {
+  50% { transform: translate3d(-10px, -6px, 0) scale(.91); opacity: .96; }
+}
+@keyframes qiBreathCore {
+  50% { transform: scale(1.07); opacity: 1; }
+}
+@keyframes qiBreathReflection {
+  50% { transform: scale(1.07); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) {
+  .current-overview[data-fusion-running="true"] .fusion-annual-aura > .fusion-loop { will-change: transform, opacity; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .current-overview[data-fusion-running="true"] .fusion-annual-aura > .fusion-loop { animation-play-state: paused; }
+}
+
 .current-overview[data-current-fusion] :is(.ds-info-card__label, .ds-info-card__meta, .current-year-heading p,
   .current-year-wheel__legend, .current-annual-grid dt, .current-meta:not(.current-period-card *)) {
   color: var(--ink-secondary);
@@ -370,6 +448,8 @@
   }
 }
 @media (prefers-contrast: more), (forced-colors: active) {
+  .fusion-annual-aura { display: none; }
+  .fusion-annual-aura > .fusion-loop { animation: none; }
   .fusion-sector[data-emphasis="quiet"] { opacity: 1; }
   .fusion-sector[data-emphasis] { filter: none; }
   .fusion-dial-tooltip .ds-element__dot { --fusion-tooltip-dot-shadow: 0 0 transparent; }

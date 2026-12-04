@@ -80,14 +80,23 @@ async function installPaintProbe(page, mode) {
     });
     const probe = window.outgoingLayoutProbe = { held: null, armTime: null, frames: [], source: null,
       mode, nativeSupportsHidden, supportChecks };
-    probe.holdWave = () => {
-      const wave = document.querySelector('.panel-back-to-top__wave')?.getAnimations().find(animation =>
-        animation instanceof CSSAnimation && animation.animationName === 'back-to-top-wave');
-      if (!wave) return false;
-      wave.pause();
-      wave.currentTime = 850;
-      probe.wave = wave;
-      return true;
+    const controlledDecorations = new Set();
+    probe.holdDecorations = () => {
+      const nodes = document.querySelectorAll('.panel-back-to-top__wave, .fusion-annual-aura > .fusion-loop');
+      for (const node of nodes) {
+        for (const animation of node.getAnimations()) {
+          if (!(animation instanceof CSSAnimation) || animation.effect.getTiming().iterations !== Infinity) continue;
+          if (animation.playState !== 'running' && !controlledDecorations.has(animation)) continue;
+          animation.pause();
+          animation.currentTime = Number(animation.effect.getTiming().duration) / 4;
+          controlledDecorations.add(animation);
+        }
+      }
+      return controlledDecorations.size > 0;
+    };
+    probe.releaseDecorations = () => {
+      for (const animation of controlledDecorations) if (animation.playState === 'paused') animation.play();
+      controlledDecorations.clear();
     };
     probe.liveControls = () => {
       const root = document.querySelector('.theme-root');
@@ -177,7 +186,7 @@ async function installPaintProbe(page, mode) {
       Element.prototype.attachShadow = attach;
       CSS.supports = supports;
       if (probe.held?.animation.playState === 'paused') probe.held.animation.play();
-      if (probe.wave?.playState === 'paused') probe.wave.play();
+      probe.releaseDecorations();
     };
   }, mode);
   if (mode !== 'immediate') {
@@ -227,8 +236,8 @@ async function expectLiveControlsUnchanged(page, testInfo, label, before) {
 async function expectCompleteOldPaint(page, motionMode, testInfo, name, comparison) {
   const label = `${comparison.mode}-${name}`;
   await focusThemeWithoutScrolling(page);
-  // Sample the same phase of the live wave in both pixel-exact captures.
-  if (await page.evaluate(() => window.outgoingLayoutProbe.holdWave())) await twoFrames(page);
+  // Sample the same phase of the live decorations in both pixel-exact captures.
+  if (await page.evaluate(() => window.outgoingLayoutProbe.holdDecorations())) await twoFrames(page);
   const { source, liveControlsBefore } = await page.evaluate(() => ({
     source: window.outgoingLayoutProbe.capture(),
     liveControlsBefore: window.outgoingLayoutProbe.liveControls(),
@@ -257,6 +266,7 @@ async function expectCompleteOldPaint(page, motionMode, testInfo, name, comparis
     nativeSupportsHidden: window.outgoingLayoutProbe.nativeSupportsHidden, checks: window.outgoingLayoutProbe.supportChecks }));
   await testInfo.attach(`${label}-frames`, { body: JSON.stringify({ source, frames, capability }, null, 2), contentType: 'application/json' });
   const outgoing = await page.screenshot({ clip: source.clip, scale: 'css', animations: 'allow' });
+  await page.evaluate(() => window.outgoingLayoutProbe.releaseDecorations());
   await testInfo.attach(`${label}-outgoing`, { body: outgoing, contentType: 'image/png' });
   await expectLiveControlsUnchanged(page, testInfo, label, liveControlsBefore);
   expect(capability.checks.length, 'The production capability gate was exercised').toBeGreaterThan(0);
@@ -349,6 +359,7 @@ async function expectReversalPixels(page, testInfo, comparison) {
     return { clip: { x: source.x, y, width: source.width, height: source.y + source.height - y }, radius };
   });
   expect(region.clip.height, 'Reversal oracle includes a substantial real text region').toBeGreaterThan(120);
+  if (await page.evaluate(() => window.outgoingLayoutProbe.holdDecorations())) await twoFrames(page);
   const before = await page.screenshot({ clip: region.clip, scale: 'css', animations: 'allow' });
   const { geometry, liveControlsBefore } = await page.evaluate(() => ({
     geometry: window.outgoingLayoutProbe.frame(),
@@ -359,6 +370,7 @@ async function expectReversalPixels(page, testInfo, comparison) {
   await page.waitForFunction(() => window.outgoingLayoutProbe.held);
   await twoFrames(page);
   const after = await page.screenshot({ clip: region.clip, scale: 'css', animations: 'allow' });
+  await page.evaluate(() => window.outgoingLayoutProbe.releaseDecorations());
   const reversed = await page.evaluate(() => window.outgoingLayoutProbe.frame());
   await testInfo.attach(`${comparison.mode}-reversal-visible-before`, { body: before, contentType: 'image/png' });
   await testInfo.attach(`${comparison.mode}-reversal-visible-after`, { body: after, contentType: 'image/png' });
