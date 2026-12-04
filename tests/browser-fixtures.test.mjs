@@ -77,6 +77,7 @@ function panelPage(context, { footerHeight = 36, headerHeight = 52 } = {}) {
   document.getAnimations = () => [];
   const evaluate = async (callback, argument) => runInNewContext(`(${callback.toString()})(argument)`, {
     document, argument, innerWidth: 400, innerHeight: 860, getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+    matchMedia: () => ({ matches: false }),
   });
   const page = { evaluate, waitForFunction: async (callback, argument) => assert.equal(await evaluate(callback, argument), true) };
   return { page, document };
@@ -91,11 +92,11 @@ test('layout fixture measures the shell footer when a card footer comes first', 
 });
 
 test('layout fixture still rejects a shell footer whose height is 34', async (context) => {
-  await assert.rejects(expectPanelLayout(panelPage(context, { footerHeight: 34 }).page));
+  await assert.rejects(expectPanelLayout(panelPage(context, { footerHeight: 34 }).page), /Expected:[^\n]*36\s*\nReceived:[^\n]*34/);
 });
 
 test('layout fixture still rejects a shell header whose height is 50', async (context) => {
-  await assert.rejects(expectPanelLayout(panelPage(context, { headerHeight: 50 }).page));
+  await assert.rejects(expectPanelLayout(panelPage(context, { headerHeight: 50 }).page), /Expected:[^\n]*52\s*\nReceived:[^\n]*50/);
 });
 
 // Synthetic loading sequence only: reproduces an early measurement mismatch,
@@ -164,7 +165,7 @@ function fusionPage(context, options = {}) {
   document.getAnimations = () => [cssAnimation ? animation : { ...animation }];
   const evaluate = async (callback, argument) => runInNewContext('(' + callback.toString() + ')(argument)', {
     document, argument, CSSAnimation, Element: dom.window.Element,
-    matchMedia: () => ({ matches: forcedColors }),
+    matchMedia: query => ({ matches: forcedColors && query === '(forced-colors: active)' }),
     getComputedStyle: (element, pseudo) => element === target && !pseudo ? targetStyle : idleStyle,
   });
   const page = {
