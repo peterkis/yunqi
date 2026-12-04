@@ -1,13 +1,18 @@
 /* The shell and nested reading panes keep their native scrolling and input.
    Higher contrast settings use the platform's scrollbar colors and size. */
 @media (forced-colors: none) and (prefers-contrast: no-preference) {
+  :root { --scrollbar-lightening-surface: var(--surface-page); }
   :root, .theme-root {
     --scrollbar-accent-weight: 64%;
-    scrollbar-color: var(--ink-tertiary) transparent;
-    scrollbar-color: color-mix(in srgb, var(--accent) var(--scrollbar-accent-weight), var(--surface-page)) transparent;
+    --scrollbar-thumb-active: color-mix(in srgb, var(--accent) var(--scrollbar-accent-weight), var(--surface-page));
   }
   .theme-root[data-theme="dark"] { --scrollbar-accent-weight: 70%; }
-  :where(:root, .theme-root, .theme-root *) { scrollbar-width: thin; }
+  :where(:root, .theme-root, .theme-root *) {
+    scrollbar-color: var(--ink-tertiary) transparent;
+    scrollbar-color: color-mix(in srgb, var(--scrollbar-thumb-active) 90%, var(--scrollbar-lightening-surface)) transparent;
+    scrollbar-width: thin;
+  }
+  [data-scrollbar-dragging] { scrollbar-color: var(--scrollbar-thumb-active) transparent; }
 }
 
 /* Local Workbench extension: docs/design/README.md#青玉环境光背景 */

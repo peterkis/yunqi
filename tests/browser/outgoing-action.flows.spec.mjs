@@ -79,11 +79,15 @@ for (const [theme, height] of [['light', 640], ['dark', 860]]) {
       await testInfo.attach('return-action-geometry', { body: JSON.stringify({ ...evidence, actionBounds }, null, 2), contentType: 'application/json' });
       expect(evidence.hostOpacity).toBe('1');
       expect(evidence.main.bottom).toBeLessThan(actionBounds.y);
+      const footer = page.locator('.panel-shell__footer');
+      // Settle the independent scroll transition while the outgoing picture is held.
+      await footer.evaluate(element => Promise.allSettled(element.getAnimations().map(animation => animation.finished)));
       const regions = [
         ['action', actionBounds],
         ['header', await page.locator('.panel-shell > .ds-panel-header').boundingBox()],
-        ['footer', await page.locator('.panel-shell__footer').boundingBox()],
       ];
+      if (await footer.getAttribute('inert') === null) regions.push(['footer', await footer.boundingBox()]);
+      else await expect(footer).not.toBeInViewport();
       const withPicture = [];
       for (const [, clip] of regions) withPicture.push(await page.screenshot({ clip }));
       await page.evaluate(() => { document.querySelector('[data-motion-outgoing="slide-fade"]').style.opacity = '0'; });

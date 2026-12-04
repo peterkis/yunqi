@@ -22,67 +22,37 @@ test('focus-ring helper accepts idle defaults and rejects transition outline 120
   await expect(expectImmediateFocusRing(page, target)).rejects.toThrow(/Focus outline transitions must have zero duration/);
 });
 
-// The same oracle runs in all three flow projects and with the real API removed.
-// Text, focus and posted/scored data expectations never branch on motion mode.
-test('back to top follows the panel and the active classics reader', async ({ page, motionMode }) => {
+test('the footer disappears completely while the panel or a classics reader scrolls', async ({ page, motionMode }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await loadCurrent(page);
   const main = page.getByRole('main');
-  const back = page.getByRole('button', { name: '返回顶部' });
+  const footer = page.locator('.panel-shell__footer');
+  const back = page.getByText('返回顶部', { exact: true });
   const offset = node => node.scrollTop;
-  await expect(back).toHaveCount(0);
-  await main.evaluate(node => { node.scrollTop = 180; });
-  await expect(back).toHaveCount(0);
-  await main.evaluate(node => { node.scrollTop = 320; });
-  await expect(back).toBeInViewport({ ratio: 1 });
-  await expect(back).toHaveText('返回顶部');
-  await expect(back.locator('svg')).toHaveCount(0);
-  await expect(back).toHaveCSS('box-shadow', 'none');
-  const copyright = await page.getByText('© 2026-2027', { exact: true }).boundingBox();
-  expect(copyright.x + copyright.width).toBeLessThan((await back.boundingBox()).x);
-  const mainTrace = await main.evaluateHandle(node => {
-    const start = node.scrollTop;
-    const sample = { intermediate: false };
-    function record() {
-      if (node.scrollTop > 0 && node.scrollTop < start) sample.intermediate = true;
-      if (node.scrollTop === 0) node.removeEventListener('scroll', record);
-    }
-    node.addEventListener('scroll', record);
-    return sample;
-  });
-  await back.press('Enter');
-  await expect.poll(() => main.evaluate(offset)).toBe(0);
-  expect(await mainTrace.evaluate(sample => sample.intermediate)).toBe(motionMode !== 'off');
-  await mainTrace.dispose();
-  await expect(main).toBeFocused();
-  await expect(back).toHaveCount(0);
+  const scrollAndReturn = async scroller => {
+    await expect(footer).toBeInViewport({ ratio: 1 });
+    await scroller.focus();
+    await scroller.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    // Scroll past the old activation threshold before checking the bottom edge.
+    await expect.poll(() => scroller.evaluate(offset)).toBeGreaterThan(240);
+    await expect(footer).toHaveAttribute('inert', '');
+    if (expectedMotionLevel(motionMode) === 'reduced') await expect(footer).toHaveCSS('opacity', '0');
+    else await expect(footer).not.toBeInViewport();
+    await expect(back).toHaveCount(0);
+
+    await scroller.press('Home');
+    await expect.poll(() => scroller.evaluate(offset)).toBe(0);
+    await expect(footer).not.toHaveAttribute('inert');
+    await expect(footer).toHaveCSS('opacity', '1');
+    await expect(footer).toBeInViewport({ ratio: 1 });
+  };
+  await scrollAndReturn(main);
 
   await page.getByRole('link', { name: '原文与释义' }).click();
   await page.getByRole('button', { name: '全年', exact: true }).click();
   const reader = page.getByRole('region', { name: '全年原文', exact: true });
-  await reader.evaluate(node => { node.scrollTop = node.scrollHeight; });
-  await expect(back).toBeVisible();
+  await scrollAndReturn(reader);
   expect(await main.evaluate(offset)).toBe(0);
-  const offsets = await back.evaluate(async button => {
-    const pane = document.querySelector('[data-panel-scroll]');
-    const values = [pane.scrollTop];
-    button.click();
-    values.push(pane.scrollTop);
-    while (pane.scrollTop > 0 && values.length < 90) {
-      await new Promise(requestAnimationFrame);
-      values.push(pane.scrollTop);
-    }
-    return values;
-  });
-  if (motionMode === 'off') expect(offsets[1]).toBe(0);
-  else {
-    expect(offsets.some(y => y > 0 && y < offsets[0]), 'Return scroll paints intermediate positions').toBe(true);
-    expect(offsets).toEqual([...offsets].sort((a, b) => b - a));
-  }
-  expect(offsets.at(-1)).toBe(0);
-  await expect.poll(() => reader.evaluate(offset)).toBe(0);
-  await expect(reader).toBeFocused();
-  await expect(back).toHaveCount(0);
 });
 
 test('motion matrix preserves current, drilldown, birth, scoring, edit, destruction and notch focus', async ({ page, motionMode, diagnostics }, testInfo) => {

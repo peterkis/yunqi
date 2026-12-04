@@ -35,7 +35,8 @@ test('annual absolute descriptions remain inside the scrolling content without g
   expect(before.documentHeight).toBe(900);
   expect(after.documentHeight).toBe(900);
   expect(after.header).toEqual(before.header);
-  expect(after.footer).toEqual(before.footer);
+  expect(after.footerHidden).toBe(true);
+  expect(after.main.bottom).toBe(after.panel.bottom);
   await testInfo.attach('annual-scroll-containment', { body: JSON.stringify({ descriptions, before, after }, null, 2), contentType: 'application/json' });
   await screenshot(page, testInfo, 'annual-contained-descriptions');
 });
@@ -108,16 +109,18 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 400, height: 860 
           throw new Error('Footer must remain one meta line at 400px');
         }
       });
-      // Scroll the content itself; header, navigation and footer remain stationary.
-      const scrollTop = await page.getByRole('main').evaluate(main => {
+      // Scroll the content itself and let the footer release its space.
+      const main = page.getByRole('main');
+      await main.evaluate(main => {
         main.scrollTop = main.scrollHeight;
-        return main.scrollTop;
       });
-      expect(scrollTop).toBeGreaterThan(0);
       const scrolled = await expectPanelLayout(page);
+      const scrollTop = await main.evaluate(element => element.scrollTop);
+      expect(scrollTop).toBeGreaterThan(0);
       expect(scrolled.header).toEqual(before.header);
       expect(scrolled.navigation).toEqual(before.navigation);
-      expect(scrolled.footer).toEqual(before.footer);
+      expect(scrolled.footerHidden).toBe(true);
+      expect(scrolled.main.bottom).toBe(scrolled.panel.bottom);
       await screenshot(page, testInfo, 'panel-fixed-regions');
       const url = page.url();
       const storageBefore = await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } }));

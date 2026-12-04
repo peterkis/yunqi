@@ -84,3 +84,34 @@ it('hides the footer beyond three pixels and only restores it at the top', () =>
   expect(footer).not.toHaveAttribute('inert');
   detach();
 });
+
+it('tracks only presses in the native scrollbar gutter and clears the drag on interruption', () => {
+  document.body.innerHTML = '<section><nav></nav><main><div data-panel-scroll></div></main></section>';
+  const main = document.querySelector('main')!;
+  const reading = main.querySelector<HTMLElement>('[data-panel-scroll]')!;
+  vi.spyOn(reading, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 60, 300, 380));
+  Object.defineProperties(reading, {
+    clientWidth: { value: 290 },
+    clientHeight: { value: 380 },
+    scrollHeight: { value: 600 },
+  });
+  const detach = attachScrollHeader(main, document.querySelector('nav')!);
+  function pointer(type: string, clientX: number, pointerId = 1) {
+    reading.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, clientX }), { pointerId, isPrimary: true }));
+  }
+
+  pointer('pointerdown', 305);
+  expect(reading).not.toHaveAttribute('data-scrollbar-dragging');
+  pointer('pointerdown', 315);
+  expect(reading).toHaveAttribute('data-scrollbar-dragging');
+  pointer('pointerup', 315, 2);
+  expect(reading).toHaveAttribute('data-scrollbar-dragging');
+  pointer('pointercancel', 315);
+  expect(reading).not.toHaveAttribute('data-scrollbar-dragging');
+  pointer('pointerdown', 315);
+  window.dispatchEvent(new Event('blur'));
+  expect(reading).not.toHaveAttribute('data-scrollbar-dragging');
+  pointer('pointerdown', 315);
+  detach();
+  expect(reading).not.toHaveAttribute('data-scrollbar-dragging');
+});

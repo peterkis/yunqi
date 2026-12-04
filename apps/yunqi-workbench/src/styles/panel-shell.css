@@ -201,7 +201,19 @@
 }
 
 /* A wheel reaching the edge of a reading pane stays inside that pane. */
-[data-panel-scroll] { overscroll-behavior-y: contain; }
+[data-panel-scroll] { position: relative; overscroll-behavior-y: contain; }
+
+/* Keep one pixel of return travel if the expanded scrollport otherwise fits
+   all its content. A layout clamp must not trigger the top-of-page reveal. */
+.panel-shell[data-footer-hidden] :is(.panel-shell__content, [data-panel-scroll])::after {
+  content: '';
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  block-size: var(--panel-hairline);
+  inline-size: var(--panel-hairline);
+  pointer-events: none;
+}
 
 .panel-shell__footer {
   display: flex;
@@ -215,6 +227,8 @@
   font-weight: var(--type-meta-weight);
 }
 .panel-shell[data-footer-hidden] > .panel-shell__footer {
+  /* Return the footer's flex space while keeping its own slide origin at the bottom. */
+  margin-block-start: calc(-1 * var(--footer-height));
   transform: var(--footer-hidden-transform, translateY(100%));
   opacity: var(--footer-hidden-opacity, 1);
   pointer-events: none;
@@ -238,34 +252,9 @@
 .panel-shell__byline { display: inline-flex; align-items: center; gap: var(--space-0_5); }
 .panel-shell__footer > .num,
 .panel-shell__byline { white-space: nowrap; }
-.panel-shell > [data-back-to-top] {
-  position: absolute;
-  inset-inline-end: var(--space-4);
-  inset-block-end: calc((var(--footer-height) - var(--segment-height)) / 2);
-  height: var(--segment-height);
-  padding-inline: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: var(--accent);
-  font-size: var(--ts-small);
-  font-weight: var(--type-body-strong-weight);
-  text-underline-offset: var(--space-0_5);
-}
-.panel-shell > [data-back-to-top]:is(:hover, :focus-visible):not(:disabled) {
-  color: var(--accent-hover);
-  background: transparent;
-  text-decoration: underline;
-}
 @container workbench (width < 360px) {
   .panel-shell__footer { padding-inline: var(--space-2); gap: var(--space-1); }
   .panel-shell__footer .panel-shell__credit { padding-inline: var(--space-1); }
-  .panel-shell > [data-back-to-top] { inset-inline-end: var(--space-2); }
-}
-@media (prefers-reduced-motion: no-preference) {
-  [data-native-back-to-top] { scroll-behavior: smooth; }
-}
-@media (forced-colors: active) {
-  .panel-shell > [data-back-to-top] { color: LinkText; text-decoration: underline; }
 }
 
 .panel-shell__credit {

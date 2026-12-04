@@ -20,6 +20,26 @@ export function syncScrollHeader(main: HTMLElement, scrollTop = main.scrollTop) 
 // scroll. Read the complete navigation height, including optional subheaders.
 export function attachScrollHeader(main: HTMLElement, navigation: HTMLElement) {
   const shell = main.parentElement!;
+  let pressedScrollbar: { target: HTMLElement; pointerId: number } | undefined;
+  function clearScrollbar() {
+    pressedScrollbar?.target.removeAttribute('data-scrollbar-dragging');
+    pressedScrollbar = undefined;
+  }
+  function pressScrollbar(event: PointerEvent) {
+    const scroller = event.target;
+    if (!event.isPrimary || event.button !== 0 || !(scroller instanceof HTMLElement) ||
+        (scroller !== main && !scroller.matches('[data-panel-scroll]')) || scroller.scrollHeight <= scroller.clientHeight) return;
+    const { left, right } = scroller.getBoundingClientRect();
+    const trackStart = left + scroller.clientLeft + scroller.clientWidth;
+    const trackEnd = right - (Number.parseFloat(getComputedStyle(scroller).borderRightWidth) || 0);
+    if (event.clientX < trackStart || event.clientX >= trackEnd) return;
+    clearScrollbar();
+    pressedScrollbar = { target: scroller, pointerId: event.pointerId };
+    scroller.setAttribute('data-scrollbar-dragging', '');
+  }
+  function releaseScrollbar(event: PointerEvent) {
+    if (event.pointerId === pressedScrollbar?.pointerId) clearScrollbar();
+  }
   function measure() {
     shell.style.setProperty('--panel-navigation-height', navigation.offsetHeight + 'px');
     const gutter = main.offsetWidth - main.clientWidth;
@@ -45,11 +65,20 @@ export function attachScrollHeader(main: HTMLElement, navigation: HTMLElement) {
   measure();
   onScroll();
   main.addEventListener('scroll', onScroll, { capture: true, passive: true });
+  main.addEventListener('pointerdown', pressScrollbar, { capture: true, passive: true });
+  document.addEventListener('pointerup', releaseScrollbar, true);
+  document.addEventListener('pointercancel', releaseScrollbar, true);
+  window.addEventListener('blur', clearScrollbar);
   return () => {
     resize?.disconnect();
     rows?.disconnect();
     if (!resize) window.removeEventListener('resize', measure);
     main.removeEventListener('scroll', onScroll, true);
+    main.removeEventListener('pointerdown', pressScrollbar, true);
+    document.removeEventListener('pointerup', releaseScrollbar, true);
+    document.removeEventListener('pointercancel', releaseScrollbar, true);
+    window.removeEventListener('blur', clearScrollbar);
+    clearScrollbar();
     shell.removeAttribute('data-header-glass');
     shell.style.removeProperty('--panel-navigation-height');
     shell.style.removeProperty('--panel-scrollbar-gutter');

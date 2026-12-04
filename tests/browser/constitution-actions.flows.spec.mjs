@@ -353,8 +353,11 @@ for (const embedded of [false, true]) {
       await screenshot(page, testInfo, `${embedded ? 'birth' : 'standalone'}-${profile.count}-matches-result`);
       const bounds = await actions.boundingBox();
       await page.getByRole('main').evaluate(content => { content.scrollTop = content.scrollHeight; });
+      await expect(page.locator('.panel-shell__footer')).toHaveAttribute('inert', '');
       await expect(actions).toBeInViewport({ ratio: 1 });
-      expect(await actions.boundingBox()).toEqual(bounds);
+      expect(await actions.boundingBox()).toMatchObject({ x: bounds.x, width: bounds.width, height: bounds.height });
+      expect(await actions.evaluate(element =>
+        element.parentElement.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom)).toBeCloseTo(0, 0);
       expect(await actions.evaluate(element => element.previousElementSibling.matches('.panel-shell__content') && element.nextElementSibling.matches('.panel-shell__footer'))).toBe(true);
       await result.getByText('本次对照快照与候选区间', { exact: true }).focus();
       await page.keyboard.press('Tab');

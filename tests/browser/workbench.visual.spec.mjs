@@ -307,7 +307,8 @@ for (const state of cases) {
       const scrolled = await expectPanelLayout(page);
       expect(scrolled.header).toEqual(panelLayout.header);
       expect(scrolled.navigation).toEqual(panelLayout.navigation);
-      expect(scrolled.footer).toEqual(panelLayout.footer);
+      expect(scrolled.footerHidden).toBe(true);
+      expect(scrolled.main.bottom).toBe(scrolled.panel.bottom);
       await screenshot(page, testInfo, 'current-min-height-scrolled');
       await main.evaluate(content => { content.scrollTop = 0; });
     }
@@ -334,8 +335,13 @@ for (const state of cases) {
         const main = page.getByRole('main');
         const scrollTop = await main.evaluate(content => content.scrollTop);
         await main.evaluate(content => { content.scrollTop = content.scrollHeight; });
-        expect(await actions.boundingBox()).toEqual(bounds);
         await expect(actions).toBeInViewport({ ratio: 1 });
+        expect(await actions.boundingBox()).toMatchObject({ x: bounds.x, width: bounds.width, height: bounds.height });
+        await expect.poll(() => actions.evaluate(element => {
+          const footer = element.nextElementSibling;
+          const footerSpace = footer.hasAttribute('inert') ? 0 : footer.getBoundingClientRect().height;
+          return element.parentElement.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom - footerSpace;
+        })).toBeCloseTo(0, 0);
         await main.evaluate((content, top) => { content.scrollTop = top; }, scrollTop);
         expect(await actions.evaluate(element => element.previousElementSibling.matches('.panel-shell__content') && element.nextElementSibling.matches('.panel-shell__footer'))).toBe(true);
       }

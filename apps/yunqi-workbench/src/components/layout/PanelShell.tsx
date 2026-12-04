@@ -3,7 +3,6 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Moon, Sun } from 'lucide-react';
 import { getPanelRoute, navigationItems } from '../../app/routes';
 import { PanelNavigation } from '../../app/PanelNavigation';
-import { BackToTop } from './BackToTop';
 import { attachScrollHeader } from '../../lib/scroll-header';
 import { attachScrollTabs } from '../../lib/scroll-tabs';
 import { attachDisclosureScroll } from '../../lib/disclosure-scroll';
@@ -177,7 +176,6 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
             </span>
             <span className="num">© 2026-2027</span>
           </footer>
-          {phase === 'expanded' && <BackToTop key={pathname} contentRef={mainRef} />}
           {onResizeHeight && phase === 'expanded' && <button className="panel-height-grip" type="button"
             aria-label="调整窗口高度" title="拖动底边调高，或使用上下方向键"
             onPointerDown={event => {
