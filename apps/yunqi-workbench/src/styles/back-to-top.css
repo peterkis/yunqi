@@ -32,7 +32,8 @@
   --back-to-top-water-deep: color-mix(in srgb, var(--accent) 24%, var(--surface-page));
   --back-to-top-filled-ink: var(--ink-primary);
 }
-.panel-back-to-top[data-visible] { visibility: visible; opacity: 1; }
+/* Visible controls still honor a hidden snapshot ancestor. */
+.panel-back-to-top[data-visible] { visibility: inherit; opacity: 1; }
 .panel-back-to-top[data-visible]:not([data-returning]) > .ds-button { pointer-events: auto; }
 .panel-back-to-top > .ds-button {
   position: relative;
@@ -59,6 +60,8 @@
 .panel-back-to-top__liquid {
   position: absolute;
   inset: 0;
+  /* Clip horizontal wave travel while preserving its vertical crest. */
+  overflow-x: clip;
   pointer-events: none;
   transform: translateY(var(--water-offset, 86%));
 }

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type { BirthDatePreviewDto, BirthDatePreviewRequest, BirthYearRequest, YunQiCalculationDto } from '@yunqi/contracts';
 import { useYunQiClient } from '../../../../providers/YunQiClientProvider';
-import { liveClockQueryOptions } from '../../../../lib/live-clock-query';
 import { currentYunQiQueryOptions } from '../../api/query-options';
 import { beijingDate, birthReferenceDate } from '../presentation/birth-entry';
 
@@ -11,8 +10,16 @@ const referenceDate = (data: YunQiCalculationDto | undefined) => data && beijing
 
 export function useBirthReferenceDate() {
   const client = useYunQiClient();
-  // The panel observes this same clock while the birth workflow is active.
-  const query = useQuery({ ...currentYunQiQueryOptions(client), ...liveClockQueryOptions, refetchInterval: false });
+  // Load a missing initial date, then consume the shared panel clock passively.
+  // Only that awake observer owns automatic refresh; form actions refetch below.
+  const query = useQuery({
+    ...currentYunQiQueryOptions(client),
+    staleTime: Infinity,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchInterval: false,
+  });
   const localDate = referenceDate(query.data);
   const today = localDate ? birthReferenceDate(localDate) : undefined;
   async function readFreshDate() {

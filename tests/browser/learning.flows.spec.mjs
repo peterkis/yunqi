@@ -1,6 +1,6 @@
 import { test, expect, loadCurrent, settle, screenshot, scanAccessibility, expectNoPersonalDataInUrl, waitForAnimations } from './fixtures.mjs';
 import { expectBirthComparison, expandBirthInput, fillBirthDate, expectBirthDate } from './birth-helpers.mjs';
-import { answerConstitution, expectConstitutionResults, confirmConstitutionDestruction } from './constitution-helpers.mjs';
+import { answerConstitution, expectConstitutionResults, confirmConstitutionDestruction, changeConstitutionSex } from './constitution-helpers.mjs';
 import { expectClassicsAlignment, expectRelationSources, expectTextLink } from './consistency-helpers.mjs';
 import { expectCurrentStageFacts, expectMovementRelation, expectStageDividerAlignment, expectStageHeadingAlignment, expectStageNode } from './stage-facts-helpers.mjs';
 import { expectClassicsCards, expectTextContrast } from './visual-assertions.mjs';

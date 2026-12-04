@@ -36,7 +36,7 @@
 
 在 Windows 验收机启用贴顶自动隐藏时，可执行 `node desktop/verify-installed.cjs <本机CDP端点> <本次启动的运气通进程PID>`。此模式需要 Python 3，会先展开该测试进程的窗口、核对原生尺寸，再验证工作台。测试完成后恢复光标。
 
-微关怀的原生窗口验证使用 Windows PowerShell 5.1 的 `verify-window-geometry.ps1 -Phase NotchCare`，沿用隔离进程和本机调试端点。确定性验收构建指定 Cargo 特性 `notch-care-verification`，将 `YUNQI_TEST_CARE_CLOCK` 指向本次证据目录中的 `care-clock.txt`，启动前写入上一时辰的 Unix 毫秒值。普通 Release 用 `-UseWallClock` 时，先在目标北京时间奇数小时前启动隔离程序并保持微关怀开启，再于该奇数小时的第 00–05 分钟内运行脚本（例如 12:59 启动程序、13:00 运行脚本，最早 13:02 提示）。脚本按距离合格窗口的时间加 45 秒安排采样；不在该验收时段、或程序在当前时辰才启动时，输出 `NOT_RUN`、下次可运行时间及 `care-wall-clock-plan.json`，不将未触发记为失败。窗口规则回归入口为 `powershell -NoProfile -File desktop/notch-care-wall-clock.tests.ps1`。
+微关怀的原生窗口验证使用 Windows PowerShell 5.1 的 `verify-window-geometry.ps1 -Phase NotchCare`，沿用隔离进程和本机调试端点。确定性验收构建指定 Cargo 特性 `notch-care-verification`，将 `YUNQI_TEST_CARE_CLOCK` 指向本次证据目录中的 `care-clock.txt`，启动前写入上一时辰的 Unix 毫秒值。普通 Release 用 `-UseWallClock` 时，先在目标北京时间奇数小时前启动隔离程序并保持微关怀开启，再于该奇数小时的第 00–01 分钟内运行脚本，并在第 02 分钟首次可领取前完成准备、开始采样（例如 12:59 启动程序、13:00 运行脚本，最早 13:02 提示）。脚本按距离合格窗口的时间加 45 秒安排采样；不在该验收时段、程序在当前时辰才启动、或准备阶段已跨到第 02 分钟时，输出 `NOT_RUN`、下次可运行时间及 `care-wall-clock-plan.json`，不将未触发记为失败。同一进程已于 13:02 领取后在 13:04 重跑也为 `NOT_RUN`，等待下一时辰的采样窗口，不凭启动时间推断已领取状态。窗口规则回归入口为 `powershell -NoProfile -File desktop/notch-care-wall-clock.tests.ps1`。
 
 ### 使用已核验的 WebView2 离线安装器
 

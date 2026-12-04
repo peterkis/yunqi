@@ -9,17 +9,19 @@ function Get-NotchCareWallClockPlan {
  $beijing=$Now.ToOffset($offset)
  $hour=[DateTimeOffset]::new($beijing.Year,$beijing.Month,$beijing.Day,$beijing.Hour,0,0,$offset)
  $oddHour=$beijing.Hour % 2 -eq 1
- $inWindow=$oddHour -and $beijing.Minute -lt 6
+ # Before minute two no ordinary clock run can have claimed this slot yet.
+ # Later admission cannot tell a missed offer from this process's earlier claim.
+ $inWindow=$oddHour -and $beijing.Minute -lt 2
  $startedEarlier=$StartedAt -lt $hour
  $run=$inWindow -and $startedEarlier
  $next=$hour.AddHours($(if($oddHour){2}else{1}))
  $eligible=$hour.AddMinutes(2)
  $reason=if(!$inWindow){
-  'Run during minutes 00 through 05 of an odd Beijing hour; the reminder window is minutes 02 through 07.'
+  'Start sampling during minutes 00 through 01 of an odd Beijing hour, before any claim is possible at minute 02; later runs may refer to an already claimed slot.'
  }elseif(!$startedEarlier){
   'The isolated process must start before this Beijing hour, with care enabled continuously; startup skips its current shichen.'
  }else{
-  'Sample the upcoming or current eligible reminder window.'
+  'Begin sampling before the upcoming eligible reminder window.'
  }
  [pscustomobject]@{
   status=$(if($run){'RUN'}else{'NOT_RUN'})

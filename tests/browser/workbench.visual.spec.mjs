@@ -91,7 +91,7 @@ for (const state of cases) {
         await expect(watermark).toHaveCSS('stroke-width', '2px');
       }
       const notes = page.locator('.constitution-notes > details > summary');
-      await expect(notes).toHaveCount(3);
+      await expect(notes).toHaveText(['量表来源与适用说明', '本次对照快照与候选区间']);
       const layout = await page.locator('.constitution-session[data-entry]').evaluate(session => {
         const main = session.closest('main');
         const cards = session.querySelector('.constitution-sex [role="radiogroup"]').getBoundingClientRect();

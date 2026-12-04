@@ -26,8 +26,13 @@ test('ordinary tab navigation also keeps newly available fixed actions outside t
   await expect(page.getByRole('button', { name: '开始体质测评', exact: true })).toBeVisible();
   await page.getByRole('link', { name: '当下运气', exact: true }).click();
   await expect(page.locator('.current-annual-grid')).toBeVisible();
-  await page.getByRole('main').evaluate(main => { main.scrollTop = 360; });
+  await page.locator('.current-all-stages > summary').click();
+  await waitForAnimations(page);
+  await page.getByRole('main').evaluate(main => { main.scrollTop = main.scrollHeight; });
   await expect(page.locator('.panel-shell')).toHaveAttribute('data-header-glass', '');
+  // The old picture must contain the shown floating control, not a pending observer update.
+  await expect(page.locator('.panel-back-to-top')).toHaveAttribute('data-visible', '');
+  await expect(page.getByRole('button', { name: '返回顶部', exact: true })).toBeVisible();
   await waitForAnimations(page);
   if (motionMode === 'full') await holdReturn(page, 'navigation');
   await page.getByRole('link', { name: '先天对照', exact: true }).click();

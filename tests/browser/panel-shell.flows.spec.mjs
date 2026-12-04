@@ -179,7 +179,7 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 400, height: 860 
   }
 }
 
-test('segments move focus to content and collapse preserves a birth draft without fetching a summary', async ({ page, diagnostics }) => {
+test('segments move focus and preserve a birth draft with one reference-clock refresh on wake', async ({ page, diagnostics }) => {
   await loadCurrent(page);
   await page.getByRole('link', { name: '先天对照', exact: true }).click();
   await expect(page.getByRole('textbox', { name: '年龄' })).toBeFocused();
@@ -190,16 +190,63 @@ test('segments move focus to content and collapse preserves a birth draft withou
   const count = diagnostics.requests.length;
   await page.getByRole('button', { name: '收起为贴顶刘海' }).click();
   const expand = page.getByRole('button', { name: /^展开运气通/ });
+  await expectNotchGeometry(page, 'compact');
+  expect(diagnostics.requests, 'Folding does not load a missing birth summary').toHaveLength(count);
   await page.getByRole('button', { name: /^速览运气通/ }).press('Enter');
+  await expectNotchGeometry(page, 'preview');
   await expect(page.locator('.yqt-notch')).toContainText('本视图暂无运气摘要');
+  expect(diagnostics.requests, 'The preview keeps the birth reference clock asleep').toHaveLength(count);
+  const wakeResponsePromise = page.waitForResponse(response => response.request().method() === 'GET'
+    && new URL(response.url()).pathname === '/api/v1/yunqi/current');
   await expand.press('Enter');
-  await settle(page);
-  expect(diagnostics.requests).toHaveLength(count);
+  const wakeResponse = await wakeResponsePromise;
+  expect(wakeResponse.status()).toBe(200);
   await expectBirthDate(page, '1990-05-12');
+  await settle(page);
+  expect(diagnostics.requests.slice(count), 'Only the shared reference clock catches up after waking').toEqual([
+    { method: 'GET', url: wakeResponse.url(), body: null },
+  ]);
   await nav.getByRole('link', { name: '体质量表', exact: true }).click();
   await expect(page.getByRole('main')).toBeFocused();
   await expect(nav.locator('[aria-current="page"]')).toHaveText('体质量表');
   await expect(page).toHaveTitle('体质量表 · 运气通');
+});
+
+test('a folded birth form stays query-free across offline and online, then refreshes its clock once on wake', async ({ page, context, diagnostics }) => {
+  await page.clock.install();
+  const firstClock = page.waitForResponse(response => response.url().endsWith('/api/v1/yunqi/current'));
+  await page.goto('/yunqi/birth');
+  expect((await firstClock).status()).toBe(200);
+  await page.getByRole('textbox', { name: '年龄', exact: true }).fill('25');
+  await settle(page);
+  const count = diagnostics.requests.length;
+  await page.getByRole('button', { name: '收起为贴顶刘海' }).click();
+  await expectNotchGeometry(page, 'compact');
+  await page.clock.fastForward(120_000);
+  expect(diagnostics.requests).toHaveLength(count);
+  try {
+    await context.setOffline(true);
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+    await context.setOffline(false);
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
+    await settle(page);
+    expect(diagnostics.requests, 'The actual retained form cannot refetch through its own reconnect observer').toHaveLength(count);
+    await page.getByRole('button', { name: /^速览运气通/ }).press('Enter');
+    await expectNotchGeometry(page, 'preview');
+    expect(diagnostics.requests).toHaveLength(count);
+    const wakeResponsePromise = page.waitForResponse(response => response.request().method() === 'GET'
+      && new URL(response.url()).pathname === '/api/v1/yunqi/current');
+    await page.getByRole('button', { name: /^展开运气通/ }).press('Enter');
+    const wakeResponse = await wakeResponsePromise;
+    expect(wakeResponse.status()).toBe(200);
+    await expect(page.getByRole('textbox', { name: '年龄', exact: true })).toHaveValue('25');
+    await settle(page);
+    expect(diagnostics.requests.slice(count)).toEqual([
+      { method: 'GET', url: wakeResponse.url(), body: null },
+    ]);
+  } finally {
+    await context.setOffline(false);
+  }
 });
 
 for (const [path, title] of [

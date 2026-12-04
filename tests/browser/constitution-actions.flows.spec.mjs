@@ -420,6 +420,8 @@ for (const embedded of [false, true]) {
       expect(await actions.evaluate(element => element.previousElementSibling.matches('.panel-shell__content') && element.nextElementSibling.matches('.panel-shell__footer'))).toBe(true);
       const backToTop = page.getByRole('button', { name: '返回顶部', exact: true });
       await expect(backToTop).toBeInViewport({ ratio: 1 });
+      // Visibility can be reached while the return-to-top reveal is still in flight.
+      await waitForAnimations(page);
       const backBox = await backToTop.boundingBox();
       expect(backBox.y + backBox.height).toBeLessThanOrEqual((await actions.boundingBox()).y - 20);
       await result.getByText('本次对照快照与候选区间', { exact: true }).focus();

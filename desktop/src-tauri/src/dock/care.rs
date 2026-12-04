@@ -97,9 +97,15 @@ struct Care {
 
 thread_local! {
     static CARE: RefCell<Option<Care>> = const { RefCell::new(None) };
+    #[cfg(test)]
+    static TEST_LOCAL_TIME: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 fn local_time() -> Option<String> {
+    #[cfg(test)]
+    if let Some(now) = TEST_LOCAL_TIME.with_borrow(Clone::clone) {
+        return Some(now);
+    }
     // The isolated Windows geometry harness can advance only this clock.
     #[cfg(feature = "notch-care-verification")]
     if let Some(path) = std::env::var_os("YUNQI_TEST_CARE_CLOCK") {
@@ -158,6 +164,19 @@ pub(super) fn dismiss(hwnd: HWND) {
     if settled_compact(hwnd) {
         notify(Signal::Cancel);
     }
+}
+
+pub(super) fn clock_changed(hwnd: HWND) {
+    if let Some(now) = local_time() {
+        CARE.with_borrow_mut(|care| {
+            if let Some(care) = care {
+                // Record the correction in the message turn. The next poll may
+                // already belong to the next shichen and must not postpone it.
+                care.schedule.observe(&now);
+            }
+        });
+    }
+    dismiss(hwnd);
 }
 
 pub(super) fn stop(hwnd: HWND) {
@@ -271,6 +290,87 @@ pub fn claim(hwnd: HWND) -> Option<Offer> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows_sys::Win32::UI::{
+        Shell::SetWindowSubclass,
+        WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, SendMessageW, HWND_MESSAGE, WM_TIMECHANGE, WM_TIMER,
+        },
+    };
+
+    struct NativeSchedule(HWND);
+
+    impl NativeSchedule {
+        fn new(now: &str) -> Self {
+            TEST_LOCAL_TIME.set(Some(now.to_owned()));
+            let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+            let hwnd = unsafe {
+                CreateWindowExW(
+                    0,
+                    class.as_ptr(),
+                    class.as_ptr(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    HWND_MESSAGE,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null(),
+                )
+            };
+            assert!(!hwnd.is_null(), "create isolated message-only window");
+            let window = Self(hwnd);
+            assert_ne!(
+                unsafe { SetWindowSubclass(hwnd, Some(super::super::messages), 1, 0) },
+                0,
+                "install the real dock message handler"
+            );
+            start(hwnd, |_| {});
+            window
+        }
+
+        fn send(&self, now: &str, message: u32, timer: usize) {
+            TEST_LOCAL_TIME.set(Some(now.to_owned()));
+            unsafe { SendMessageW(self.0, message, timer, 0) };
+        }
+    }
+
+    impl Drop for NativeSchedule {
+        fn drop(&mut self) {
+            unsafe { DestroyWindow(self.0) };
+            CARE.take();
+            TEST_LOCAL_TIME.set(None);
+        }
+    }
+
+    #[test]
+    fn native_timechange_records_correction_before_a_delayed_poll_crosses_shichen() {
+        for (corrected, next_poll) in [
+            ("2026-12-04T10:30:00+08:00", "2026-12-04T10:30:15+08:00"),
+            ("2026-12-04T10:59:58+08:00", "2026-12-04T11:00:08+08:00"),
+        ] {
+            let window = NativeSchedule::new("2026-12-05T10:00:00+08:00");
+            window.send(corrected, WM_TIMECHANGE, 0);
+            window.send(next_poll, WM_TIMER, TIMER);
+            CARE.with_borrow_mut(|care| {
+                let schedule = &mut care.as_mut().unwrap().schedule;
+                assert!(
+                    schedule.claim("2026-12-04T11:02:00+08:00".into()).is_some(),
+                    "the next shichen after correction at {corrected} must be eligible"
+                );
+                assert!(schedule.claim("2026-12-04T11:03:00+08:00".into()).is_none());
+            });
+            // A subsequent real time-change message keeps the claimed identity.
+            window.send("2026-12-04T10:59:58+08:00", WM_TIMECHANGE, 0);
+            window.send("2026-12-04T11:00:08+08:00", WM_TIMER, TIMER);
+            CARE.with_borrow_mut(|care| {
+                let schedule = &mut care.as_mut().unwrap().schedule;
+                assert!(schedule.claim("2026-12-04T11:02:00+08:00".into()).is_none());
+                assert!(schedule.claim("2026-12-04T13:02:00+08:00".into()).is_some());
+            });
+        }
+    }
 
     #[test]
     fn windows_begin_at_minute_two_and_end_at_minute_eight_for_all_twelve_hours() {

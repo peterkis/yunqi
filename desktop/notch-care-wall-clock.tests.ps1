@@ -9,6 +9,13 @@ function Check([bool]$condition,[string]$message){
 function Plan([string]$now,[string]$started='2026-12-04T10:00:00+08:00'){
  Get-NotchCareWallClockPlan -Now ([DateTimeOffset]::Parse($now)) -StartedAt ([DateTimeOffset]::Parse($started))
 }
+$beforeEligibility=Plan '2026-12-04T13:00:00+08:00'
+Check ($beforeEligibility.status -eq 'RUN') 'an initial sample starts before the process can claim this shichen'
+$repeatAfterSuccess=Plan '2026-12-04T13:04:00+08:00'
+Check ($repeatAfterSuccess.status -eq 'NOT_RUN' -and $repeatAfterSuccess.timeoutMs -eq 0) 'rerunning the same process after a successful 13:02 offer cannot wait for an already claimed slot'
+$beforeSetup=Plan '2026-12-04T13:01:59+08:00'
+$afterSetup=Plan '2026-12-04T13:02:00+08:00'
+Check ($beforeSetup.status -eq 'RUN' -and $afterSetup.status -eq 'NOT_RUN') 'setup crossing first eligibility must stop rather than sample a potentially claimed slot'
 $noon=Plan '2026-12-04T12:00:00+08:00'
 Check ($noon.status -eq 'NOT_RUN' -and $noon.timeoutMs -eq 0) '12:00 does not fail a 210-second wait before the next legal slot'
 Check ($noon.nextRunAt.StartsWith('2026-12-04T13:00:00') -and $noon.eligibleAt.StartsWith('2026-12-04T13:02:00')) '12:00 reports the next run and eligible times'
@@ -16,13 +23,12 @@ Check ((Plan '2026-12-04T12:59:59+08:00').status -eq 'NOT_RUN') 'the sampling ad
 foreach($case in @(
  @('2026-12-04T13:00:00+08:00',165000),
  @('2026-12-04T13:01:59+08:00',46000),
- @('2026-12-04T13:02:00+08:00',45000),
- @('2026-12-04T13:05:59+08:00',45000)
+ @('2026-12-04T13:01:59.999+08:00',45001)
 )){
  $plan=Plan $case[0]
  Check ($plan.status -eq 'RUN' -and $plan.timeoutMs -eq $case[1]) "admitted sample has a deadline after eligibility: $($case[0])"
 }
-foreach($time in @('2026-12-04T13:06:00+08:00','2026-12-04T13:08:00+08:00')){
+foreach($time in @('2026-12-04T13:02:00+08:00','2026-12-04T13:04:00+08:00','2026-12-04T13:05:59+08:00','2026-12-04T13:06:00+08:00','2026-12-04T13:08:00+08:00')){
  $plan=Plan $time
  Check ($plan.status -eq 'NOT_RUN' -and $plan.nextRunAt.StartsWith('2026-12-04T15:00:00')) "late sampling is NOT_RUN: $time"
 }

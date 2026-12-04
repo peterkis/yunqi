@@ -414,7 +414,8 @@ if($Phase -eq 'NotchCare'){
    [Probe]::PlaceBeneath($back.Handle,$hwnd)
    Require ([Probe]::Hit($center,$canvas.T+(Px 4)) -eq $hwnd) 'the starting notch is above the backdrop'
    $foreground=[Probe]::GetForegroundWindow()
-   # Setup may have crossed the admission boundary; recheck before sampling.
+   # Setup must finish before the first possible claim, including repeated runs.
+   # Crossing minute two is NOT_RUN because this process may have claimed already.
    if($UseWallClock){SetCareWallClockBudget -RestorePanel}
    NativeCareFrames '2026-12-04T11:03:00+08:00'
    Ui care-settled
