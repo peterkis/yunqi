@@ -13,12 +13,15 @@ test('the fixed title blurs real scrolling content, keeps its actions sharp and 
   const fixed = await header.boundingBox();
   const scrollLimit = () => main.evaluate(n => n.scrollHeight - n.clientHeight);
   const limit = await scrollLimit();
+  const footerHeight = await shell.locator(':scope > .panel-shell__footer').evaluate(node => node.getBoundingClientRect().height);
   expect(await glass()).toBe('0');
   await main.hover();
   await page.mouse.wheel(0, 24);
   await expect(shell).toHaveAttribute('data-header-glass', '');
   await expect.poll(glass).toBe('1');
-  expect(await scrollLimit()).toBe(limit);
+  await expect(shell).toHaveAttribute('data-footer-hidden', '');
+  // Scrolling releases the footer's measured flex space without moving content.
+  expect(await scrollLimit()).toBe(limit - footerHeight);
   expect((await overview.boundingBox()).y).toBeCloseTo(top.y - 24, 0);
   expect((await main.boundingBox()).y).toBe(fixed.y);
   expect(await header.boundingBox()).toEqual(fixed);
@@ -50,13 +53,23 @@ test('the fixed title blurs real scrolling content, keeps its actions sharp and 
     await disableBlur.evaluate(n => n.remove());
     await stripe.evaluate(n => n.remove());
   }
+  const themedHiddenLimit = await scrollLimit();
   await page.emulateMedia({ forcedColors: 'active' });
   expect(await header.evaluate(n => getComputedStyle(n, '::before').backdropFilter)).toBe('none');
+  // Forced colors may alter content borders; compare restoration within this mode.
+  const contrastHiddenLimit = await scrollLimit();
+  const contrastFooterHeight = await shell.locator(':scope > .panel-shell__footer').evaluate(node => node.getBoundingClientRect().height);
   await main.evaluate(n => { n.scrollTop = 0; });
   await expect(shell).not.toHaveAttribute('data-header-glass', '');
   await expect.poll(glass).toBe('0');
+  await expect(shell).not.toHaveAttribute('data-footer-hidden', '');
+  const restoredLimit = await scrollLimit();
+  expect(restoredLimit).toBe(contrastHiddenLimit + contrastFooterHeight);
   expect((await overview.boundingBox()).y).toBe(top.y);
   expect(await header.boundingBox()).toEqual(fixed);
+  await testInfo.attach('footer-scroll-limits', { body: JSON.stringify({
+    initialLimit: limit, footerHeight, themedHiddenLimit, contrastHiddenLimit, contrastFooterHeight, restoredLimit,
+  }, null, 2), contentType: 'application/json' });
 });
 
 test('a scrolled page snapshot stays below the fixed title throughout forward and return transitions', async ({ page, motionMode }) => {
@@ -95,4 +108,45 @@ test('a scrolled page snapshot stays below the fixed title throughout forward an
       ['workbench-slide-in', 'workbench-slide-out'].includes(a.animationName)).forEach(a => a.finish()));
     await waitForAnimations(page);
   }
+});
+
+test('restoring the panel preserves nested classics reading height and keeps the footer hidden', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await page.goto('/yunqi/current/classics');
+  await page.getByRole('button', { name: '全年', exact: true }).click();
+  const reader = page.getByRole('region', { name: '全年原文', exact: true });
+  await expect(reader).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await waitForAnimations(page);
+  const shell = page.locator('.panel-shell');
+  const main = page.getByRole('main');
+  const footer = shell.locator(':scope > .panel-shell__footer');
+  await reader.evaluate(node => { node.scrollTop = 120; });
+  await expect(shell).toHaveAttribute('data-footer-hidden', '');
+  const measure = () => reader.evaluate(node => ({ top: node.scrollTop, height: node.clientHeight }));
+  const before = await measure();
+  expect(before.top).toBeGreaterThan(3);
+  expect(await main.evaluate(node => node.scrollTop)).toBe(0);
+
+  await page.getByRole('button', { name: '收起为贴顶刘海', exact: true }).press('Enter');
+  await expect(shell).toBeHidden();
+  const compact = page.getByRole('button', { name: /^速览运气通/ });
+  await expect(compact).toBeFocused();
+  await compact.press('Enter');
+  await page.getByRole('button', { name: /^展开运气通/ }).press('Enter');
+  await expect(page.locator('.panel-viewport')).toHaveAttribute('data-panel-phase', 'expanded');
+  await waitForAnimations(page);
+  await expect(shell).toHaveAttribute('data-footer-hidden', '');
+  await expect(footer).toHaveAttribute('inert', '');
+  const after = await measure();
+  expect(after).toEqual(before);
+  expect(await main.evaluate(node => node.scrollTop)).toBe(0);
+  await main.evaluate(node => node.dispatchEvent(new Event('scroll')));
+  await expect(footer).toHaveAttribute('inert', '');
+  await reader.evaluate(node => { node.scrollTop = 0; });
+  await expect(shell).not.toHaveAttribute('data-footer-hidden', '');
+  await expect(footer).not.toHaveAttribute('inert', '');
+  await testInfo.attach('nested-reader-collapse-restoration', {
+    body: JSON.stringify({ before, after }, null, 2), contentType: 'application/json',
+  });
 });

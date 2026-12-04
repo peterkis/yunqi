@@ -90,6 +90,34 @@ describe('notch care from the desktop host', () => {
     expect(view.unlisten).toHaveBeenCalledOnce();
   });
 
+  it('accepts unseen slots after a clock rollback while rejecting every already presented slot', async () => {
+    const futureOffer = { slotId: '2026-12-05T13', localTime: '2026-12-05T13:04:00+08:00' };
+    const nextOffer = { slotId: '2026-12-04T13', localTime: '2026-12-04T13:04:00+08:00' };
+    const claim = vi.fn<DesktopNotchCare['claim']>()
+      .mockResolvedValueOnce(futureOffer)
+      .mockResolvedValueOnce(offer)
+      .mockResolvedValueOnce(futureOffer)
+      .mockResolvedValueOnce(offer)
+      .mockResolvedValueOnce(nextOffer);
+    const view = mount(claim);
+    await advance(0);
+    expect(view.result.current.notice?.phase).toBe('showing');
+    act(() => { view.result.current.dismiss(); view.result.current.onSettled('compact'); });
+
+    await act(async () => view.signal('ready'));
+    expect(view.result.current.notice?.shichen.label).toBe('午时');
+    expect(view.result.current.notice?.phase).toBe('showing');
+    act(() => { view.result.current.dismiss(); view.result.current.onSettled('compact'); });
+
+    await act(async () => view.signal('ready'));
+    expect(view.result.current.notice).toBeUndefined();
+    await act(async () => view.signal('ready'));
+    expect(view.result.current.notice).toBeUndefined();
+    await act(async () => view.signal('ready'));
+    expect(view.result.current.notice?.phase).toBe('showing');
+    expect(claim).toHaveBeenCalledTimes(5);
+  });
+
   it('ignores duplicate offers, active previews and native window exit', async () => {
     const view = mount();
     await advance(0);

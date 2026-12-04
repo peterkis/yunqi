@@ -2,6 +2,7 @@
 use serde::Serialize;
 use std::{
     cell::RefCell,
+    collections::HashSet,
     mem::size_of,
     rc::Rc,
     time::{Duration, Instant},
@@ -43,32 +44,46 @@ pub struct Offer {
 #[derive(Default)]
 struct Schedule {
     enabled_hour: String,
-    claimed_hour: String,
+    observed_time: String,
+    claimed_hours: HashSet<String>,
 }
 
 impl Schedule {
     fn enable(&mut self, local_time: &str) {
         self.enabled_hour = local_time.get(..13).unwrap_or_default().to_owned();
+        local_time.clone_into(&mut self.observed_time);
     }
 
-    fn available<'a>(&self, local_time: &'a str) -> Option<&'a str> {
+    fn observe(&mut self, local_time: &str) {
+        if local_time < self.observed_time.as_str() {
+            // A corrected wall clock starts a new waiting period, as enabling
+            // does: do not backfill the current shichen or forget real claims.
+            self.enable(local_time);
+        } else {
+            local_time.clone_into(&mut self.observed_time);
+        }
+    }
+
+    fn available<'a>(&mut self, local_time: &'a str) -> Option<&'a str> {
         let slot = local_time.get(..13)?;
         let hour: u8 = local_time.get(11..13)?.parse().ok()?;
         let minute: u8 = local_time.get(14..16)?.parse().ok()?;
+        self.observe(local_time);
         // Only the first few minutes of each odd hour are eligible. An hour
         // key includes the Beijing date, so midnight never creates a second 子时.
         (hour < 24
             && hour % 2 == 1
             && (2..8).contains(&minute)
             && slot > self.enabled_hour.as_str()
-            && slot > self.claimed_hour.as_str())
+            && !self.claimed_hours.contains(slot))
         .then_some(slot)
     }
 
     fn claim(&mut self, local_time: String) -> Option<Offer> {
-        self.claimed_hour = self.available(&local_time)?.to_owned();
+        let slot_id = self.available(&local_time)?.to_owned();
+        self.claimed_hours.insert(slot_id.clone());
         Some(Offer {
-            slot_id: self.claimed_hour.clone(),
+            slot_id,
             local_time,
         })
     }
@@ -203,8 +218,8 @@ fn pointer_outside_care(hwnd: HWND) -> bool {
 }
 
 fn can_offer(hwnd: HWND, now: &str) -> bool {
-    CARE.with_borrow(|care| {
-        care.as_ref()
+    CARE.with_borrow_mut(|care| {
+        care.as_mut()
             .is_some_and(|care| care.claimed_at.is_none() && care.schedule.available(now).is_some())
     }) && desktop_allows_notice()
         && input_is_idle()
@@ -215,7 +230,16 @@ pub(super) fn tick(hwnd: HWND) {
     if !super::notch_care_enabled() {
         return;
     }
-    let active = CARE.with_borrow(|care| care.as_ref().and_then(|care| care.claimed_at));
+    let now = local_time();
+    let active = CARE.with_borrow_mut(|care| {
+        let care = care.as_mut()?;
+        // Observe while expanded, busy or hidden too, so clock correction is
+        // not deferred until a later eligible window happens to become idle.
+        if let Some(now) = now.as_deref() {
+            care.schedule.observe(now);
+        }
+        care.claimed_at
+    });
     if let Some(claimed) = active {
         if !window_visible(hwnd)
             || !desktop_allows_notice()
@@ -223,7 +247,7 @@ pub(super) fn tick(hwnd: HWND) {
         {
             dismiss(hwnd);
         }
-    } else if idle_notch(hwnd) && local_time().is_some_and(|now| can_offer(hwnd, &now)) {
+    } else if idle_notch(hwnd) && now.is_some_and(|now| can_offer(hwnd, &now)) {
         notify(Signal::Ready);
     }
 }
@@ -286,6 +310,47 @@ mod tests {
         assert!(schedule.claim("2026-12-04T23:04:00+08:00".into()).is_none());
         assert!(schedule.claim("2026-12-05T01:03:00+08:00".into()).is_some());
         assert!(schedule.claim(offer.local_time).is_none());
+    }
+
+    #[test]
+    fn correcting_a_future_start_date_resumes_at_the_next_shichen() {
+        let mut schedule = Schedule::default();
+        schedule.enable("2026-12-05T10:00:00+08:00");
+        assert!(schedule.available("2026-12-04T10:30:00+08:00").is_none());
+        let offer = schedule.claim("2026-12-04T11:02:00+08:00".into());
+        assert!(
+            offer.is_some(),
+            "the next slot on the corrected date must remain eligible"
+        );
+        assert_eq!(offer.unwrap().slot_id, "2026-12-04T11");
+        assert!(schedule.claim("2026-12-04T13:02:00+08:00".into()).is_some());
+    }
+
+    #[test]
+    fn rollback_deduplicates_claimed_slots_without_blocking_unseen_earlier_slots() {
+        let mut schedule = Schedule::default();
+        schedule.enable("2026-12-04T08:00:00+08:00");
+        assert!(schedule.claim("2026-12-04T09:03:00+08:00".into()).is_some());
+        assert!(schedule.claim("2026-12-05T11:03:00+08:00".into()).is_some());
+        assert!(schedule.available("2026-12-04T10:30:00+08:00").is_none());
+        assert!(schedule.claim("2026-12-04T11:03:00+08:00".into()).is_some());
+
+        // Re-enabling must retain actual claims, including claims on the
+        // previously incorrect date, without imposing a chronological cutoff.
+        schedule.enable("2026-12-04T08:00:00+08:00");
+        assert!(schedule.claim("2026-12-04T09:03:00+08:00".into()).is_none());
+        assert!(schedule.claim("2026-12-04T11:03:00+08:00".into()).is_none());
+        assert!(schedule.claim("2026-12-04T13:03:00+08:00".into()).is_some());
+        assert!(schedule.claim("2026-12-05T11:03:00+08:00".into()).is_none());
+        assert!(schedule.claim("2026-12-05T13:03:00+08:00".into()).is_some());
+    }
+
+    #[test]
+    fn correcting_into_an_open_window_waits_for_the_following_shichen() {
+        let mut schedule = Schedule::default();
+        schedule.enable("2026-12-05T10:00:00+08:00");
+        assert!(schedule.claim("2026-12-04T11:03:00+08:00".into()).is_none());
+        assert!(schedule.claim("2026-12-04T13:02:00+08:00".into()).is_some());
     }
 
     #[test]

@@ -1088,6 +1088,7 @@ test('GitHub quality-gates workflow contains the required ordered gates', () => 
     'pnpm install --frozen-lockfile',
     'pnpm --filter "@yunqi/workbench..." run build',
     'cargo test --release --locked --manifest-path desktop/src-tauri/Cargo.toml',
+    './desktop/notch-care-wall-clock.tests.ps1',
     'node --test desktop/update-service.test.mjs',
   ]);
   const visit = (node) => {

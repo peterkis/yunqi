@@ -25,6 +25,7 @@ export function AppRoutes() {
   const navigate = useNavigate();
   const birth = useBirthComparison();
   const assessment = birth.result?.comparison;
+  const linkedAssessmentActive = constitutionActive && Boolean(assessment);
   const [answerSession, setAnswerSession] = useState(0);
 
   const [linkedProgress, setLinkedProgress] = useState<ConstitutionSessionProgress>();
@@ -38,7 +39,10 @@ export function AppRoutes() {
   }
   return (
     <>
-    <PanelDaylight watchReferenceClock={birthActive || (constitutionActive && Boolean(assessment))} />
+    <PanelDaylight
+      watchReferenceClock={birthEntry !== null || linkedAssessmentActive}
+      preferReferenceClock={birthActive || linkedAssessmentActive}
+    />
     <RetainedSession active={currentActive}><CurrentYunQiView /></RetainedSession>
     <RetainedSession active={birthActive}>
       <BirthComparisonPage comparison={birth} onAssess={openAssessment}

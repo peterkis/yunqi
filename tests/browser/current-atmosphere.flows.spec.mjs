@@ -268,6 +268,61 @@ test('skylight follows real snapshots across Beijing time-of-day boundaries with
   await expectFusionLoops(page, testInfo, 'fusion-live-circadian');
 });
 
+test('a direct birth classics entry stays query-free while foreground time advances', async ({ page, diagnostics }) => {
+  await page.clock.install();
+  await page.goto('/yunqi/birth/classics');
+  await expect(page.getByText('本页尚无出生对照，请先填写出生资料。')).toBeVisible();
+  const businessRequests = () => diagnostics.requests.filter(request =>
+    new URL(request.url).pathname.startsWith('/api/v1/'));
+  expect(businessRequests()).toHaveLength(0);
+  await page.clock.fastForward(120_000);
+  expect(businessRequests()).toHaveLength(0);
+
+  // The input route still acquires the reference date when actually opened.
+  const reference = page.waitForResponse(response => response.url().endsWith('/api/v1/yunqi/current'));
+  await page.getByRole('button', { name: '返回出生输入' }).click();
+  expect((await reference).status()).toBe(200);
+  await expect(page.getByRole('textbox', { name: '年龄', exact: true })).toBeVisible();
+  expect(businessRequests().filter(request => request.url.endsWith('/api/v1/yunqi/current'))).toHaveLength(1);
+});
+
+test('birth skylight keeps its reference clock when an earlier teaching response arrives late', async ({ page }) => {
+  const earlier = '2026-12-04T10:59:59+08:00';
+  const current = '2026-12-04T11:00:00+08:00';
+  await routeBirthClock(page, { current });
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  let fetched;
+  const ready = new Promise(resolve => { fetched = resolve; });
+  await page.route('**/api/v1/yunqi/learning/current', async route => {
+    const response = await route.fetch({
+      url: new URL('/api/v1/yunqi/learning/calculate', route.request().url()).href,
+      method: 'POST',
+      postData: { dateTime: earlier },
+    });
+    expect(response.status()).toBe(200);
+    fetched((await response.json()).data.facts.input.localTime);
+    await gate;
+    await route.fulfill({ response });
+  });
+  try {
+    await page.goto('/yunqi/current');
+    expect(await ready).toBe(earlier);
+    const reference = page.waitForResponse(response => response.url().endsWith('/api/v1/yunqi/current'));
+    await page.getByRole('link', { name: '先天对照', exact: true }).click();
+    expect((await (await reference).json()).data.input.localTime).toBe(current);
+    const daylight = page.getByRole('main').locator(':scope > [data-panel-tint]');
+    await expect(daylight).toHaveAttribute('data-panel-tint', 'noon');
+    release();
+    // Wait for the retained current view to render the delayed real payload.
+    // A response event alone precedes React's cache notification and is too early.
+    await expect(page.locator('.current-technical time').first()).toHaveAttribute('datetime', earlier);
+    await expect(daylight).toHaveAttribute('data-panel-tint', 'noon');
+  } finally {
+    release();
+  }
+});
+
 test('all three tabs share the live Beijing skylight across the title and content', async ({ page, diagnostics }) => {
   await page.clock.install();
   const clock = { current: '2026-11-23T10:59:59+08:00' };

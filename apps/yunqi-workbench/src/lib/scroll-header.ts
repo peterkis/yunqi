@@ -3,7 +3,13 @@ export const BACK_TO_TOP_REVEAL_PX = 240;
 
 function syncScrollFooter(main: HTMLElement, scrollTop: number) {
   const shell = main.parentElement;
-  if (!shell || (scrollTop > 0 && scrollTop <= FOOTER_HIDE_SCROLL_PX)) return;
+  if (!shell) return;
+  // The outer scrollport can stay at the top while a visible reader keeps its
+  // position across collapse or navigation. Hidden retained readers do not count.
+  for (const reader of main.querySelectorAll<HTMLElement>('[data-panel-scroll]')) {
+    if (!reader.closest('[hidden]')) scrollTop = Math.max(scrollTop, reader.scrollTop);
+  }
+  if (scrollTop > 0 && scrollTop <= FOOTER_HIDE_SCROLL_PX) return;
   const hidden = scrollTop > FOOTER_HIDE_SCROLL_PX;
   if (shell.hasAttribute('data-footer-hidden') === hidden) return;
   shell.toggleAttribute('data-footer-hidden', hidden);

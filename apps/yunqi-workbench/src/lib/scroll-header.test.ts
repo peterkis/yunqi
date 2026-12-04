@@ -85,6 +85,69 @@ it('hides the footer beyond three pixels and only restores it at the top', () =>
   detach();
 });
 
+it('keeps the footer hidden when the panel reattaches with a restored nested reading position', () => {
+  document.body.innerHTML = '<section><nav></nav><main><div data-panel-scroll></div></main><footer class="panel-shell__footer"></footer></section>';
+  const main = document.querySelector('main')!;
+  const navigation = document.querySelector('nav')!;
+  const reading = main.querySelector<HTMLElement>('[data-panel-scroll]')!;
+  const footer = document.querySelector('footer')!;
+  const detach = attachScrollHeader(main, navigation);
+  reading.scrollTop = 300;
+  reading.dispatchEvent(new Event('scroll'));
+  expect(footer).toHaveAttribute('inert');
+  detach();
+
+  const detachRestored = attachScrollHeader(main, navigation);
+  expect(main.scrollTop).toBe(0);
+  expect(reading.scrollTop).toBe(300);
+  expect(main.parentElement).toHaveAttribute('data-footer-hidden');
+  expect(footer).toHaveAttribute('inert');
+  expect(main.parentElement).not.toHaveAttribute('data-header-glass');
+  expect(main).not.toHaveAttribute('data-back-to-top-clearance');
+  detachRestored();
+});
+
+it('includes the visible reading position when the outer scrollport returns to the top', () => {
+  document.body.innerHTML = '<section><nav></nav><main><div data-panel-scroll></div></main><footer class="panel-shell__footer"></footer></section>';
+  const main = document.querySelector('main')!;
+  const reading = main.querySelector<HTMLElement>('[data-panel-scroll]')!;
+  const footer = document.querySelector('footer')!;
+  const detach = attachScrollHeader(main, document.querySelector('nav')!);
+  reading.scrollTop = 40;
+  reading.dispatchEvent(new Event('scroll'));
+  main.scrollTop = 20;
+  main.dispatchEvent(new Event('scroll'));
+  main.scrollTop = 0;
+  main.dispatchEvent(new Event('scroll'));
+  expect(footer).toHaveAttribute('inert');
+  expect(main.parentElement).not.toHaveAttribute('data-header-glass');
+  reading.scrollTop = 0;
+  reading.dispatchEvent(new Event('scroll'));
+  expect(footer).not.toHaveAttribute('inert');
+  detach();
+});
+
+it('ignores preserved reading positions inside hidden retained views', () => {
+  document.body.innerHTML = '<section><nav></nav><main><div data-panel-scroll></div><div hidden><div data-panel-scroll></div></div></main><footer class="panel-shell__footer"></footer></section>';
+  const main = document.querySelector('main')!;
+  const [reading, retained] = main.querySelectorAll<HTMLElement>('[data-panel-scroll]');
+  const footer = document.querySelector('footer')!;
+  retained!.scrollTop = 400;
+  const detach = attachScrollHeader(main, document.querySelector('nav')!);
+  expect(footer).not.toHaveAttribute('inert');
+  retained!.dispatchEvent(new Event('scroll'));
+  expect(footer).not.toHaveAttribute('inert');
+  reading!.scrollTop = 40;
+  reading!.dispatchEvent(new Event('scroll'));
+  expect(footer).toHaveAttribute('inert');
+  reading!.scrollTop = 0;
+  reading!.dispatchEvent(new Event('scroll'));
+  expect(footer).not.toHaveAttribute('inert');
+  main.dispatchEvent(new Event('scroll'));
+  expect(footer).not.toHaveAttribute('inert');
+  detach();
+});
+
 it('tracks only presses in the native scrollbar gutter and clears the drag on interruption', () => {
   document.body.innerHTML = '<section><nav></nav><main><div data-panel-scroll></div></main></section>';
   const main = document.querySelector('main')!;

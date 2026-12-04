@@ -106,5 +106,9 @@ jobs:
       - name: Compile and test the Windows Tauri host
         run: cargo test --release --locked --manifest-path desktop/src-tauri/Cargo.toml
 
+      - name: Test native care wall-clock acceptance windows
+        shell: powershell
+        run: ./desktop/notch-care-wall-clock.tests.ps1
+
       - name: Test the intranet update service
         run: node --test desktop/update-service.test.mjs

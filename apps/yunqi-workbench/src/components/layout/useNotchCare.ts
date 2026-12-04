@@ -23,7 +23,7 @@ export function useNotchCare(source: DesktopNotchCare | undefined, buttonRef: Re
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const deadline = useRef<number | undefined>(undefined);
   const remaining = useRef(0);
-  const lastSlot = useRef('');
+  const presentedSlots = useRef(new Set<string>());
   const generation = useRef(0);
 
   const present = useCallback((next: Notice | undefined) => {
@@ -84,10 +84,10 @@ export function useNotchCare(source: DesktopNotchCare | undefined, buttonRef: Re
       const version = generation.current;
       try {
         const offer = await source.claim();
-        if (!offer || offer.slotId <= lastSlot.current || version !== generation.current || !canClaim()) return;
+        if (!offer || presentedSlots.current.has(offer.slotId) || version !== generation.current || !canClaim()) return;
         const shichen = shichenForLocalTime(offer.localTime);
         if (!shichen) return;
-        lastSlot.current = offer.slotId;
+        presentedSlots.current.add(offer.slotId);
         remaining.current = DWELL_MS;
         present({ shichen, phase: 'showing' });
       } catch { /* A later native availability signal can try again. */ }

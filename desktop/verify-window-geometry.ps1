@@ -6,6 +6,23 @@ param(
 $ErrorActionPreference='Stop'
 $out=$env:YUNQI_TEST_EVIDENCE
 $exe = if ($env:YUNQI_TEST_EXE) { (Resolve-Path $env:YUNQI_TEST_EXE).Path } else { (Resolve-Path (Join-Path $PSScriptRoot 'src-tauri/target/release/yunqi-sidebar.exe')).Path }
+if($Phase -eq 'NotchCare' -and $UseWallClock){
+ . (Join-Path $PSScriptRoot 'notch-care-wall-clock.ps1')
+ $wallClockProcess=@(Get-Process -Name yunqi-sidebar -ErrorAction SilentlyContinue | Where-Object Path -eq $exe)
+ if($wallClockProcess.Count -ne 1){throw 'Wall-clock acceptance needs exactly one isolated process at YUNQI_TEST_EXE'}
+ function SetCareWallClockBudget([switch]$RestorePanel){
+   $plan=Get-NotchCareWallClockPlan -Now ([DateTimeOffset]::Now) -StartedAt ([DateTimeOffset]$wallClockProcess[0].StartTime)
+   $plan | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out 'care-wall-clock-plan.json')
+   if($plan.status -eq 'NOT_RUN'){
+     if($RestorePanel){Ui expand}
+     Write-Output "NOT_RUN NotchCare -UseWallClock: $($plan.reason) Next run: $($plan.nextRunAt); eligible: $($plan.eligibleAt)"
+     exit 0
+   }
+   $script:careWallClockTimeout=$plan.timeoutMs
+ }
+ # Reject an ineligible invocation before connecting to or moving the window.
+ SetCareWallClockBudget
+}
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing -TypeDefinition @'
 using System;
@@ -351,7 +368,7 @@ if($Phase -eq 'NotchCare'){
    $frames=[Collections.Generic.List[object]]::new()
    $lastWidth=0
    $start=[Diagnostics.Stopwatch]::StartNew()
-   $timeout=if($UseWallClock){210000}else{23000}
+   $timeout=if($UseWallClock){$careWallClockTimeout}else{23000}
    try {
      if(!$UseWallClock){SetCareClock $time}
      do {
@@ -397,6 +414,8 @@ if($Phase -eq 'NotchCare'){
    [Probe]::PlaceBeneath($back.Handle,$hwnd)
    Require ([Probe]::Hit($center,$canvas.T+(Px 4)) -eq $hwnd) 'the starting notch is above the backdrop'
    $foreground=[Probe]::GetForegroundWindow()
+   # Setup may have crossed the admission boundary; recheck before sampling.
+   if($UseWallClock){SetCareWallClockBudget -RestorePanel}
    NativeCareFrames '2026-12-04T11:03:00+08:00'
    Ui care-settled
    Require ([Probe]::GetForegroundWindow() -eq $foreground) 'automatic care does not activate the notch'
