@@ -1,3 +1,32 @@
+# Reject incomplete or stale IPC evidence before using any raster coordinates.
+function Test-NotchCareTerminal($Snapshot,[int]$ProcessId,[long]$BaselineEpoch) {
+ function IsFiniteNumber($value) {
+   return (($value -is [int] -or $value -is [long] -or $value -is [double] -or $value -is [decimal]) -and
+     ![double]::IsNaN([double]$value) -and ![double]::IsInfinity([double]$value))
+ }
+ function IsSafeInteger($value) {
+   return ((IsFiniteNumber $value) -and $value -ge 0 -and $value -le 9007199254740991 -and [Math]::Truncate([double]$value) -eq $value)
+ }
+ if($Snapshot -isnot [pscustomobject] -or !(IsSafeInteger $Snapshot.processId) -or $Snapshot.processId -ne $ProcessId -or
+   $Snapshot.claimed -isnot [bool] -or !$Snapshot.claimed -or $Snapshot.enabledHour -isnot [string]){return $false}
+ $enabled=[datetime]::MinValue
+ if(![datetime]::TryParseExact($Snapshot.enabledHour,"yyyy-MM-dd'T'HH",[Globalization.CultureInfo]::InvariantCulture,
+   [Globalization.DateTimeStyles]::None,[ref]$enabled)){return $false}
+ $frame=$Snapshot.frame
+ if($frame -isnot [pscustomobject] -or !(IsSafeInteger $frame.epoch) -or $frame.epoch -le $BaselineEpoch -or
+   !(IsSafeInteger $frame.sequence) -or $frame.sequence -le 0 -or $frame.commit -isnot [bool] -or !$frame.commit -or
+   $frame.settledCompact -isnot [bool] -or $frame.settledCompact){return $false}
+ $shape=$frame.shape
+ if($shape -isnot [pscustomobject] -or !(IsFiniteNumber $shape.width) -or $shape.width -ne 372 -or
+   !(IsFiniteNumber $shape.height) -or $shape.height -ne 36 -or !(IsFiniteNumber $shape.radius) -or $shape.radius -ne 18 -or
+   $shape.points -isnot [array] -or $shape.points.Count -lt 3 -or $shape.points.Count -gt 256){return $false}
+ foreach($point in $shape.points) {
+   if($point -isnot [array] -or $point.Count -ne 2 -or !(IsFiniteNumber $point[0]) -or !(IsFiniteNumber $point[1]) -or
+     $point[0] -lt -10.01 -or $point[0] -gt 382.01 -or $point[1] -lt -0.01 -or $point[1] -gt 36.01){return $false}
+ }
+ return $true
+}
+
 # Exact raster oracle for an owner-confirmed terminal notch frame.
 # Use 25 independent polygon translations, unlike the host's separable dilation.
 Add-Type -TypeDefinition @'

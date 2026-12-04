@@ -423,8 +423,9 @@ if($Phase -eq 'NotchCare'){
        [Windows.Forms.Application]::DoEvents()
        Start-Sleep -Milliseconds 8
      }while($start.ElapsedMilliseconds -lt $timeout)
-     Require (Test-Path -LiteralPath $resultPath) 'the host accepted a fresh terminal care frame'
+     if(!(Test-Path -LiteralPath $resultPath)){throw 'No accepted native care terminal evidence arrived before the deadline'}
      $terminal=Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json
+     Require (Test-NotchCareTerminal $terminal $proc.Id $baseline.frame.epoch) 'the host accepted a fresh terminal care frame'
      $coordinates=[double[]]@($terminal.frame.shape.points | ForEach-Object {$_[0]; $_[1]})
      $raster=[NotchCareRaster]::VerifyWindow($hwnd,$coordinates,$terminal.frame.shape.width)
      $confirmationPath=Join-Path $out ('care-confirmed-'+[guid]::NewGuid().ToString('N')+'.json')
@@ -434,6 +435,8 @@ if($Phase -eq 'NotchCare'){
        Set-Content -LiteralPath $confirmationRequest -Encoding UTF8
      Ui care-confirm $confirmationRequest
      $confirmed=Get-Content -LiteralPath $confirmationPath -Raw | ConvertFrom-Json
+     Require ((Test-NotchCareTerminal $confirmed $proc.Id $baseline.frame.epoch) -and
+       $confirmed.frame.epoch -eq $terminal.frame.epoch -and $confirmed.frame.sequence -eq $terminal.frame.sequence) 'the same accepted care frame is current after raster verification'
      @{host=$confirmed; signal=$resultPath; confirmation=$confirmationPath; dpi=$dpi; raster=$raster} | ConvertTo-Json -Depth 10 |
        Set-Content -LiteralPath (Join-Path $out 'care-terminal-geometry.json')
      Require $true 'the real native region exactly matches the accepted terminal raster'

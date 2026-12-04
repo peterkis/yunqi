@@ -31,6 +31,45 @@ function Check([bool]$condition,[string]$message){
  $script:passed++
  Write-Output "PASS $message"
 }
+$terminalJson=@{processId=42; enabledHour='2026-12-04T09'; claimed=$true;
+ frame=@{epoch=8; sequence=3; commit=$true; settledCompact=$false; shape=$shape}} | ConvertTo-Json -Depth 10
+Check (Test-NotchCareTerminal ($terminalJson | ConvertFrom-Json) 42 7) 'complete fresh native terminal evidence is accepted'
+$invalid=[ordered]@{
+ 'false terminal signal'={param($v) $false}
+ 'null terminal signal'={param($v) $null}
+ 'true terminal signal'={param($v) $true}
+ 'scalar terminal signal'={param($v) 'ready'}
+ 'another process'={param($v) $v.processId=99; $v}
+ 'string process id'={param($v) $v.processId='42'; $v}
+ 'dismissed native claim'={param($v) $v.claimed=$false; $v}
+ 'string native claim'={param($v) $v.claimed='true'; $v}
+ 'unknown scheduler boundary'={param($v) $v.enabledHour=$null; $v}
+ 'invalid scheduler boundary'={param($v) $v.enabledHour='2026-13-04T09'; $v}
+ 'missing frame'={param($v) $v.frame=$null; $v}
+ 'old epoch'={param($v) $v.frame.epoch=7; $v}
+ 'fractional epoch'={param($v) $v.frame.epoch=8.5; $v}
+ 'unacknowledged sequence'={param($v) $v.frame.sequence=0; $v}
+ 'string sequence'={param($v) $v.frame.sequence='3'; $v}
+ 'prepare frame'={param($v) $v.frame.commit=$false; $v}
+ 'string commit'={param($v) $v.frame.commit='true'; $v}
+ 'compact frame'={param($v) $v.frame.settledCompact=$true; $v}
+ 'missing compact state'={param($v) $v.frame.settledCompact=$null; $v}
+ 'wrong care dimensions'={param($v) $v.frame.shape.width=370; $v}
+ 'string care dimensions'={param($v) $v.frame.shape.width='372'; $v}
+ 'missing coordinates'={param($v) $v.frame.shape.points=$null; $v}
+ 'too few polygon points'={param($v) $v.frame.shape.points=@(@(0,0),@(1,0)); $v}
+ 'invalid coordinate pair'={param($v) $v.frame.shape.points[0]=@(0); $v}
+ 'string coordinate'={param($v) $v.frame.shape.points[0][0]='0'; $v}
+ 'non-finite coordinate'={param($v) $v.frame.shape.points[0][0]=[double]::NaN; $v}
+ 'infinite coordinate'={param($v) $v.frame.shape.points[0][0]=[double]::PositiveInfinity; $v}
+ 'out-of-bounds coordinate'={param($v) $v.frame.shape.points[0][0]=383; $v}
+}
+foreach($case in $invalid.GetEnumerator()) {
+ $candidate=& $case.Value ($terminalJson | ConvertFrom-Json)
+ Check (!(Test-NotchCareTerminal $candidate 42 7)) ("invalid terminal evidence is rejected: "+$case.Key)
+}
+Write-Output "$passed native terminal-schema assertions passed."
+$passed=0
 # Independently measured from the original contour using GetRgnBox and full
 # PtInRegion scans: the geometric 386-DIP top edge is not the raster width.
 foreach($case in @(@(96,386,38),@(120,482,47),@(144,576,56),@(168,674,65),@(192,770,74))){

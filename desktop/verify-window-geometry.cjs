@@ -63,7 +63,10 @@ async function readSettledCare({ baselineEpoch, processId }) {
       !Number.isSafeInteger(frame.sequence) || frame.sequence <= 0 ||
       frame.commit !== true || frame.settledCompact !== false ||
       frame.shape?.width !== 372 || frame.shape.height !== 36 || frame.shape.radius !== 18 ||
-      !visibleCare()) return false;
+      !Array.isArray(frame.shape.points) || frame.shape.points.length < 3 || frame.shape.points.length > 256 ||
+      frame.shape.points.some(point => !Array.isArray(point) || point.length !== 2 ||
+        !point.every(Number.isFinite) || point[0] < -10.01 || point[0] > 382.01 ||
+        point[1] < -0.01 || point[1] > 36.01) || !visibleCare()) return false;
   return snapshot;
 }
 
@@ -75,12 +78,42 @@ async function confirmSettledCare(page, request) {
   return snapshot;
 }
 
+// waitForFunction treats an async predicate's Promise as truthy before it resolves.
+// Await each read here; the same monotonic deadline also bounds a hung native invoke.
+async function captureSettledCare(page, request) {
+  if (!Number.isSafeInteger(request.timeoutMs) || request.timeoutMs <= 0)
+    throw Error('A positive terminal-evidence timeout is required');
+  const deadline = performance.now() + request.timeoutMs;
+  const timedOut = () => Error('Timed out waiting for a fresh accepted native care frame');
+  for (;;) {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) throw timedOut();
+    let timer;
+    let snapshot;
+    try {
+      const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(timedOut()), remaining); });
+      snapshot = await Promise.race([
+        page.evaluate(readSettledCare, { baselineEpoch: request.baselineEpoch, processId: request.processId }),
+        timeout,
+      ]);
+    } finally { clearTimeout(timer); }
+    if (performance.now() >= deadline) throw timedOut();
+    if (snapshot !== false) {
+      if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot))
+        throw Error('Invalid native terminal evidence');
+      writeSnapshot(request.resultPath, snapshot);
+      return snapshot;
+    }
+    await delay(Math.min(100, Math.max(0, deadline - performance.now())));
+  }
+}
+
 function writeSnapshot(path, snapshot) {
   writeFileSync(path + '.partial', JSON.stringify(snapshot, null, 2), 'utf8');
   renameSync(path + '.partial', path);
 }
 
-module.exports = { waitForNotch, watchNotchViewport, checkNotchViewport, readSettledCare, confirmSettledCare };
+module.exports = { waitForNotch, watchNotchViewport, checkNotchViewport, readSettledCare, confirmSettledCare, captureSettledCare };
 
 async function run() {
   const {chromium} = require('playwright-core');
@@ -111,10 +144,7 @@ async function run() {
       if(op==='care-confirm'){
         writeSnapshot(request.resultPath, await confirmSettledCare(page, request));
       }else{
-        const settled = await page.waitForFunction(readSettledCare,
-          { baselineEpoch: request.baselineEpoch, processId: request.processId },
-          { polling: 100, timeout: request.timeoutMs });
-        writeSnapshot(request.resultPath, await settled.jsonValue());
+        await captureSettledCare(page, request);
       }
     }else if(op==='legacy-collapse'){
       await page.getByRole('button',{name:'收起为胶囊条',exact:true}).click();

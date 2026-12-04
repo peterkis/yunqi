@@ -1,6 +1,10 @@
 const { test, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { readSettledCare, confirmSettledCare } = require('./verify-window-geometry.cjs');
+const { mkdtempSync, rmSync, existsSync, readFileSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+const { readSettledCare, confirmSettledCare, captureSettledCare } = require('./verify-window-geometry.cjs');
 const globals = ['window', 'document', 'getComputedStyle', 'innerWidth', 'innerHeight'];
 const original = new Map(globals.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
 afterEach(() => {
@@ -18,7 +22,7 @@ function fixture() {
   };
   const snapshot = { processId: 42, enabledHour: '2026-12-04T12', claimed: true,
     frame: { epoch: 8, sequence: 3, commit: true, settledCompact: false,
-      shape: { width: 372, height: 36, radius: 18, points: [] } } };
+      shape: { width: 372, height: 36, radius: 18, points: [[-7, 0], [379, 0], [372, 36], [0, 36]] } } };
   globalThis.document = { querySelector: () => notch };
   globalThis.window = { __TAURI_INTERNALS__: { invoke: async command => {
     assert.equal(command, 'notch_care_snapshot');
@@ -46,6 +50,11 @@ for (const [name, change] of [
   ['missing scheduler readiness', value => { value.enabledHour = null; }],
   ['native claim already dismissed', value => { value.claimed = false; }],
   ['no accepted frame', value => { value.frame = null; }],
+  ['missing raster coordinates', value => { delete value.frame.shape.points; }],
+  ['empty raster coordinates', value => { value.frame.shape.points = []; }],
+  ['malformed raster pair', value => { value.frame.shape.points[0] = [0]; }],
+  ['non-finite raster coordinate', value => { value.frame.shape.points[0][0] = Infinity; }],
+  ['out-of-bounds raster coordinate', value => { value.frame.shape.points[0][0] = 383; }],
 ]) {
   test('does not settle from ' + name, async () => {
     const { snapshot } = fixture();
@@ -88,4 +97,93 @@ test('the raster confirmation still belongs to the exact current care commit', a
   await assert.rejects(confirmSettledCare(page, expected), /changed or began exiting/);
   snapshot.frame.sequence = 3; notch.dataset.state = 'compact';
   await assert.rejects(confirmSettledCare(page, expected), /changed or began exiting/);
+});
+
+function outputFixture(t, timeoutMs = 1000) {
+  const directory = mkdtempSync(join(tmpdir(), 'yunqi-care-terminal-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  return { ...request, timeoutMs, resultPath: join(directory, 'terminal.json') };
+}
+function noTerminal(output) {
+  assert.equal(existsSync(output.resultPath), false);
+  assert.equal(existsSync(output.resultPath + '.partial'), false);
+}
+function deferred() {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+test('the production capture waits for async false reads and writes only the eventual accepted frame', { timeout: 3000 }, async t => {
+  const { snapshot } = fixture();
+  const output = outputFixture(t);
+  const started = [deferred(), deferred(), deferred()];
+  const response = [deferred(), deferred(), deferred()];
+  let reads = 0;
+  window.__TAURI_INTERNALS__.invoke = async () => {
+    const index = reads++;
+    noTerminal(output);
+    started[index].resolve();
+    return response[index].promise;
+  };
+  const page = { evaluate: (fn, args) => fn(args) };
+  const pending = captureSettledCare(page, output);
+  await started[0].promise;
+  noTerminal(output);
+  response[0].resolve(null);
+  await started[1].promise;
+  noTerminal(output);
+  response[1].resolve({ ...snapshot, claimed: false });
+  await started[2].promise;
+  noTerminal(output);
+  response[2].resolve(snapshot);
+  assert.equal(await pending, snapshot);
+  assert.equal(reads, 3);
+  assert.deepEqual(JSON.parse(readFileSync(output.resultPath, 'utf8')), snapshot);
+  assert.equal(existsSync(output.resultPath + '.partial'), false);
+});
+
+test('an always-false native read exhausts the deadline without a success file', async t => {
+  fixture();
+  const output = outputFixture(t, 180);
+  let reads = 0;
+  window.__TAURI_INTERNALS__.invoke = async () => { reads++; return null; };
+  const page = { evaluate: (fn, args) => fn(args) };
+  await assert.rejects(captureSettledCare(page, output), /Timed out waiting/);
+  assert.ok(reads >= 1);
+  const completedReads = reads;
+  await delay(120);
+  assert.equal(reads, completedReads, 'the timed-out polling loop must stop');
+  noTerminal(output);
+});
+
+test('a hung evaluate is bounded and a late valid frame cannot write after timeout', async t => {
+  const { snapshot } = fixture();
+  const output = outputFixture(t, 40);
+  const response = deferred();
+  let reads = 0;
+  window.__TAURI_INTERNALS__.invoke = () => { reads++; return response.promise; };
+  const page = { evaluate: (fn, args) => fn(args) };
+  await assert.rejects(captureSettledCare(page, output), /Timed out waiting/);
+  noTerminal(output);
+  response.resolve(snapshot);
+  await delay(120);
+  assert.equal(reads, 1, 'late evaluation must not restart polling');
+  noTerminal(output);
+});
+
+test('an evaluate error rejects capture without a terminal file', async t => {
+  fixture();
+  const output = outputFixture(t);
+  window.__TAURI_INTERNALS__.invoke = async () => { throw Error('native snapshot unavailable'); };
+  const page = { evaluate: (fn, args) => fn(args) };
+  await assert.rejects(captureSettledCare(page, output), /native snapshot unavailable/);
+  noTerminal(output);
+});
+
+test('a truthy non-object cannot become a terminal file', async t => {
+  const output = outputFixture(t);
+  const page = { evaluate: async () => true };
+  await assert.rejects(captureSettledCare(page, output), /Invalid native terminal evidence/);
+  noTerminal(output);
 });
