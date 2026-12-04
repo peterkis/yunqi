@@ -78,6 +78,17 @@ async fn claim_notch_care(window: WebviewWindow) -> Result<Option<dock::NotchCar
     rx.await.map_err(|_| "窗口已关闭")?
 }
 
+#[tauri::command]
+async fn notch_care_snapshot(window: WebviewWindow) -> Result<dock::NotchCareSnapshot, &'static str> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    window
+        .run_on_main_thread(move || {
+            let _ = tx.send(dock::notch_care_snapshot());
+        })
+        .map_err(|_| "窗口无法响应")?;
+    rx.await.map_err(|_| "窗口已关闭")
+}
+
 fn toggle_notch_care(window: &WebviewWindow) -> Result<(), &'static str> {
     let menu = window.try_state::<NotchCareMenu>().ok_or("窗口菜单尚未就绪")?;
     dock::set_notch_care_enabled(
@@ -190,6 +201,7 @@ fn main() {
             set_collapsed,
             set_notch_frame,
             claim_notch_care,
+            notch_care_snapshot,
             window_pin,
             resize_panel_height,
             drag_window,

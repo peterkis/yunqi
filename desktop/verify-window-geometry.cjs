@@ -1,5 +1,5 @@
 // Drive ordinary UI actions against the installed WebView, for the native Windows test.
-const {chromium} = require('playwright-core');
+const { readFileSync, writeFileSync, renameSync } = require('node:fs');
 const {setTimeout:delay} = require('node:timers/promises');
 async function waitForNotch(page, state) {
   await page.waitForFunction(expected => {
@@ -38,26 +38,85 @@ async function checkNotchViewport(page) {
   if (changed) throw Error('Notch WebView resized during hover: ' + changed.join('x'));
 }
 
-module.exports = { waitForNotch, watchNotchViewport, checkNotchViewport };
+// Executed in the WebView. DOM settlement follows the host commit acknowledgement;
+// the read-only owner-thread snapshot independently identifies the accepted frame.
+async function readSettledCare({ baselineEpoch, processId }) {
+  if (!Number.isSafeInteger(baselineEpoch) || baselineEpoch < 0 ||
+      !Number.isSafeInteger(processId) || processId <= 0) return false;
+  const notch = document.querySelector('.yqt-notch');
+  function visibleCare() {
+    const care = notch?.querySelector('.yqt-notch__care');
+    if (!notch?.isConnected || document.querySelector('.yqt-notch') !== notch ||
+        notch.dataset.state !== 'care' || notch.dataset.motionPhase !== 'settled' ||
+        notch.hasAttribute('data-error') || !care || care.getAttribute('aria-hidden') === 'true' ||
+        getComputedStyle(care).opacity !== '1') return false;
+    const rect = notch.getBoundingClientRect();
+    return Math.abs(innerWidth - 416) <= 1 && Math.abs(innerHeight - 184) <= 1 &&
+      Math.abs(rect.width - 372) <= 1 && Math.abs(rect.height - 36) <= 1 &&
+      Math.abs(rect.left + rect.right - innerWidth) <= 1 && Math.abs(rect.top) <= 1;
+  }
+  if (!visibleCare()) return false;
+  const snapshot = await window.__TAURI_INTERNALS__.invoke('notch_care_snapshot');
+  const frame = snapshot?.frame;
+  if (snapshot?.processId !== processId || snapshot.claimed !== true || !snapshot.enabledHour ||
+      !Number.isSafeInteger(frame?.epoch) || frame.epoch <= baselineEpoch ||
+      !Number.isSafeInteger(frame.sequence) || frame.sequence <= 0 ||
+      frame.commit !== true || frame.settledCompact !== false ||
+      frame.shape?.width !== 372 || frame.shape.height !== 36 || frame.shape.radius !== 18 ||
+      !visibleCare()) return false;
+  return snapshot;
+}
+
+async function confirmSettledCare(page, request) {
+  const snapshot = await page.evaluate(readSettledCare,
+    { baselineEpoch: request.baselineEpoch, processId: request.processId });
+  if (!snapshot || snapshot.frame.epoch !== request.epoch || snapshot.frame.sequence !== request.sequence)
+    throw Error('The native care frame changed or began exiting during raster verification');
+  return snapshot;
+}
+
+function writeSnapshot(path, snapshot) {
+  writeFileSync(path + '.partial', JSON.stringify(snapshot, null, 2), 'utf8');
+  renameSync(path + '.partial', path);
+}
+
+module.exports = { waitForNotch, watchNotchViewport, checkNotchViewport, readSettledCare, confirmSettledCare };
 
 async function run() {
+  const {chromium} = require('playwright-core');
+  const op=process.argv[2];
+  // Readiness is a snapshot, not a wait that can silently cross the hour.
+  const connectAttempts = op === 'care-snapshot' ? 1 : 70;
   let browser;
-  for (let i=0;i<70 && !browser;i++) {
+  for (let i=0;i<connectAttempts && !browser;i++) {
     try { browser=await chromium.connectOverCDP(process.env.YUNQI_TEST_DEBUG_ENDPOINT || 'http://127.0.0.1:19382',{timeout:1500}); }
     catch { await delay(250); }
   }
   if (!browser) throw Error('WebView unavailable');
   try {
     let page;
-    for(let i=0;i<100 && !page;i++) {
+    const pageAttempts = op === 'care-snapshot' ? 1 : 100;
+    for(let i=0;i<pageAttempts && !page;i++) {
       page=browser.contexts().flatMap(c=>c.pages()).find(p=>new URL(p.url()).hostname==='tauri.localhost');
       if(!page) await delay(150);
     }
     if (!page) throw Error('No local sidebar page');
     page.setDefaultTimeout(8000);
-    const op=process.argv[2];
     // The Legacy phase runs against an installed pre-notch binary to seed its old position.
-    if(op==='legacy-collapse'){
+    if(op==='care-snapshot'){
+      const snapshot = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('notch_care_snapshot'));
+      writeSnapshot(process.argv[3], snapshot);
+    }else if(op==='care-native-settled' || op==='care-confirm'){
+      const request = JSON.parse(readFileSync(process.argv[3], 'utf8').replace(/^\uFEFF/, ''));
+      if(op==='care-confirm'){
+        writeSnapshot(request.resultPath, await confirmSettledCare(page, request));
+      }else{
+        const settled = await page.waitForFunction(readSettledCare,
+          { baselineEpoch: request.baselineEpoch, processId: request.processId },
+          { polling: 100, timeout: request.timeoutMs });
+        writeSnapshot(request.resultPath, await settled.jsonValue());
+      }
+    }else if(op==='legacy-collapse'){
       await page.getByRole('button',{name:'收起为胶囊条',exact:true}).click();
       await page.getByRole('button',{name:/展开运气通/}).waitFor();
     }else if(op==='legacy-expand'){

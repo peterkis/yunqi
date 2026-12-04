@@ -322,7 +322,9 @@ for (const state of cases) {
       await expect(destroy).toHaveCount(state.questionnaire ? 1 : 0);
       if (state.questionnaire) await expect(destroy).toHaveClass(/ds-button--secondary/);
       await expect(page.locator('footer.constitution-session-footer')).toHaveCount(state.questionnaire ? 0 : 1);
-      await expectConstitutionDisclosures(page, testInfo, Boolean(state.constitutionResult));
+      await expectConstitutionDisclosures(page, testInfo, {
+        result: Boolean(state.constitutionResult), snapshot: 'present', birthCandidates: state.birthAssessment ? 1 : 0,
+      });
     }
     if (state.name.startsWith('birth') || state.name.startsWith('constitution')) {
       for (const primary of await page.locator('.ds-button--primary').all()) {

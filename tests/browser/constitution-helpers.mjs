@@ -205,16 +205,32 @@ export async function expectConstitutionResults(page, assessment, scope = page) 
   return result;
 }
 
-/** F6 disclosure order and geometry, in both standalone and birth sessions. */
-export async function expectConstitutionDisclosures(scope, testInfo, result = false) {
-  const notes = scope.locator('.constitution-notes');
-  await expect(notes).toHaveCount(1);
-  const summaries = notes.locator(':scope > details > summary');
-  const hasSnapshot = await notes.locator('.constitution-context-details').count();
-  await expect(summaries).toHaveText([
+/** F6 expectations come from the established scenario or API, never the rendered DOM. */
+export async function expectConstitutionDisclosures(scope, testInfo, { result, snapshot, birthCandidates }) {
+  expect(snapshot, 'The caller must declare whether a current snapshot is expected').toMatch(/^(present|absent)$/);
+  expect(Number.isInteger(birthCandidates) && birthCandidates >= 0, 'The caller supplies the expected birth candidate count').toBe(true);
+  const hasSnapshot = snapshot === 'present';
+  if (!hasSnapshot) expect(birthCandidates).toBe(0);
+  const expectedTitles = [
     ...(result ? [] : ['量表来源与适用说明']),
     ...(hasSnapshot ? ['本次对照快照与候选区间'] : []),
-  ]);
+  ];
+  const notes = scope.locator('.constitution-notes');
+  await expect(notes).toHaveCount(expectedTitles.length ? 1 : 0);
+  const summaries = notes.locator(':scope > details > summary');
+  await expect(summaries).toHaveText(expectedTitles);
+  await expect(notes.locator('.constitution-context-details')).toHaveCount(hasSnapshot ? 1 : 0);
+  await expect(notes.locator('.constitution-snapshots')).toHaveCount(hasSnapshot ? 1 : 0);
+  const cards = notes.locator('.constitution-snapshot');
+  await expect(cards).toHaveCount(hasSnapshot ? birthCandidates + 1 : 0);
+  for (let index = 0; hasSnapshot && index <= birthCandidates; index++) {
+    const card = cards.nth(index);
+    await expect(card).toHaveAttribute('data-kind', index === 0 ? 'current' : 'birth');
+    await expect(card.locator('.constitution-snapshot__header h4')).toHaveText(index === 0 ? '当下快照' : '先天快照');
+    await expect(card.locator('.constitution-snapshot__annual dt')).toHaveText(['岁运', '司天', '在泉']);
+    await expect(card.locator('.constitution-snapshot__annual dd')).toHaveText([/\S/, /\S/, /\S/]);
+    await expect(card.locator('.constitution-snapshot__times time').first()).toHaveAttribute('datetime', /\S/);
+  }
   await expect(notes.getByText('区间起点包含，终点不包含。', { exact: true })).toHaveCount(0);
   await expect(scope.locator('summary').filter({ hasText: /^本次量表版本$/ })).toHaveCount(0);
   await waitForAnimations(scope.page?.() ?? scope);

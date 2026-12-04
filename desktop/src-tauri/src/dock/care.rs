@@ -41,6 +41,32 @@ pub struct Offer {
     local_time: String,
 }
 
+/// Read-only owner-thread evidence for the isolated Windows acceptance harness.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    process_id: u32,
+    enabled_hour: Option<String>,
+    claimed: bool,
+    frame: Option<super::NotchFrame>,
+}
+
+pub fn snapshot() -> Snapshot {
+    let (enabled_hour, claimed) = CARE.with_borrow(|care| {
+        care.as_ref().map_or((None, false), |care| {
+            let enabled = super::notch_care_enabled() && !care.schedule.enabled_hour.is_empty();
+            (enabled.then(|| care.schedule.enabled_hour.clone()), care.claimed_at.is_some())
+        })
+    });
+    Snapshot {
+        process_id: std::process::id(),
+        enabled_hour,
+        claimed,
+        // NOTCH changes only after accepts() and successful native installation.
+        frame: super::NOTCH.with_borrow(Clone::clone),
+    }
+}
+
 #[derive(Default)]
 struct Schedule {
     enabled_hour: String,
@@ -301,6 +327,10 @@ mod tests {
 
     impl NativeSchedule {
         fn new(now: &str) -> Self {
+            Self::with_canvas(now, false)
+        }
+
+        fn with_canvas(now: &str, canvas: bool) -> Self {
             TEST_LOCAL_TIME.set(Some(now.to_owned()));
             let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
             let hwnd = unsafe {
@@ -311,9 +341,9 @@ mod tests {
                     0,
                     0,
                     0,
-                    0,
-                    0,
-                    HWND_MESSAGE,
+                    if canvas { 416 } else { 0 },
+                    if canvas { 184 } else { 0 },
+                    if canvas { std::ptr::null_mut() } else { HWND_MESSAGE },
                     std::ptr::null_mut(),
                     std::ptr::null_mut(),
                     std::ptr::null(),
@@ -338,10 +368,55 @@ mod tests {
 
     impl Drop for NativeSchedule {
         fn drop(&mut self) {
+            let _ = super::super::notch::install(self.0, None, false);
             unsafe { DestroyWindow(self.0) };
             CARE.take();
+            super::super::NOTCH.take();
             TEST_LOCAL_TIME.set(None);
         }
+    }
+
+    #[test]
+    fn snapshot_reports_owner_readiness_and_only_the_native_accepted_frame() {
+        assert!(snapshot().enabled_hour.is_none());
+        // Creating the process before the hour cannot change this actual enable.
+        let window = NativeSchedule::with_canvas("2026-12-04T13:00:01+08:00", true);
+        assert_eq!(snapshot().enabled_hour.as_deref(), Some("2026-12-04T13"));
+        CARE.with_borrow_mut(|care| {
+            let care = care.as_mut().unwrap();
+            assert!(care.schedule.claim("2026-12-04T13:02:00+08:00".into()).is_none());
+            assert!(care.schedule.claim("2026-12-04T15:02:00+08:00".into()).is_some());
+            care.claimed_at = Some(Instant::now());
+        });
+        let frame = |epoch, sequence, commit, compact, width: f64| {
+            serde_json::from_value::<super::super::NotchFrame>(serde_json::json!({
+                "epoch": epoch, "sequence": sequence, "commit": commit, "settledCompact": compact,
+                "shape": {"width": width, "height": 36.0, "radius": 18.0,
+                    "points": [[-7.0,0.0],[width+7.0,0.0],[width,7.0],[width,18.0],
+                        [width-18.0,36.0],[18.0,36.0],[0.0,18.0],[0.0,7.0]]},
+                "previous": null, "earlier": null, "shadowAlpha": 0.0
+            })).unwrap()
+        };
+        let initial = frame(10_u64, 0_u64, true, true, 187.6);
+        super::super::notch::install(window.0, Some(&initial), false).unwrap();
+        super::super::NOTCH.set(Some(initial));
+        assert!(super::super::set_notch_frame(window.0, frame(11, 1, false, false, 372.0)).unwrap());
+        let prepared = serde_json::to_value(snapshot()).unwrap();
+        assert_eq!(prepared["frame"]["commit"], false);
+        assert!(super::super::set_notch_frame(window.0, frame(11, 2, true, false, 372.0)).unwrap());
+        let accepted = serde_json::to_value(snapshot()).unwrap();
+        assert_eq!(accepted["processId"], std::process::id());
+        assert_eq!(accepted["claimed"], true);
+        assert_eq!(accepted["frame"]["epoch"], 11);
+        assert_eq!(accepted["frame"]["commit"], true);
+        assert!(!super::super::set_notch_frame(window.0, frame(10, 99, true, false, 372.0)).unwrap());
+        assert_eq!(serde_json::to_value(snapshot()).unwrap(), accepted);
+        assert!(super::super::set_notch_frame(window.0, frame(12, 1, false, false, 187.6)).unwrap());
+        assert_eq!(serde_json::to_value(snapshot()).unwrap()["frame"]["commit"], false);
+        assert!(super::super::set_notch_frame(window.0, frame(12, 2, true, true, 187.6)).unwrap());
+        assert!(!snapshot().claimed);
+        stop(window.0);
+        assert!(snapshot().enabled_hour.is_none());
     }
 
     #[test]

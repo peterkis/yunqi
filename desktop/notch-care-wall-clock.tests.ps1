@@ -6,8 +6,8 @@ function Check([bool]$condition,[string]$message){
  $script:passed++
  Write-Output "PASS $message"
 }
-function Plan([string]$now,[string]$started='2026-12-04T10:00:00+08:00'){
- Get-NotchCareWallClockPlan -Now ([DateTimeOffset]::Parse($now)) -StartedAt ([DateTimeOffset]::Parse($started))
+function Plan([string]$now,[AllowNull()][string]$enabledHour='2026-12-04T10'){
+ Get-NotchCareWallClockPlan -Now ([DateTimeOffset]::Parse($now)) -EnabledHour $enabledHour
 }
 $beforeEligibility=Plan '2026-12-04T13:00:00+08:00'
 Check ($beforeEligibility.status -eq 'RUN') 'an initial sample starts before the process can claim this shichen'
@@ -32,8 +32,14 @@ foreach($time in @('2026-12-04T13:02:00+08:00','2026-12-04T13:04:00+08:00','2026
  $plan=Plan $time
  Check ($plan.status -eq 'NOT_RUN' -and $plan.nextRunAt.StartsWith('2026-12-04T15:00:00')) "late sampling is NOT_RUN: $time"
 }
-$startup=Plan '2026-12-04T13:01:00+08:00' '2026-12-04T13:00:00+08:00'
-Check ($startup.status -eq 'NOT_RUN' -and $startup.nextRunAt.StartsWith('2026-12-04T15:00:00')) 'startup during this shichen waits for the next one'
+$startup=Plan '2026-12-04T13:01:00+08:00' '2026-12-04T13'
+Check ($startup.status -eq 'NOT_RUN' -and $startup.nextRunAt.StartsWith('2026-12-04T15:00:00')) 'a process created at 12:59:59 but a scheduler enabled at 13:00:01 waits for the next shichen'
+foreach($unknown in @($null,'','invalid','2026-12-04T25','2026-02-30T12')){
+ $plan=Plan '2026-12-04T13:01:00+08:00' $unknown
+ Check ($plan.status -eq 'NOT_RUN' -and $plan.timeoutMs -eq 0 -and $null -eq $plan.enabledHour) 'missing or invalid host enable evidence is NOT_RUN regardless of process creation'
+}
+Check ((Plan '2026-12-04T13:01:00+08:00' '2026-12-04T12').status -eq 'RUN') 'an owner-confirmed 12:59:59 enable boundary permits the 13:02 slot'
+Check ((Plan '2026-12-04T13:01:00+08:00' '2026-12-05T12').status -eq 'NOT_RUN') 'a future enable boundary is not earlier readiness evidence'
 $midnight=Plan '2026-12-04T23:06:00+08:00'
 Check ($midnight.status -eq 'NOT_RUN' -and $midnight.nextRunAt.StartsWith('2026-12-05T01:00:00')) 'the next sampling window rolls across midnight'
 $utc=Plan '2026-12-04T05:00:00Z'
@@ -41,7 +47,7 @@ $beijing=Plan '2026-12-04T13:00:00+08:00'
 Check ($utc.now -eq $beijing.now -and $utc.timeoutMs -eq $beijing.timeoutMs) 'host offset does not alter fixed Beijing admission'
 foreach($hour in (1..23 | Where-Object {$_ % 2 -eq 1})){
  $time='2026-12-04T{0:00}:00:00+08:00' -f $hour
- $plan=Plan $time '2026-12-03T22:00:00+08:00'
+ $plan=Plan $time '2026-12-03T22'
  Check ($plan.status -eq 'RUN' -and $plan.timeoutMs -eq 165000) "all twelve shichen use the same bounded admission: $hour"
 }
 Write-Output "$passed wall-clock policy assertions passed."

@@ -357,7 +357,7 @@ for (const theme of ['light', 'dark']) {
     await expect(selected).toBeChecked();
     await expect(page.locator('.constitution-position')).toHaveText('已答 1 / 26');
     await expectConstitutionAnswerLayout(page, testInfo);
-    await expectConstitutionDisclosures(page, testInfo);
+    await expectConstitutionDisclosures(page, testInfo, { result: false, snapshot: 'present', birthCandidates: 0 });
     await expectConstitutionSegments(page);
     const scan = await scanAccessibility(page);
     await testInfo.attach('constitution-F4-axe-results', { body: JSON.stringify(scan), contentType: 'application/json' });
@@ -399,7 +399,7 @@ for (const embedded of [false, true]) {
       if (profile.count === 1) expect(data.tendencyTypes).toEqual(['qi_stagnation', 'special_diathesis']);
       await expectConstitutionResultLayout(result, testInfo);
       if (profile.count === 2 || profile.count === 7 || narrowTendency) await expectDecisionDetails(result, testInfo);
-      await expectConstitutionDisclosures(page, testInfo, true);
+      await expectConstitutionDisclosures(page, testInfo, { result: true, snapshot: 'present', birthCandidates: embedded ? 1 : 0 });
       await expectConstitutionSegments(result);
       if (profile.count === 7) await expectConstitutionMixedReference(result, testInfo);
       await expect(result.locator('.constitution-decision h4')).toHaveText(profile.title);

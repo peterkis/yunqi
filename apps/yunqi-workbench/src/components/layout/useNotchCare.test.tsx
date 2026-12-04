@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NotchMode } from '../../lib/notch-geometry';
 import { useNotchCare, type DesktopNotchCare } from './useNotchCare';
 
 const offer = { slotId: '2026-12-04T11', localTime: '2026-12-04T11:04:00+08:00' };
@@ -21,6 +22,12 @@ function mount(claim = vi.fn<DesktopNotchCare['claim']>().mockResolvedValue(offe
   const hook = renderHook(() => useNotchCare(source, ref));
   return {
     ...hook, button, shell, claim, unlisten,
+    settle(mode: NotchMode) {
+      // The real morph commits these attributes before notifying the care hook.
+      button.dataset.state = mode;
+      button.dataset.motionPhase = 'settled';
+      hook.result.current.onSettled(mode);
+    },
     signal: (value: 'ready' | 'cancel') => listener?.(value),
   };
 }
@@ -46,19 +53,19 @@ describe('notch care from the desktop host', () => {
     expect(view.result.current.notice?.shichen).toMatchObject({ label: '午时', tint: 'noon' });
     expect(view.result.current.notice?.phase).toBe('showing');
 
-    act(() => view.result.current.onSettled('care'));
+    act(() => view.settle('care'));
     await advance(5999);
     expect(view.result.current.notice?.phase).toBe('showing');
     await advance(1);
     expect(view.result.current.notice?.phase).toBe('returning');
-    act(() => view.result.current.onSettled('compact'));
+    act(() => view.settle('compact'));
     expect(view.result.current.notice).toBeUndefined();
   });
 
   it('pauses on hover, gives time to read on leave, and catches reentry while narrowing', async () => {
     const view = mount();
     await advance(0);
-    act(() => view.result.current.onSettled('care'));
+    act(() => view.settle('care'));
     await advance(5750);
     act(() => { expect(view.result.current.enter()).toBe(true); });
     await advance(8000);
@@ -66,14 +73,14 @@ describe('notch care from the desktop host', () => {
     act(() => { expect(view.result.current.leave()).toBe(true); });
     await advance(1000);
     expect(view.result.current.notice?.phase).toBe('returning');
-    act(() => { view.result.current.enter(); view.result.current.onSettled('care'); });
+    act(() => { view.result.current.enter(); view.settle('care'); });
     await advance(8000);
     expect(view.result.current.notice?.phase).toBe('showing');
 
     act(() => view.signal('cancel'));
     act(() => { view.result.current.enter(); });
     expect(view.result.current.notice?.phase).toBe('dismissed');
-    act(() => view.result.current.onSettled('compact'));
+    act(() => view.settle('compact'));
     expect(view.result.current.notice).toBeUndefined();
   });
 
@@ -102,12 +109,12 @@ describe('notch care from the desktop host', () => {
     const view = mount(claim);
     await advance(0);
     expect(view.result.current.notice?.phase).toBe('showing');
-    act(() => { view.result.current.dismiss(); view.result.current.onSettled('compact'); });
+    act(() => { view.result.current.dismiss(); view.settle('compact'); });
 
     await act(async () => view.signal('ready'));
     expect(view.result.current.notice?.shichen.label).toBe('午时');
     expect(view.result.current.notice?.phase).toBe('showing');
-    act(() => { view.result.current.dismiss(); view.result.current.onSettled('compact'); });
+    act(() => { view.result.current.dismiss(); view.settle('compact'); });
 
     await act(async () => view.signal('ready'));
     expect(view.result.current.notice).toBeUndefined();
@@ -121,7 +128,7 @@ describe('notch care from the desktop host', () => {
   it('ignores duplicate offers, active previews and native window exit', async () => {
     const view = mount();
     await advance(0);
-    act(() => { view.result.current.dismiss(); view.result.current.onSettled('compact'); });
+    act(() => { view.result.current.dismiss(); view.settle('compact'); });
     await act(async () => view.signal('ready'));
     expect(view.claim).toHaveBeenCalledTimes(2);
     expect(view.result.current.notice).toBeUndefined();

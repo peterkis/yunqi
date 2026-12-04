@@ -53,10 +53,15 @@ export function useNotchCare(source: DesktopNotchCare | undefined, buttonRef: Re
     generation.current++;
     pause();
     settled.current = false;
-    if (current.current && current.current.phase !== 'dismissed') {
+    const button = buttonRef.current;
+    // A batched cancel may prevent care from ever committing. An already idle
+    // compact contour will not emit another settlement to release that notice.
+    if (button?.dataset.state === 'compact' && button.dataset.motionPhase === 'settled') {
+      present(undefined);
+    } else if (current.current && current.current.phase !== 'dismissed') {
       present({ ...current.current, phase: 'dismissed' });
     }
-  }, [pause, present]);
+  }, [buttonRef, pause, present]);
 
   const onSettled = useCallback((mode: NotchMode) => {
     if (mode === 'care' && current.current?.phase === 'showing') {

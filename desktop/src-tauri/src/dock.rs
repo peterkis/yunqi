@@ -4,7 +4,10 @@ mod chrome;
 mod notch;
 mod shadow;
 mod shadow_raster;
-pub use care::{claim as claim_notch_care, start as start_notch_care, Offer as NotchCareOffer};
+pub use care::{
+    claim as claim_notch_care, snapshot as notch_care_snapshot, start as start_notch_care,
+    Offer as NotchCareOffer, Snapshot as NotchCareSnapshot,
+};
 pub use notch::{Frame as NotchFrame, Shape as NotchShape};
 use serde::{Deserialize, Serialize};
 use std::{

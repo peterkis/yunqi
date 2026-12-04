@@ -110,5 +110,9 @@ jobs:
         shell: powershell
         run: ./desktop/notch-care-wall-clock.tests.ps1
 
+      - name: Test native care terminal geometry and evidence
+        shell: powershell
+        run: ./desktop/notch-care-geometry.tests.ps1
+
       - name: Test the intranet update service
         run: node --test desktop/update-service.test.mjs

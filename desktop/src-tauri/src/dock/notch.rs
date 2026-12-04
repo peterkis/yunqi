@@ -1,7 +1,7 @@
 //! Install the outline that WebView2 is about to paint. The HWND and its client
 //! surface stay fixed throughout the motion; GDI supplies only a binary clip.
 use super::Screen;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{cell::Cell, mem, ptr::null_mut};
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
@@ -31,7 +31,7 @@ pub(super) fn canvas_bounds(screen: &Screen) -> RECT {
     }
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Shape {
     width: f64,
     height: f64,
@@ -69,7 +69,7 @@ impl Shape {
     }
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Frame {
     epoch: u64,
     sequence: u64,

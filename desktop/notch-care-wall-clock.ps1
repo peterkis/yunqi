@@ -1,32 +1,38 @@
 # Pure admission policy for the ordinary Release wall-clock acceptance.
+# EnabledHour is the owner's actual Schedule.enable boundary, never process creation.
 # All civil fields here belong to the test harness, using fixed UTC+08.
 function Get-NotchCareWallClockPlan {
  param(
   [Parameter(Mandatory)][DateTimeOffset]$Now,
-  [Parameter(Mandatory)][DateTimeOffset]$StartedAt
+  [AllowNull()][string]$EnabledHour
  )
  $offset=[TimeSpan]::FromHours(8)
  $beijing=$Now.ToOffset($offset)
  $hour=[DateTimeOffset]::new($beijing.Year,$beijing.Month,$beijing.Day,$beijing.Hour,0,0,$offset)
+ $enabled=[DateTimeOffset]::MinValue
+ $known=[DateTimeOffset]::TryParseExact("${EnabledHour}:00:00+08:00", "yyyy-MM-dd'T'HH:mm:sszzz",
+   [Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$enabled)
  $oddHour=$beijing.Hour % 2 -eq 1
  # Before minute two no ordinary clock run can have claimed this slot yet.
  # Later admission cannot tell a missed offer from this process's earlier claim.
  $inWindow=$oddHour -and $beijing.Minute -lt 2
- $startedEarlier=$StartedAt -lt $hour
- $run=$inWindow -and $startedEarlier
+ $enabledEarlier=$known -and $enabled -lt $hour
+ $run=$inWindow -and $enabledEarlier
  $next=$hour.AddHours($(if($oddHour){2}else{1}))
  $eligible=$hour.AddMinutes(2)
- $reason=if(!$inWindow){
+ $reason=if(!$known){
+  'The host has not confirmed the scheduler enable boundary; process creation is not readiness evidence.'
+ }elseif(!$inWindow){
   'Start sampling during minutes 00 through 01 of an odd Beijing hour, before any claim is possible at minute 02; later runs may refer to an already claimed slot.'
- }elseif(!$startedEarlier){
-  'The isolated process must start before this Beijing hour, with care enabled continuously; startup skips its current shichen.'
+ }elseif(!$enabledEarlier){
+  'The native scheduler must have been enabled before this Beijing hour; enabling or correcting the clock in this hour skips its current shichen.'
  }else{
-  'Begin sampling before the upcoming eligible reminder window.'
+  'The host confirmed an earlier enable boundary; begin sampling before the upcoming eligible window.'
  }
  [pscustomobject]@{
   status=$(if($run){'RUN'}else{'NOT_RUN'})
   now=$beijing.ToString('o')
-  startedAt=$StartedAt.ToOffset($offset).ToString('o')
+  enabledHour=$(if($known){$EnabledHour}else{$null})
   eligibleAt=$(if($run){$eligible.ToString('o')}else{$next.AddMinutes(2).ToString('o')})
   nextRunAt=$(if($run){$beijing.ToString('o')}else{$next.ToString('o')})
   # Two native 15-second polls plus presentation slack after eligibility.
