@@ -490,6 +490,45 @@ test('golden reference states keep the dial center, show a pill tooltip and link
   await expectInspection(page, 'qi', data.facts.sixQi.steps[1]);
 });
 
+for (const input of ['pointer', 'keyboard']) {
+  test(`annual relation keeps its yearly endpoints across a movement handover by ${input}`, async ({ page }) => {
+    await page.clock.install();
+    let dateTime = '2026-11-09T10:00:00+08:00';
+    await calculatedCurrent(page, () => dateTime);
+    const before = await readCurrent(page);
+    const prefix = `year:${before.facts.year}:`;
+    const relation = surface(page, prefix + 'relation:annual');
+    const movementSectors = page.locator('[data-ring="movement"] > [data-index]');
+    if (input === 'pointer') {
+      await relation.hover();
+    } else {
+      await page.locator('#workbench-content').focus();
+      await tabTo(page, relation);
+      await expect(relation).toBeFocused();
+    }
+
+    async function expectAnnualEndpoints() {
+      await expect(relation).toHaveAttribute('data-resonance', 'related');
+      await expect(surface(page, prefix + 'annual:movement')).toHaveAttribute('data-resonance', 'related');
+      await expect(surface(page, prefix + 'annual:sitian')).toHaveAttribute('data-resonance', 'related');
+      await expect(surface(page, prefix + 'annual:zaiquan')).toHaveAttribute('data-resonance', 'quiet');
+      await expect(sector(page, 'qi', 3)).toHaveAttribute('data-emphasis', /^(warm|related)$/);
+      await expect(movementSectors).toHaveCount(5);
+      await expect(movementSectors.and(page.locator('[data-emphasis="quiet"]'))).toHaveCount(5);
+    }
+
+    await expect(sector(page, 'movement', before.currentMovement.index)).toHaveClass(/is-current/);
+    await expectAnnualEndpoints();
+    dateTime = '2026-11-13T10:00:00+08:00';
+    const after = await readCurrent(page, () => page.clock.fastForward(60_000));
+    expect(after.facts.year).toBe(before.facts.year);
+    expect(after.currentMovement.index).toBe(before.currentMovement.index + 1);
+    await expect(sector(page, 'movement', after.currentMovement.index)).toHaveClass(/is-current/);
+    if (input === 'keyboard') await expect(relation).toBeFocused();
+    await expectAnnualEndpoints();
+  });
+}
+
 test('annotated annual metadata and tooltip keep first-line alignment at both panel heights', async ({ page }, testInfo) => {
   const data = await loadAtmosphere(page);
   const annual = page.locator('.current-overview__annual');

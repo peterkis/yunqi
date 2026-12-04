@@ -12,12 +12,9 @@ function segmentEmphasis(segment: AtmosphereSegment, active: AtmosphereBinding |
   if (selected) return segment.id === selected.id ? 'inspected' : undefined;
   if (!active) return undefined;
 
-  const { annualMovement, annualRelation } = model.resonance;
-  // An annual movement reading highlights the year's movement ring as a group.
-  // The annual relationship additionally points to the supplied current step.
-  const movementScope = segment.kind === 'movement' && (
-    active.id === annualMovement.id || (active.id === annualRelation.id && segment.status === 'current')
-  );
+  // The standalone annual movement reading highlights the whole inner ring.
+  // Annual relation emphasis uses the mapper's endpoint identities.
+  const movementScope = segment.kind === 'movement' && active.id === model.resonance.annualMovement.id;
   if (!movementScope && !isAtmosphereRelated(active, segment.binding)) return 'quiet';
   return segment.kind === 'qi' && segment.element === 'fire' ? 'warm' : 'related';
 }

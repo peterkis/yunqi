@@ -4,7 +4,7 @@ const { mkdtempSync, rmSync, existsSync, readFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
-const { readSettledCare, confirmSettledCare, captureSettledCare } = require('./verify-window-geometry.cjs');
+const { readSettledCare, readCareSnapshot, confirmSettledCare, captureSettledCare } = require('./verify-window-geometry.cjs');
 const globals = ['window', 'document', 'getComputedStyle', 'innerWidth', 'innerHeight'];
 const original = new Map(globals.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
 afterEach(() => {
@@ -170,6 +170,28 @@ test('a hung evaluate is bounded and a late valid frame cannot write after timeo
   await delay(120);
   assert.equal(reads, 1, 'late evaluation must not restart polling');
   noTerminal(output);
+});
+
+test('a successful capture followed by an unresponsive host fails confirmation within its deadline', { timeout: 1500 }, async t => {
+  fixture();
+  const page = { evaluate: (fn, args) => fn(args) };
+  const captured = await captureSettledCare(page, outputFixture(t));
+  const response = deferred();
+  window.__TAURI_INTERNALS__.invoke = () => response.promise;
+  await assert.rejects(confirmSettledCare(page, {
+    ...request, epoch: captured.frame.epoch, sequence: captured.frame.sequence, timeoutMs: 50,
+  }), /Timed out confirming the native care frame/);
+  response.resolve(captured);
+});
+
+test('the preflight owner snapshot returns promptly or rejects a hung host within its deadline', { timeout: 1500 }, async () => {
+  const { snapshot } = fixture();
+  const page = { evaluate: fn => fn() };
+  assert.equal(await readCareSnapshot(page, 500), snapshot);
+  const response = deferred();
+  window.__TAURI_INTERNALS__.invoke = () => response.promise;
+  await assert.rejects(readCareSnapshot(page, 50), /Timed out reading the native care snapshot/);
+  response.resolve(snapshot);
 });
 
 test('an evaluate error rejects capture without a terminal file', async t => {

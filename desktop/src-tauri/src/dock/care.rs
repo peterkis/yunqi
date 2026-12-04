@@ -48,20 +48,40 @@ pub struct Snapshot {
     process_id: u32,
     enabled_hour: Option<String>,
     claimed: bool,
+    current_slot: Option<SlotSnapshot>,
     frame: Option<super::NotchFrame>,
 }
 
+#[derive(Serialize)]
+struct SlotSnapshot {
+    id: String,
+    claimed: bool,
+}
+
 pub fn snapshot() -> Snapshot {
-    let (enabled_hour, claimed) = CARE.with_borrow(|care| {
-        care.as_ref().map_or((None, false), |care| {
+    let now = clock_sample().map(|clock| clock.local_time());
+    let (enabled_hour, claimed, current_slot) = CARE.with_borrow(|care| {
+        care.as_ref().map_or((None, false, None), |care| {
             let enabled = super::notch_care_enabled() && !care.schedule.enabled_hour.is_empty();
-            (enabled.then(|| care.schedule.enabled_hour.clone()), care.claimed_at.is_some())
+            let current_slot =
+                now.as_deref()
+                    .and_then(|now| now.get(..13))
+                    .map(|id| SlotSnapshot {
+                        id: id.to_owned(),
+                        claimed: care.schedule.claimed_hours.contains(id),
+                    });
+            (
+                enabled.then(|| care.schedule.enabled_hour.clone()),
+                care.claimed_at.is_some(),
+                current_slot,
+            )
         })
     });
     Snapshot {
         process_id: std::process::id(),
         enabled_hour,
         claimed,
+        current_slot,
         // NOTCH changes only after accepts() and successful native installation.
         frame: super::NOTCH.with_borrow(Clone::clone),
     }
@@ -119,28 +139,66 @@ struct Care {
     schedule: Schedule,
     notify: Rc<dyn Fn(Signal)>,
     claimed_at: Option<Instant>,
+    latest_clock: Option<ClockSample>,
+}
+
+impl Care {
+    fn observe_clock(&mut self, clock: ClockSample, local_time: &str) {
+        self.latest_clock = Some(clock);
+        self.schedule.observe(local_time);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ClockSample {
+    wall_ms: i64,
+    started: Instant,
+    finished: Instant,
+}
+
+impl ClockSample {
+    fn local_time(&self) -> String {
+        yunqi_core::calendar::clock_local_time(self.wall_ms)
+    }
+
+    fn rolled_back_since(&self, previous: &Self) -> bool {
+        let Ok(wall_elapsed) = u64::try_from(self.wall_ms.saturating_sub(previous.wall_ms)) else {
+            return true;
+        };
+        // Bracket both wall reads to exclude scheduling delays, then allow for
+        // the millisecond precision of the wall clock samples.
+        let elapsed = self.started.saturating_duration_since(previous.finished);
+        Duration::from_millis(wall_elapsed).saturating_add(Duration::from_millis(1)) < elapsed
+    }
 }
 
 thread_local! {
     static CARE: RefCell<Option<Care>> = const { RefCell::new(None) };
     #[cfg(test)]
-    static TEST_LOCAL_TIME: RefCell<Option<String>> = const { RefCell::new(None) };
+    static TEST_CLOCK: std::cell::Cell<Option<ClockSample>> = const { std::cell::Cell::new(None) };
 }
 
-fn local_time() -> Option<String> {
+fn clock_sample() -> Option<ClockSample> {
     #[cfg(test)]
-    if let Some(now) = TEST_LOCAL_TIME.with_borrow(Clone::clone) {
-        return Some(now);
+    if let Some(sample) = TEST_CLOCK.get() {
+        return Some(sample);
     }
+    let started = Instant::now();
+    let wall_ms = wall_clock_ms()?;
+    Some(ClockSample {
+        wall_ms,
+        started,
+        finished: Instant::now(),
+    })
+}
+
+fn wall_clock_ms() -> Option<i64> {
     // The isolated Windows geometry harness can advance only this clock.
     #[cfg(feature = "notch-care-verification")]
     if let Some(path) = std::env::var_os("YUNQI_TEST_CARE_CLOCK") {
-        let epoch = std::fs::read_to_string(path).ok()?.trim().parse().ok()?;
-        return Some(yunqi_core::calendar::clock_local_time(epoch));
+        return std::fs::read_to_string(path).ok()?.trim().parse().ok();
     }
-    Some(yunqi_core::calendar::clock_local_time(
-        yunqi_core::clock_ms(),
-    ))
+    Some(yunqi_core::clock_ms())
 }
 
 pub fn start(hwnd: HWND, notify: impl Fn(Signal) + 'static) {
@@ -148,15 +206,18 @@ pub fn start(hwnd: HWND, notify: impl Fn(Signal) + 'static) {
         schedule: Schedule::default(),
         notify: Rc::new(notify),
         claimed_at: None,
+        latest_clock: None,
     }));
     preference_changed(hwnd, super::notch_care_enabled());
 }
 
 pub(super) fn preference_changed(hwnd: HWND, enabled: bool) {
     if enabled {
-        if let Some(now) = local_time() {
+        if let Some(clock) = clock_sample() {
+            let now = clock.local_time();
             CARE.with_borrow_mut(|care| {
                 if let Some(care) = care {
+                    care.latest_clock = Some(clock);
                     care.schedule.enable(&now);
                 }
             });
@@ -193,12 +254,18 @@ pub(super) fn dismiss(hwnd: HWND) {
 }
 
 pub(super) fn clock_changed(hwnd: HWND) {
-    if let Some(now) = local_time() {
+    if let Some(clock) = clock_sample() {
+        let now = clock.local_time();
         CARE.with_borrow_mut(|care| {
             if let Some(care) = care {
-                // Record the correction in the message turn. The next poll may
-                // already belong to the next shichen and must not postpone it.
-                care.schedule.observe(&now);
+                // Wall time can still be ahead of the last poll after a rollback.
+                // Use elapsed monotonic time and set the boundary in this turn.
+                let previous = care.latest_clock.replace(clock);
+                if previous.is_some_and(|previous| clock.rolled_back_since(&previous)) {
+                    care.schedule.enable(&now);
+                } else {
+                    care.schedule.observe(&now);
+                }
             }
         });
     }
@@ -275,13 +342,14 @@ pub(super) fn tick(hwnd: HWND) {
     if !super::notch_care_enabled() {
         return;
     }
-    let now = local_time();
+    let clock = clock_sample();
+    let now = clock.as_ref().map(ClockSample::local_time);
     let active = CARE.with_borrow_mut(|care| {
         let care = care.as_mut()?;
         // Observe while expanded, busy or hidden too, so clock correction is
         // not deferred until a later eligible window happens to become idle.
-        if let Some(now) = now.as_deref() {
-            care.schedule.observe(now);
+        if let Some((clock, now)) = clock.zip(now.as_deref()) {
+            care.observe_clock(clock, now);
         }
         care.claimed_at
     });
@@ -301,7 +369,13 @@ pub fn claim(hwnd: HWND) -> Option<Offer> {
     if !super::notch_care_enabled() || !idle_notch(hwnd) {
         return None;
     }
-    let now = local_time()?;
+    let clock = clock_sample()?;
+    let now = clock.local_time();
+    CARE.with_borrow_mut(|care| {
+        if let Some(care) = care {
+            care.observe_clock(clock, &now);
+        }
+    });
     if !can_offer(hwnd, &now) || unsafe { SetTimer(hwnd, TIMER, WATCH_MS, None) } == 0 {
         return None;
     }
@@ -325,13 +399,25 @@ mod tests {
 
     struct NativeSchedule(HWND);
 
+    fn set_clock(now: &str, instant: Instant) {
+        let time = yunqi_core::calendar::parse_datetime(now).unwrap();
+        let wall_ms = yunqi_core::calendar::format_time(time)["epochMilliseconds"]
+            .as_i64()
+            .unwrap();
+        TEST_CLOCK.set(Some(ClockSample {
+            wall_ms,
+            started: instant,
+            finished: instant,
+        }));
+    }
+
     impl NativeSchedule {
         fn new(now: &str) -> Self {
             Self::with_canvas(now, false)
         }
 
         fn with_canvas(now: &str, canvas: bool) -> Self {
-            TEST_LOCAL_TIME.set(Some(now.to_owned()));
+            set_clock(now, Instant::now());
             let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
             let hwnd = unsafe {
                 CreateWindowExW(
@@ -361,7 +447,11 @@ mod tests {
         }
 
         fn send(&self, now: &str, message: u32, timer: usize) {
-            TEST_LOCAL_TIME.set(Some(now.to_owned()));
+            self.send_at(now, Instant::now(), message, timer);
+        }
+
+        fn send_at(&self, now: &str, instant: Instant, message: u32, timer: usize) {
+            set_clock(now, instant);
             unsafe { SendMessageW(self.0, message, timer, 0) };
         }
     }
@@ -372,7 +462,7 @@ mod tests {
             unsafe { DestroyWindow(self.0) };
             CARE.take();
             super::super::NOTCH.take();
-            TEST_LOCAL_TIME.set(None);
+            TEST_CLOCK.set(None);
         }
     }
 
@@ -445,6 +535,79 @@ mod tests {
                 assert!(schedule.claim("2026-12-04T13:02:00+08:00".into()).is_some());
             });
         }
+    }
+
+    #[test]
+    fn a_small_native_clock_rollback_between_polls_skips_the_corrected_shichen() {
+        let window = NativeSchedule::new("2026-12-04T12:59:00+08:00");
+        let poll = Instant::now();
+        window.send_at("2026-12-04T13:01:55+08:00", poll, WM_TIMER, TIMER);
+        // Thirteen seconds later, correct 13:02:08 back to 13:02:01.
+        window.send_at(
+            "2026-12-04T13:02:01+08:00",
+            poll + Duration::from_secs(13),
+            WM_TIMECHANGE,
+            0,
+        );
+        window.send_at(
+            "2026-12-04T13:02:06+08:00",
+            poll + Duration::from_secs(18),
+            WM_TIMER,
+            TIMER,
+        );
+        CARE.with_borrow_mut(|care| {
+            let schedule = &mut care.as_mut().unwrap().schedule;
+            assert_eq!(schedule.enabled_hour, "2026-12-04T13");
+            assert!(schedule.claim("2026-12-04T13:02:06+08:00".into()).is_none());
+            assert!(schedule.claim("2026-12-04T15:02:00+08:00".into()).is_some());
+        });
+    }
+
+    #[test]
+    fn a_forward_native_clock_adjustment_does_not_skip_an_unclaimed_shichen() {
+        let window = NativeSchedule::new("2026-12-04T12:59:00+08:00");
+        let poll = Instant::now();
+        window.send_at("2026-12-04T13:01:55+08:00", poll, WM_TIMER, TIMER);
+        window.send_at(
+            "2026-12-04T13:02:10+08:00",
+            poll + Duration::from_secs(13),
+            WM_TIMECHANGE,
+            0,
+        );
+        CARE.with_borrow_mut(|care| {
+            let schedule = &mut care.as_mut().unwrap().schedule;
+            assert!(schedule.claim("2026-12-04T13:02:10+08:00".into()).is_some());
+        });
+    }
+
+    #[test]
+    fn snapshot_reports_a_dismissed_claim_after_rollback_to_the_same_shichen() {
+        let window = NativeSchedule::new("2026-12-04T12:59:00+08:00");
+        window.send("2026-12-04T13:03:00+08:00", WM_TIMER, TIMER);
+        CARE.with_borrow_mut(|care| {
+            let care = care.as_mut().unwrap();
+            assert!(care
+                .schedule
+                .claim("2026-12-04T13:03:00+08:00".into())
+                .is_some());
+            care.claimed_at = Some(Instant::now());
+        });
+        assert!(settled_compact(window.0));
+        window.send("2026-12-04T12:59:00+08:00", WM_TIMECHANGE, 0);
+        window.send("2026-12-04T13:01:00+08:00", WM_TIMER, TIMER);
+        let evidence = serde_json::to_value(snapshot()).unwrap();
+        assert_eq!(evidence["enabledHour"], "2026-12-04T12");
+        assert_eq!(evidence["claimed"], false);
+        assert_eq!(
+            evidence["currentSlot"],
+            serde_json::json!({"id": "2026-12-04T13", "claimed": true})
+        );
+
+        window.send("2026-12-05T13:01:00+08:00", WM_TIMER, TIMER);
+        assert_eq!(
+            serde_json::to_value(snapshot()).unwrap()["currentSlot"],
+            serde_json::json!({"id": "2026-12-05T13", "claimed": false})
+        );
     }
 
     #[test]

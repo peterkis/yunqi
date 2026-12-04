@@ -1,6 +1,7 @@
 // Drive ordinary UI actions against the installed WebView, for the native Windows test.
 const { readFileSync, writeFileSync, renameSync } = require('node:fs');
 const {setTimeout:delay} = require('node:timers/promises');
+const SNAPSHOT_TIMEOUT_MS = 2500;
 async function waitForNotch(page, state) {
   await page.waitForFunction(expected => {
     const notch = document.querySelector('.yqt-notch');
@@ -71,33 +72,44 @@ async function readSettledCare({ baselineEpoch, processId }) {
 }
 
 async function confirmSettledCare(page, request) {
-  const snapshot = await page.evaluate(readSettledCare,
-    { baselineEpoch: request.baselineEpoch, processId: request.processId });
+  const deadline = deadlineAfter(request.timeoutMs ?? SNAPSHOT_TIMEOUT_MS);
+  const snapshot = await readBeforeDeadline(deadline, 'Timed out confirming the native care frame', () =>
+    page.evaluate(readSettledCare, { baselineEpoch: request.baselineEpoch, processId: request.processId }));
   if (!snapshot || snapshot.frame.epoch !== request.epoch || snapshot.frame.sequence !== request.sequence)
     throw Error('The native care frame changed or began exiting during raster verification');
   return snapshot;
 }
 
+function deadlineAfter(timeoutMs) {
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0)
+    throw Error('A positive care evidence timeout is required');
+  return performance.now() + timeoutMs;
+}
+
+async function readBeforeDeadline(deadline, message, read) {
+  const remaining = deadline - performance.now();
+  if (remaining <= 0) throw Error(message);
+  let timer;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(Error(message)), remaining); });
+  try {
+    const snapshot = await Promise.race([read(), timeout]);
+    if (performance.now() >= deadline) throw Error(message);
+    return snapshot;
+  } finally { clearTimeout(timer); }
+}
+
+function readCareSnapshot(page, timeoutMs = SNAPSHOT_TIMEOUT_MS) {
+  return readBeforeDeadline(deadlineAfter(timeoutMs), 'Timed out reading the native care snapshot', () =>
+    page.evaluate(() => window.__TAURI_INTERNALS__.invoke('notch_care_snapshot')));
+}
+
 // waitForFunction treats an async predicate's Promise as truthy before it resolves.
 // Await each read here; the same monotonic deadline also bounds a hung native invoke.
 async function captureSettledCare(page, request) {
-  if (!Number.isSafeInteger(request.timeoutMs) || request.timeoutMs <= 0)
-    throw Error('A positive terminal-evidence timeout is required');
-  const deadline = performance.now() + request.timeoutMs;
-  const timedOut = () => Error('Timed out waiting for a fresh accepted native care frame');
+  const deadline = deadlineAfter(request.timeoutMs);
   for (;;) {
-    const remaining = deadline - performance.now();
-    if (remaining <= 0) throw timedOut();
-    let timer;
-    let snapshot;
-    try {
-      const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(timedOut()), remaining); });
-      snapshot = await Promise.race([
-        page.evaluate(readSettledCare, { baselineEpoch: request.baselineEpoch, processId: request.processId }),
-        timeout,
-      ]);
-    } finally { clearTimeout(timer); }
-    if (performance.now() >= deadline) throw timedOut();
+    const snapshot = await readBeforeDeadline(deadline, 'Timed out waiting for a fresh accepted native care frame', () =>
+      page.evaluate(readSettledCare, { baselineEpoch: request.baselineEpoch, processId: request.processId }));
     if (snapshot !== false) {
       if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot))
         throw Error('Invalid native terminal evidence');
@@ -113,13 +125,14 @@ function writeSnapshot(path, snapshot) {
   renameSync(path + '.partial', path);
 }
 
-module.exports = { waitForNotch, watchNotchViewport, checkNotchViewport, readSettledCare, confirmSettledCare, captureSettledCare };
+module.exports = { waitForNotch, watchNotchViewport, checkNotchViewport, readSettledCare, readCareSnapshot, confirmSettledCare, captureSettledCare };
 
 async function run() {
   const {chromium} = require('playwright-core');
   const op=process.argv[2];
   // Readiness is a snapshot, not a wait that can silently cross the hour.
-  const connectAttempts = op === 'care-snapshot' ? 1 : 70;
+  const singleRead = op === 'care-snapshot' || op === 'care-confirm';
+  const connectAttempts = singleRead ? 1 : 70;
   let browser;
   for (let i=0;i<connectAttempts && !browser;i++) {
     try { browser=await chromium.connectOverCDP(process.env.YUNQI_TEST_DEBUG_ENDPOINT || 'http://127.0.0.1:19382',{timeout:1500}); }
@@ -128,7 +141,7 @@ async function run() {
   if (!browser) throw Error('WebView unavailable');
   try {
     let page;
-    const pageAttempts = op === 'care-snapshot' ? 1 : 100;
+    const pageAttempts = singleRead ? 1 : 100;
     for(let i=0;i<pageAttempts && !page;i++) {
       page=browser.contexts().flatMap(c=>c.pages()).find(p=>new URL(p.url()).hostname==='tauri.localhost');
       if(!page) await delay(150);
@@ -137,8 +150,7 @@ async function run() {
     page.setDefaultTimeout(8000);
     // The Legacy phase runs against an installed pre-notch binary to seed its old position.
     if(op==='care-snapshot'){
-      const snapshot = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('notch_care_snapshot'));
-      writeSnapshot(process.argv[3], snapshot);
+      writeSnapshot(process.argv[3], await readCareSnapshot(page));
     }else if(op==='care-native-settled' || op==='care-confirm'){
       const request = JSON.parse(readFileSync(process.argv[3], 'utf8').replace(/^\uFEFF/, ''));
       if(op==='care-confirm'){

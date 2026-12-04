@@ -4,35 +4,46 @@
 function Get-NotchCareWallClockPlan {
  param(
   [Parameter(Mandatory)][DateTimeOffset]$Now,
-  [AllowNull()][string]$EnabledHour
+  [AllowNull()][string]$EnabledHour,
+  [AllowNull()][object]$CurrentSlot
  )
  $offset=[TimeSpan]::FromHours(8)
  $beijing=$Now.ToOffset($offset)
  $hour=[DateTimeOffset]::new($beijing.Year,$beijing.Month,$beijing.Day,$beijing.Hour,0,0,$offset)
+ $slotId=$hour.ToString("yyyy-MM-dd'T'HH",[Globalization.CultureInfo]::InvariantCulture)
+ $slotKnown=$null -ne $CurrentSlot -and $CurrentSlot.id -is [string] -and
+   $CurrentSlot.id -ceq $slotId -and $CurrentSlot.claimed -is [bool]
+ $alreadyClaimed=$slotKnown -and $CurrentSlot.claimed
  $enabled=[DateTimeOffset]::MinValue
  $known=[DateTimeOffset]::TryParseExact("${EnabledHour}:00:00+08:00", "yyyy-MM-dd'T'HH:mm:sszzz",
    [Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$enabled)
  $oddHour=$beijing.Hour % 2 -eq 1
- # Before minute two no ordinary clock run can have claimed this slot yet.
- # Later admission cannot tell a missed offer from this process's earlier claim.
+ # Sample before the normal offer window and check the host's claim ledger
+ # too: an earlier visit to this hour may have already delivered its offer.
  $inWindow=$oddHour -and $beijing.Minute -lt 2
  $enabledEarlier=$known -and $enabled -lt $hour
- $run=$inWindow -and $enabledEarlier
+ $run=$inWindow -and $enabledEarlier -and $slotKnown -and !$alreadyClaimed
  $next=$hour.AddHours($(if($oddHour){2}else{1}))
  $eligible=$hour.AddMinutes(2)
  $reason=if(!$known){
   'The host has not confirmed the scheduler enable boundary; process creation is not readiness evidence.'
  }elseif(!$inWindow){
-  'Start sampling during minutes 00 through 01 of an odd Beijing hour, before any claim is possible at minute 02; later runs may refer to an already claimed slot.'
+  'Start sampling during minutes 00 through 01 of an odd Beijing hour, before the normal offer window.'
  }elseif(!$enabledEarlier){
   'The native scheduler must have been enabled before this Beijing hour; enabling or correcting the clock in this hour skips its current shichen.'
+ }elseif(!$slotKnown){
+  'The host snapshot must report whether this exact Beijing date and hour has already been claimed.'
+ }elseif($alreadyClaimed){
+  'The isolated process has already claimed this Beijing shichen. Wait for the next shichen.'
  }else{
-  'The host confirmed an earlier enable boundary; begin sampling before the upcoming eligible window.'
+  'The host confirmed earlier enablement and an unclaimed slot; begin sampling before the upcoming eligible window.'
  }
  [pscustomobject]@{
   status=$(if($run){'RUN'}else{'NOT_RUN'})
   now=$beijing.ToString('o')
   enabledHour=$(if($known){$EnabledHour}else{$null})
+  slotId=$slotId
+  slotClaimed=$(if($slotKnown){$alreadyClaimed}else{$null})
   eligibleAt=$(if($run){$eligible.ToString('o')}else{$next.AddMinutes(2).ToString('o')})
   nextRunAt=$(if($run){$beijing.ToString('o')}else{$next.ToString('o')})
   # Two native 15-second polls plus presentation slack after eligibility.

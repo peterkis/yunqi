@@ -6,13 +6,24 @@ function Check([bool]$condition,[string]$message){
  $script:passed++
  Write-Output "PASS $message"
 }
-function Plan([string]$now,[AllowNull()][string]$enabledHour='2026-12-04T10'){
- Get-NotchCareWallClockPlan -Now ([DateTimeOffset]::Parse($now)) -EnabledHour $enabledHour
+function Plan([string]$now,[AllowNull()][string]$enabledHour='2026-12-04T10',[bool]$claimed=$false){
+ $instant=[DateTimeOffset]::Parse($now)
+ $id=$instant.ToOffset([TimeSpan]::FromHours(8)).ToString("yyyy-MM-dd'T'HH")
+ Get-NotchCareWallClockPlan -Now $instant -EnabledHour $enabledHour -CurrentSlot @{id=$id; claimed=$claimed}
 }
 $beforeEligibility=Plan '2026-12-04T13:00:00+08:00'
 Check ($beforeEligibility.status -eq 'RUN') 'an initial sample starts before the process can claim this shichen'
-$repeatAfterSuccess=Plan '2026-12-04T13:04:00+08:00'
+$repeatAfterSuccess=Plan '2026-12-04T13:04:00+08:00' '2026-12-04T12' $true
 Check ($repeatAfterSuccess.status -eq 'NOT_RUN' -and $repeatAfterSuccess.timeoutMs -eq 0) 'rerunning the same process after a successful 13:02 offer cannot wait for an already claimed slot'
+$repeatAfterRollback=Plan '2026-12-04T13:01:00+08:00' '2026-12-04T12' $true
+Check ($repeatAfterRollback.status -eq 'NOT_RUN' -and $repeatAfterRollback.timeoutMs -eq 0 -and
+ $repeatAfterRollback.slotClaimed -eq $true -and $repeatAfterRollback.nextRunAt.StartsWith('2026-12-04T15:00:00')) 'a 13:03 claim survives a rollback to 12:59 and blocks admission at 13:01'
+foreach($unconfirmed in @($null,@{id='2026-12-03T13'; claimed=$false},@{id='2026-12-04T12'; claimed=$false},
+ @{id='2026-12-04T13'; claimed='false'},@{id=@('2026-12-04T13'); claimed=$false})){
+ $unconfirmedPlan=Get-NotchCareWallClockPlan -Now ([DateTimeOffset]::Parse('2026-12-04T13:01:00+08:00')) `
+  -EnabledHour '2026-12-04T12' -CurrentSlot $unconfirmed
+ Check ($unconfirmedPlan.status -eq 'NOT_RUN' -and $null -eq $unconfirmedPlan.slotClaimed) 'admission requires a boolean claim record for the exact Beijing date and hour'
+}
 $beforeSetup=Plan '2026-12-04T13:01:59+08:00'
 $afterSetup=Plan '2026-12-04T13:02:00+08:00'
 Check ($beforeSetup.status -eq 'RUN' -and $afterSetup.status -eq 'NOT_RUN') 'setup crossing first eligibility must stop rather than sample a potentially claimed slot'

@@ -38,9 +38,9 @@
 
 微关怀的原生窗口验证使用 Windows PowerShell 5.1 的 `verify-window-geometry.ps1 -Phase NotchCare`，沿用隔离进程和本机调试端点。确定性验收构建指定 Cargo 特性 `notch-care-verification`，将 `YUNQI_TEST_CARE_CLOCK` 指向本次证据目录中的 `care-clock.txt`，启动前写入上一时辰的 Unix 毫秒值。普通 Release 用 `-UseWallClock` 时，须由同一进程的只读 `notch_care_snapshot` 确认调度器实际启用边界早于目标北京时间奇数小时；进程创建时间不能代替该证据。例如程序在 12:59:59 创建，但调度器到 13:00:01 才启用，本次应为 `NOT_RUN`。启用证据未知、提醒关闭、调试端点属于另一进程时也为 `NOT_RUN`。
 
-实际启用边界合格后，于该奇数小时的第 00–01 分钟内运行脚本，并在第 02 分钟首次可领取前完成准备、开始采样。脚本按距离合格窗口的时间加 45 秒安排采样；窗口外运行、当前时辰才启用或准备已跨到第 02 分钟时，输出 `NOT_RUN`、下次可运行时间、`care-wall-clock-plan.json` 及独立命名的宿主快照。同一进程已于 13:02 领取后在 13:04 重跑也为 `NOT_RUN`，等待下一时辰。
+实际启用边界合格后，于该奇数小时的第 00–01 分钟内运行脚本，并在第 02 分钟进入正常领取窗口前完成准备、开始采样。宿主快照须确认目标北京时间日期及时辰的领取状态。脚本按距离合格窗口的时间加 45 秒安排采样，窗口外、证据缺失或该时辰已经领取时输出 `NOT_RUN`、下次可运行时间、`care-wall-clock-plan.json` 及独立命名的宿主快照。同一进程于 13:03 领取后，即使回拨到 12:59 并在 13:01 重跑，也等待下一时辰。
 
-原生采样以宿主实际接受的新 `epoch` 终态 `commit` 结束，保留中间帧。随后按实际轮廓和 DPI 用独立的 25 份像素平移重建期望 GDI 区域，通过 `EqualRgn` 精确核对整块命中区域，并再次确认同进程、同 `epoch/sequence` 且提示仍在显示。386 DIP 的几何顶边不作为终态宽度门槛：当前轮廓在 150%、175%、200% 的实际区域宽度分别为 576、674、770 个物理像素。原始终态快照、二次确认和栅格结果记入 `care-terminal-geometry.json`。时窗回归入口为 `powershell -NoProfile -File desktop/notch-care-wall-clock.tests.ps1`；几何与终态协议回归入口为 `powershell -NoProfile -File desktop/notch-care-geometry.tests.ps1`，两者均进入 Windows CI。
+原生采样以宿主实际接受的新 `epoch` 终态 `commit` 结束，保留中间帧。随后按实际轮廓和 DPI 用独立的 25 份像素平移重建期望 GDI 区域，通过 `EqualRgn` 精确核对整块命中区域，并再次确认同进程、同 `epoch/sequence` 且提示仍在显示。前置快照有固定超时，二次确认使用采样剩余预算。当前轮廓在 150%、175%、200% 的实际区域宽度分别为 576、674、770 个物理像素。原始终态快照、二次确认和栅格结果记入 `care-terminal-geometry.json`。时窗回归入口为 `powershell -NoProfile -File desktop/notch-care-wall-clock.tests.ps1`，几何与终态协议回归入口为 `powershell -NoProfile -File desktop/notch-care-geometry.tests.ps1`，两者均进入 Windows CI。
 
 ### 使用已核验的 WebView2 离线安装器
 

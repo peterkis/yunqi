@@ -6,8 +6,31 @@ param(
 $ErrorActionPreference='Stop'
 $out=$env:YUNQI_TEST_EVIDENCE
 function Ui($op,$argPath){ & (Get-Command node.exe -ErrorAction Stop).Source "$PSScriptRoot\verify-window-geometry.cjs" $op $argPath; if($LASTEXITCODE){throw "WebView check failed: $op"} }
+function InvokeBoundedCareUi([string]$op,[string]$argPath,[int]$timeoutMs){
+ if($timeoutMs -le 0){throw "No time left for WebView check: $op"}
+ $arguments='"{0}" {1} "{2}"' -f (Join-Path $PSScriptRoot 'verify-window-geometry.cjs'),$op,$argPath
+ $errorLog=if($argPath){"$argPath.stderr.log"}else{Join-Path $out "care-$op.stderr.log"}
+ $budget=[Diagnostics.Stopwatch]::StartNew()
+ $child=Start-Process -FilePath (Get-Command node.exe -ErrorAction Stop).Source -ArgumentList $arguments `
+   -WindowStyle Hidden -PassThru -RedirectStandardError $errorLog
+ try {
+   $remaining=[int][Math]::Max(0,$timeoutMs-$budget.ElapsedMilliseconds)
+   if(!$child.WaitForExit($remaining)){throw "WebView check timed out: $op"}
+   if($child.ExitCode){
+     $detail=([string](Get-Content -LiteralPath $errorLog -Raw)).Trim()
+     throw "WebView check failed: $op. $detail"
+   }
+ }finally{
+   try{
+     if(!$child.HasExited){
+       try{$child.Kill()}catch{if(!$child.HasExited){throw}}
+       if(!$child.WaitForExit(1000)){throw "The owned WebView check did not exit: $op"}
+     }
+   }finally{$child.Dispose()}
+ }
+}
 function ReadCareSnapshot([string]$path){
- Ui care-snapshot $path
+ InvokeBoundedCareUi care-snapshot $path 5000
  Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
 }
 $exe = if ($env:YUNQI_TEST_EXE) { (Resolve-Path $env:YUNQI_TEST_EXE).Path } else { (Resolve-Path (Join-Path $PSScriptRoot 'src-tauri/target/release/yunqi-sidebar.exe')).Path }
@@ -16,17 +39,20 @@ if($Phase -eq 'NotchCare' -and $UseWallClock){
  $wallClockProcess=@(Get-Process -Name yunqi-sidebar -ErrorAction SilentlyContinue | Where-Object Path -eq $exe)
  if($wallClockProcess.Count -ne 1){throw 'Wall-clock acceptance needs exactly one isolated process at YUNQI_TEST_EXE'}
  function SetCareWallClockBudget([switch]$RestorePanel){
-   $enabledHour=$null; $readinessError=$null
+   $enabledHour=$null; $currentSlot=$null; $readinessError=$null
    $snapshotPath=Join-Path $out ('care-readiness-'+[guid]::NewGuid().ToString('N')+'.json')
    try {
      $snapshot=ReadCareSnapshot $snapshotPath
-     if($snapshot.processId -eq $wallClockProcess[0].Id){$enabledHour=$snapshot.enabledHour}
+     if($snapshot.processId -eq $wallClockProcess[0].Id){
+       $enabledHour=$snapshot.enabledHour
+       $currentSlot=$snapshot.currentSlot
+     }
      else{$readinessError='The debug endpoint does not belong to the isolated process.'}
    }catch{$readinessError=$_.Exception.Message}
-   $plan=Get-NotchCareWallClockPlan -Now ([DateTimeOffset]::Now) -EnabledHour $enabledHour
+   $plan=Get-NotchCareWallClockPlan -Now ([DateTimeOffset]::Now) -EnabledHour $enabledHour -CurrentSlot $currentSlot
    $plan | Add-Member -NotePropertyMembers @{processId=$wallClockProcess[0].Id; hostSnapshot=$snapshotPath; readinessError=$readinessError}
    if($plan.status -eq 'NOT_RUN' -and $RestorePanel){
-     try{Ui expand}catch{$plan | Add-Member -NotePropertyName restoreError -NotePropertyValue $_.Exception.Message}
+     try{InvokeBoundedCareUi expand '' 6000}catch{$plan | Add-Member -NotePropertyName restoreError -NotePropertyValue $_.Exception.Message}
    }
    $plan | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out 'care-wall-clock-plan.json')
    if($plan.status -eq 'NOT_RUN'){
@@ -430,10 +456,13 @@ if($Phase -eq 'NotchCare'){
      $raster=[NotchCareRaster]::VerifyWindow($hwnd,$coordinates,$terminal.frame.shape.width)
      $confirmationPath=Join-Path $out ('care-confirmed-'+[guid]::NewGuid().ToString('N')+'.json')
      $confirmationRequest=Join-Path $out 'care-confirm-request.json'
+     $remaining=$timeout-$start.ElapsedMilliseconds
+     if($remaining -le 0){throw 'The care sampling deadline elapsed before native frame confirmation'}
      @{baselineEpoch=$baseline.frame.epoch; processId=$proc.Id; epoch=$terminal.frame.epoch;
-       sequence=$terminal.frame.sequence; resultPath=$confirmationPath} | ConvertTo-Json |
+       sequence=$terminal.frame.sequence; resultPath=$confirmationPath; timeoutMs=[int][Math]::Min(2500,$remaining)} | ConvertTo-Json |
        Set-Content -LiteralPath $confirmationRequest -Encoding UTF8
-     Ui care-confirm $confirmationRequest
+     InvokeBoundedCareUi care-confirm $confirmationRequest ([int][Math]::Min(5000,$timeout-$start.ElapsedMilliseconds))
+     if($start.ElapsedMilliseconds -ge $timeout){throw 'The care sampling deadline elapsed during native frame confirmation'}
      $confirmed=Get-Content -LiteralPath $confirmationPath -Raw | ConvertFrom-Json
      Require ((Test-NotchCareTerminal $confirmed $proc.Id $baseline.frame.epoch) -and
        $confirmed.frame.epoch -eq $terminal.frame.epoch -and $confirmed.frame.sequence -eq $terminal.frame.sequence) 'the same accepted care frame is current after raster verification'
