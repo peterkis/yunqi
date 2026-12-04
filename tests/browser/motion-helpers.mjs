@@ -3,6 +3,16 @@ import { ambientLoopRules, expectFusionLoops } from './fusion-motion-helpers.mjs
 
 export const expectedMotionLevel = mode => mode === 'missing-transition' ? 'reduced' : mode;
 
+export function themeClipGeometry(clip) {
+  if (clip.startsWith('circle(')) {
+    const [, radius, x, y] = clip.match(/^circle\((\S+)px at (\S+)px (\S+)px\)$/);
+    return { radius: Number(radius), x: Number(x), y: Number(y) };
+  }
+  // The hole starts at the leftmost point, then its first curve ends at the top.
+  const [, centerY, centerX, top] = clip.match(/^path\(evenodd, ".*Z M \S+ (\S+) C (?:\S+ ){4}(\S+) (\S+) /);
+  return { radius: Number(centerY) - Number(top), x: Number(centerX), y: Number(centerY) };
+}
+
 /** Literal user-facing copy oracle, independent of the production mapper. */
 export async function expectMotionCopy(page, { level, reason, engine }) {
   const labels = { full: '标准', reduced: '精简', off: '关闭' };

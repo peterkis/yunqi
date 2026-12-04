@@ -1,7 +1,7 @@
 import { test, expect, loadCurrent, expectTypeScale, scanAccessibility, waitForAnimations } from './fixtures.mjs';
 import { fillBirthDate, expectBirthComparison } from './birth-helpers.mjs';
 import { answerConstitution, expectConstitutionResults, constitutionResultValues, confirmConstitutionDestruction, openConstitutionAnswerEdit } from './constitution-helpers.mjs';
-import { expectedMotionLevel, expectMotionCopy, expectMotionDurations, expectImmediateFocusRing, expectIndicatorAligned, observeViewTransitions, observeOffAction } from './motion-helpers.mjs';
+import { expectedMotionLevel, expectMotionCopy, expectMotionDurations, expectImmediateFocusRing, expectIndicatorAligned, observeViewTransitions, observeOffAction, themeClipGeometry } from './motion-helpers.mjs';
 
 test('accessibility animation gate observes completion and times out on paused motion', async ({ page }) => {
   await page.setContent('<p>动画收敛辅助回归</p>');
@@ -678,20 +678,17 @@ test('theme colors commit together, suppress element transitions and reveal the 
       const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
       const { width, height } = page.viewportSize();
       const radius = Math.hypot(Math.max(x, width - x), Math.max(y, height - y));
-      const coordinates = clip => {
-        if (theme === 'light') return [...clip.matchAll(/(-?[\d.]+)px/g)].map(match => Number(match[1]));
-        // The old light picture has a circular cutout. Chromium serializes its
-        // two semicircles as absolute SVG arc commands.
-        const [, left, cy, r] = clip.match(/Z M ([-.\d]+) ([-.\d]+) A ([.\d]+) /);
-        return [Number(r), Number(left) + Number(r), Number(cy)];
-      };
-      const clips = [sample.drawn[0], sample.drawn.at(-1)].map(coordinates);
+      if (theme === 'dark') {
+        // A zero-radius keyframe must keep the same segment types for compositor interpolation.
+        for (const clip of sample.drawn) expect(clip.match(/ C /g)).toHaveLength(4);
+      }
+      const clips = [sample.drawn[0], sample.drawn.at(-1)].map(themeClipGeometry);
       const expected = theme === 'dark' ? [0, radius] : [radius, 0];
-      for (const [index, [size, cx, cy]] of clips.entries()) {
+      for (const [index, { radius: size, x: cx, y: cy }] of clips.entries()) {
         expect(size).toBeCloseTo(expected[index], 2);
         expect(cx).toBeCloseTo(x, 2); expect(cy).toBeCloseTo(y, 2);
       }
-      midpoints.set(theme, sample.drawn.slice(1, 3).map(clip => coordinates(clip)[0]));
+      midpoints.set(theme, sample.drawn.slice(1, 3).map(clip => themeClipGeometry(clip).radius));
       expect(sample).toMatchObject({ direction: theme, active: true,
         duration: 600, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', playback: theme === 'dark' ? 'reverse' : 'normal', blend: 'normal' });
       const path = testInfo.outputPath(`theme-circle-${theme}-240ms.png`);

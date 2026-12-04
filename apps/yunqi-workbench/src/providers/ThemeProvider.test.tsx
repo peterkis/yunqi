@@ -148,7 +148,7 @@ describe('atomic theme switching', () => {
   });
 
   it.each([
-    ['path(evenodd, "M 0 0 H 400 V 640 H 0 Z M 268 26 A 38 38 0 1 0 344 26 A 38 38 0 1 0 268 26 Z")', 38],
+    ['path(evenodd, "M 0 0 H 400 V 640 H 0 Z M 268 26 C 268 5 285 -12 306 -12 C 327 -12 344 5 344 26 C 344 47 327 64 306 64 C 285 64 268 47 268 26 Z")', 38],
     ['circle(212.5px at 306px 26px)', 212.5],
   ])('starts a reversal at the eased radius of the visible picture: %s', async (clip, radius) => {
     const { start, skipTransition, root } = mount('full');

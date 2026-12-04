@@ -281,8 +281,9 @@ return and browser Back/Forward, checks session-only scope restoration, and
 clicks the edges of the 40px clear/replace confirmations. `outgoing-action`
 compares the actual fixed-action pixels during slide returns and ordinary tab
 switches. `theme-reversal` verifies both directions and repeated changes from
-the currently visible circle; unchanged far-field pixels must not flash the
-already committed palette. `retained-visual` observes actual clone operations
+the currently visible circle. It compares actual pixels inside and outside a
+running dark expansion and checks that rapid reversals preserve untouched
+paint. `retained-visual` observes actual clone operations
 to reject copying hidden session bodies, while checking that the live retained
 input and answer state remains intact. These controlled-frame comparisons are
 separate from unpaused performance measurements.
