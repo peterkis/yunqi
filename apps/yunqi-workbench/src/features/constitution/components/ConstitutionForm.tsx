@@ -104,6 +104,7 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
   // A delayed advance must not pull focus back if the user has moved elsewhere
   // (e.g. drilled into 原文 and returned) during ANSWER_HOLD_MS.
   const keepFocus = useRef(false);
+  const pendingAdvanceFocus = useRef(false);
   const preserveAnswerPosition = useRef(false);
   const submitting = useRef(false);
   const revision = useRef(0);
@@ -170,17 +171,24 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
   function cancelAdvance() {
     clearTimeout(timer.current);
     timer.current = undefined;
+    pendingAdvanceFocus.current = false;
     setConfirmingAnswer(false);
   }
 
   useEffect(() => () => clearTimeout(timer.current), []);
   useLayoutEffect(() => {
+    const advancingAnswer = pendingAdvanceFocus.current;
+    pendingAdvanceFocus.current = false;
     if (!visible) return;
     if (keepFocus.current) keepFocus.current = false;
     else if (sex !== '' && (!assessment || editing)) {
       const heading = headingRef.current;
-      if (heading) {
-        const preservePosition = preserveAnswerPosition.current;
+      const preservePosition = preserveAnswerPosition.current;
+      const focused = document.activeElement;
+      // A user can move focus after the answer timer samples it, before this commit.
+      const focusMovedOutside = advancingAnswer && focused !== null && focused !== document.body
+        && !formRef.current?.contains(focused);
+      if (heading && !focusMovedOutside) {
         heading.focus({ preventScroll: true });
         // PanelView publishes the result header/footer in this layout commit.
         // Measure after the shell has applied those slots, before next input.
@@ -338,6 +346,7 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
     const form = headingRef.current?.closest('form');
     const next = () => {
       timer.current = undefined;
+      pendingAdvanceFocus.current = true;
       setConfirmingAnswer(false);
       const focused = document.activeElement;
       keepFocus.current = focused !== null && focused !== document.body && !form?.contains(focused);

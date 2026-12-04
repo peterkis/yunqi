@@ -420,6 +420,49 @@ describe('ConstitutionForm', () => {
     expect(client.assessConstitution).not.toHaveBeenCalled();
   });
 
+  it('preserves disclosure focus moved between the answer timer and question commit', () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })));
+    renderForm();
+    fireEvent.click(screen.getByRole('radio', { name: '男性量表' }));
+    const heading = screen.getByRole('heading', { name: '测试问题 1？' });
+    const choice = screen.getByRole('radio', { name: '3 有时（有些）' });
+    const source = document.querySelector<HTMLElement>('.constitution-source > summary')!;
+    expect(screen.getByRole('form')).not.toContainElement(source);
+    choice.focus();
+    fireEvent.click(choice);
+    expect(choice).toHaveFocus();
+
+    act(() => {
+      vi.advanceTimersByTime(ANSWER_HOLD_MS);
+      // The timer sampled the answer; the next question has not committed yet.
+      expect(heading).toBeInTheDocument();
+      source.focus();
+      expect(source).toHaveFocus();
+    });
+
+    expect(screen.getByRole('img', { name: /当前第 2 题/ })).toBeVisible();
+    expect(source).toHaveFocus();
+  });
+
+  it('focuses the next question when focus remains in the form through the answer timer commit', () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })));
+    renderForm();
+    fireEvent.click(screen.getByRole('radio', { name: '男性量表' }));
+    const heading = screen.getByRole('heading', { name: '测试问题 1？' });
+    const choice = screen.getByRole('radio', { name: '3 有时（有些）' });
+    choice.focus();
+    fireEvent.click(choice);
+
+    act(() => {
+      vi.advanceTimersByTime(ANSWER_HOLD_MS);
+      expect(heading).toBeInTheDocument();
+      expect(choice).toHaveFocus();
+    });
+
+    expect(screen.getByRole('img', { name: /当前第 2 题/ })).toBeVisible();
+    expect(screen.getByRole('heading', { name: '测试问题 2？' })).toHaveFocus();
+  });
+
   it('does not pull focus back to the next question when focus left the form during confirmation', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })));
