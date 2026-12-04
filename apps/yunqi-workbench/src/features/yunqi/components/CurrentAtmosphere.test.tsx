@@ -22,7 +22,7 @@ function View({ visible = true, learning = mapLearning(createLearningDto()) }) {
 }
 
 describe('golden fusion and the service hour', () => {
-  it('shows one decorated wheel and updates the care strip from the next service snapshot', () => {
+  it('shows one decorated wheel with the annual card first across a service-clock update', () => {
     const dto = createLearningDto();
     const learning = mapLearning(dto);
     const { container, rerender } = render(<View learning={learning} />);
@@ -34,12 +34,12 @@ describe('golden fusion and the service hour', () => {
     expect(container.querySelector('.fusion-breath-field, .fusion-breath')).toBeNull();
     expect(container.querySelectorAll('.fusion-solar-tick')).toHaveLength(24);
     expect(container.querySelectorAll('.fusion-particle')).toHaveLength(0);
-    expect(container.querySelector('.fusion-care')).toHaveTextContent('午时');
+    expect(page.firstElementChild?.nextElementSibling).toHaveClass('current-overview__annual');
+    expect(container.querySelector('.fusion-care')).toBeNull();
     const next = mapLearning({ ...dto, facts: { ...dto.facts,
       input: { ...dto.facts.input, localTime: '2026-06-19T09:31:00+08:00' } } });
     rerender(<View learning={next} />);
-    expect(container.querySelector('.fusion-care')).toHaveTextContent('巳时');
-    expect(page).toHaveAttribute('data-fusion-tint', 'morning');
+    expect(container.querySelector('.fusion-care')).toBeNull();
     expect(screen.getByRole('img')).toHaveAttribute('aria-label', learning.annualWheel.label);
   });
 

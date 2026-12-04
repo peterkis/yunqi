@@ -1,5 +1,5 @@
 import { usePanelClockSnapshots } from '../hooks/useLearningQueries';
-import { shichenForLocalTime } from '../presentation/current-atmosphere';
+import { shichenForLocalTime } from '../presentation/shichen';
 
 export function PanelDaylight({ watchReferenceClock }: { readonly watchReferenceClock: boolean }) {
   const { reference, learning } = usePanelClockSnapshots(watchReferenceClock);

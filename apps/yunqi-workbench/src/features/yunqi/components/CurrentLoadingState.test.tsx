@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { CurrentLoadingState } from './CurrentLoadingState';
 
 describe('current fusion loading reservation', () => {
-  it('reserves the golden fusion layout before real care and phase data arrive', () => {
+  it('reserves the annual and period card layout before phase data arrives', () => {
     const { container } = render(<CurrentLoadingState />);
     expect(container.querySelector('select, button')).toBeNull();
-    expect(container.querySelector('.fusion-care')).toHaveAttribute('inert');
+    expect(container.querySelector('.current-overview')?.firstElementChild).toHaveClass('current-overview__annual');
+    expect(container.querySelector('.current-loading__period')).toHaveAttribute('inert');
     expect(container.querySelector('.current-year-wheel')).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();

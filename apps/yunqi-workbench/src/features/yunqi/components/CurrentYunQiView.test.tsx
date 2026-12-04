@@ -7,6 +7,7 @@ import type { YunQiLearningDto } from '@yunqi/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestWrapper } from '../../../test/test-utils';
 import { CurrentYunQiView } from './CurrentYunQiView';
+import { PanelDaylight } from './PanelDaylight';
 import { SessionVisibility } from '../../../components/layout/SessionVisibility';
 import { useMotion } from '../../../providers/MotionProvider';
 
@@ -126,12 +127,12 @@ describe('CurrentYunQiView', () => {
     let finishRefresh!: (value: YunQiLearningDto) => void;
     const pending = new Promise<YunQiLearningDto>(resolve => { finishRefresh = resolve; });
     const getLearningCurrent = vi.fn().mockResolvedValueOnce(first).mockReturnValue(pending);
-    const { container } = render(<CurrentYunQiView />, {
+    const { container } = render(<><PanelDaylight watchReferenceClock={false} /><CurrentYunQiView /></>, {
       wrapper: createTestWrapper(createClientStub({ getLearningCurrent })),
     });
     await screen.findByText('丙午');
-    const care = container.querySelector('.fusion-care')!;
-    expect(care).toHaveTextContent('巳时 ·');
+    const tint = container.querySelector('[data-panel-tint]')!;
+    expect(tint).toHaveAttribute('data-panel-tint', 'morning');
     expect(getLearningCurrent).toHaveBeenCalledOnce();
     const wake = () => {
       vi.mocked(document.hasFocus).mockReturnValue(false);
@@ -143,10 +144,10 @@ describe('CurrentYunQiView', () => {
     expect(getLearningCurrent).toHaveBeenCalledTimes(2);
     wake();
     expect(getLearningCurrent).toHaveBeenCalledTimes(2);
-    expect(care).toHaveTextContent('巳时 ·');
+    expect(tint).toHaveAttribute('data-panel-tint', 'morning');
     await act(async () => finishRefresh(next));
 
-    await waitFor(() => expect(care).toHaveTextContent('午时 ·'));
+    await waitFor(() => expect(tint).toHaveAttribute('data-panel-tint', 'noon'));
     expect(container.querySelector('.fusion-progress-dot[data-kind="qi"]')).toHaveAttribute('data-progress', '0.75');
     expect(container.querySelector('.current-period-cell--remaining')).toHaveTextContent('还有 9 天');
     expect(getLearningCurrent).toHaveBeenCalledTimes(2);
@@ -221,7 +222,8 @@ describe('CurrentYunQiView', () => {
     const client = createClientStub({
       getLearningCurrent: vi.fn().mockResolvedValueOnce(dto).mockResolvedValue(next),
     });
-    const { container } = render(<main><CurrentYunQiView /></main>, { wrapper: createTestWrapper(client) });
+    const { container } = render(<main><PanelDaylight watchReferenceClock={false} /><CurrentYunQiView /></main>,
+      { wrapper: createTestWrapper(client) });
     await screen.findByText('丙午');
     await user.click(screen.getByText('其余阶段'));
     const firstRow = container.querySelector<HTMLElement>('.current-chronicle[data-kind="qi"] .current-stage-row')!;
@@ -236,7 +238,7 @@ describe('CurrentYunQiView', () => {
     await waitFor(() => expect(container.querySelector('.fusion-progress-dot[data-kind="qi"]'))
       .toHaveAttribute('data-progress', '0.75'));
     expect(client.getLearningCurrent).toHaveBeenCalledTimes(2);
-    expect(container.querySelector('.fusion-care')).toHaveTextContent('申时 ·');
+    expect(container.querySelector('[data-panel-tint]')).toHaveAttribute('data-panel-tint', 'afternoon');
     expect(container.querySelector('.current-period-cell--remaining')).toHaveTextContent('还有 9 天');
     expect(container.querySelector('.current-chronicle[data-kind="qi"] .current-stage-row')).toBe(firstRow);
     expect(firstRow).toHaveAttribute('data-expanded', 'true');

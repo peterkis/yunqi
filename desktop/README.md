@@ -20,6 +20,8 @@
 
 侧栏收成贴顶感应条、原生窗口最小化，或刘海进入静默终态并持续 10 秒后，宿主会请求 WebView2 降低工作集。刘海开始速览或返回面板时恢复普通内存目标，继续使用原页面、草稿及其摘要。短时收拢会在下一次展开时取消等待。贴顶感应条模式会暂停当下教学和出生参考日期的分钟轮询，返回后按缓存时间补取。0.2.2 的感应条与最小化实测见 [WebView2 内存对照](../docs/webview-memory-2026-11-27.md)。
 
+托盘的「时辰微关怀」默认开启。可见的静默刘海在固定北京时间每个时辰开始后的第 2–8 分钟内，等待键鼠空闲 3 秒再横向显示一次轻语。关闭开关会收回正在显示的提示，重新开启后从下一时辰开始。[刘海交互规范](../docs/design/notch/README.md#时辰微关怀)
+
 ## 构建与验证
 
 构建机需 x64 Windows、MSVC C++ 工具链、Windows SDK、Rust、Node 及根项目锁定的 pnpm。首次获取构建依赖需要联网。默认构建会从微软获取 WebView2 完整离线安装器，也可使用下文已核验的本地文件。用 PowerShell 7 在仓库根目录执行：
@@ -33,6 +35,8 @@
 `verify-installed.cjs` 用于验证安装后的真实 WebView、10 个业务接口、断网事件后的出生对照与量表评分、收起和展开。验证机额外提供与仓库 Playwright 匹配的 `playwright-core`，以调试端点作为命令行参数。桌面程序正常启动无需这些测试工具。
 
 在 Windows 验收机启用贴顶自动隐藏时，可执行 `node desktop/verify-installed.cjs <本机CDP端点> <本次启动的运气通进程PID>`。此模式需要 Python 3，会先展开该测试进程的窗口、核对原生尺寸，再验证工作台。测试完成后恢复光标。
+
+微关怀的原生窗口验证使用 Windows PowerShell 5.1 的 `verify-window-geometry.ps1 -Phase NotchCare`，沿用隔离进程和本机调试端点。确定性验收构建指定 Cargo 特性 `notch-care-verification`，将 `YUNQI_TEST_CARE_CLOCK` 指向本次证据目录中的 `care-clock.txt`，启动前写入上一时辰的 Unix 毫秒值。普通 Release 可用 `-UseWallClock` 等待实际时间窗。
 
 ### 使用已核验的 WebView2 离线安装器
 

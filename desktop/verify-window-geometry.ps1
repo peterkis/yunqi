@@ -1,5 +1,8 @@
 # Only for the interactive, isolated Windows test desktop.
-param([Parameter(Mandatory)][ValidateSet('Legacy','Upgrade','Default','Restore','RestoreEdge','Colors','Notch')][string]$Phase)
+param(
+ [Parameter(Mandatory)][ValidateSet('Legacy','Upgrade','Default','Restore','RestoreEdge','Colors','Notch','NotchCare')][string]$Phase,
+ [switch]$UseWallClock
+)
 $ErrorActionPreference='Stop'
 $out=$env:YUNQI_TEST_EVIDENCE
 $exe = if ($env:YUNQI_TEST_EXE) { (Resolve-Path $env:YUNQI_TEST_EXE).Path } else { (Resolve-Path (Join-Path $PSScriptRoot 'src-tauri/target/release/yunqi-sidebar.exe')).Path }
@@ -72,6 +75,8 @@ public static class Probe {
  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h,uint flags);
  public static IntPtr Hit(int x,int y){return GetAncestor(WindowFromPoint(new Pt(x,y)),2);}
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
+ [DllImport("user32.dll")] static extern bool GetCursorPos(out Pt point);
+ public static Pt Cursor(){Pt p;if(!GetCursorPos(out p))throw new Exception("Cannot read pointer");return p;}
  [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint data,UIntPtr extra);
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
  public static Rect Bounds(IntPtr h){Rect r;if(!GetWindowRect(h,out r))throw new Exception("No window");return r;}
@@ -317,6 +322,132 @@ if($Phase -eq 'Notch'){
 if($Phase -eq 'Upgrade'){
  Ui collapse;RequireNotch compact
  Ui expand;exit
+}
+if($Phase -eq 'NotchCare'){
+ $panel=Bounds
+ $screen=[Windows.Forms.Screen]::FromHandle($hwnd).Bounds
+ $center=$screen.Left+[int]($screen.Width/2)
+ $evidence=(Resolve-Path -LiteralPath $out).Path
+ if(!$UseWallClock){
+   $clock=(Resolve-Path -LiteralPath $env:YUNQI_TEST_CARE_CLOCK).Path
+   if([IO.Path]::GetDirectoryName($clock) -ne $evidence -or [IO.Path]::GetFileName($clock) -ne 'care-clock.txt'){
+     throw 'The isolated care clock must be care-clock.txt in YUNQI_TEST_EVIDENCE'
+   }
+ }
+ $back=New-Object InputBackdrop
+ $back.FormBorderStyle='None'
+ $back.StartPosition='Manual'
+ $back.ShowInTaskbar=$false
+ $back.BackColor=$brightBg
+ $back.Bounds=[Drawing.Rectangle]::new($center-(Px 250),$screen.Top,(Px 500),(Px 110))
+ function SetCareClock([string]$time){
+   $epoch=[DateTimeOffset]::Parse($time).ToUnixTimeMilliseconds()
+   [IO.File]::WriteAllText($clock,[string]$epoch)
+ }
+ function NativeCareFrames([string]$time){
+   $initial=[Probe]::RegionBounds($hwnd)
+   $bmp=[Drawing.Bitmap]::new($canvas.W,(Px 46))
+   $graphics=[Drawing.Graphics]::FromImage($bmp)
+   $frames=[Collections.Generic.List[object]]::new()
+   $lastWidth=0
+   $start=[Diagnostics.Stopwatch]::StartNew()
+   $timeout=if($UseWallClock){210000}else{23000}
+   try {
+     if(!$UseWallClock){SetCareClock $time}
+     do {
+       $frame=[Probe]::RegionBounds($hwnd)
+       if($frame.W -ne $lastWidth){
+         $r=Bounds
+         if($r.L -ne $canvas.L -or $r.T -ne $canvas.T -or $r.W -ne $canvas.W -or $r.H -ne $canvas.H){
+           throw 'The native care canvas moved or resized'
+         }
+         $graphics.CopyFromScreen($canvas.L,$canvas.T,0,0,$bmp.Size)
+         if($frames.Count -lt 75){
+           $bmp.Save((Join-Path $out ('care-frame-{0:D2}.png' -f $frames.Count)))
+         }
+         $frames.Add([pscustomobject]@{milliseconds=$start.ElapsedMilliseconds; left=$frame.L; right=$frame.R; width=$frame.W; top=$frame.T; height=$frame.H})
+         $lastWidth=$frame.W
+       }
+       [Windows.Forms.Application]::DoEvents()
+       if($frame.W -lt ((Px 386)-1)){Start-Sleep -Milliseconds 8}
+     }while($frame.W -lt ((Px 386)-1) -and $start.ElapsedMilliseconds -lt $timeout)
+   }finally{$graphics.Dispose();$bmp.Dispose()}
+   $frames | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'care-frames.json')
+   Require ($lastWidth -ge ((Px 386)-1)) 'the scheduled native notch reaches care width'
+   Require ($frames.Count -gt 2) 'several intermediate widths reach the desktop'
+   foreach($frame in $frames){
+     if($frame.top -ne $initial.T -or [Math]::Abs($frame.height-$initial.H) -gt 1 -or
+       [Math]::Abs($frame.left+$frame.right-$canvas.W) -gt 2){throw 'A care frame changed height, top or center'}
+   }
+   Require $true 'all sampled regions preserve top, height, and center'
+ }
+ Ui standard-motion
+ MovePointer ($center+(Px 230)) ($screen.Top+(Px 110))
+ Ui collapse
+ RequireNotch compact
+ try {
+   $canvas=Bounds
+   $back.Show()
+   [Windows.Forms.Application]::DoEvents()
+   [Probe]::PlaceBeneath($back.Handle,$hwnd)
+   Ui watch-viewport
+   RequirePassThrough $back $center ($canvas.T+(Px 70)) 'initial care backdrop receives real clicks'
+   # Activating a topmost backdrop raises it. Put it back beneath the notch
+   # without changing the foreground owner before sampling the presentation.
+   [Probe]::PlaceBeneath($back.Handle,$hwnd)
+   Require ([Probe]::Hit($center,$canvas.T+(Px 4)) -eq $hwnd) 'the starting notch is above the backdrop'
+   $foreground=[Probe]::GetForegroundWindow()
+   NativeCareFrames '2026-12-04T11:03:00+08:00'
+   Ui care-settled
+   Require ([Probe]::GetForegroundWindow() -eq $foreground) 'automatic care does not activate the notch'
+   Require ([Probe]::Hit($center+(Px 140),$canvas.T+(Px 18)) -eq $hwnd) 'the widened black body participates in hit testing'
+   $bmp=[Drawing.Bitmap]::new($canvas.W,(Px 46))
+   $graphics=[Drawing.Graphics]::FromImage($bmp)
+   try {
+     $graphics.CopyFromScreen($canvas.L,$canvas.T,0,0,$bmp.Size)
+     $bmp.Save((Join-Path $out 'care-reading.png'))
+   }finally{$graphics.Dispose();$bmp.Dispose()}
+   $shadow=[Probe]::Shadow($proc.Id)
+   Require ($shadow -eq [IntPtr]::Zero -or ![Probe]::IsWindowVisible($shadow)) 'care has no visible native shadow'
+   Ui care-watch
+   MovePointer $center ($canvas.T+(Px 18))
+   $cursor=[Probe]::Cursor()
+   Require ($cursor.X -eq $center -and $cursor.Y -eq $canvas.T+(Px 18) -and
+     [Probe]::Hit($cursor.X,$cursor.Y) -eq $hwnd) 'real pointer is over the care body'
+   Ui care-hovered
+   Start-Sleep -Seconds 7
+   Ui care-settled
+   Require $true 'hover holds care beyond the automatic reading time'
+   RequirePassThrough $back $center ($canvas.T+(Px 44)) 'transparent area beneath the care body passes real clicks'
+   [Probe]::PlaceBeneath($back.Handle,$hwnd)
+   MovePointer $center ($canvas.T+(Px 88))
+   RequireNotch compact
+   RequirePassThrough $back ($center+(Px 140)) ($canvas.T+(Px 18)) 'widened sides release hit testing after care'
+
+   if($UseWallClock){
+     Ui check-viewport
+     Ui expand
+     exit
+   }
+   [Probe]::PlaceBeneath($back.Handle,$hwnd)
+   SetCareClock '2026-12-04T13:03:00+08:00'
+   # The preceding click left the pointer inside the future widened row.
+   Start-Sleep -Milliseconds 16000
+   RequireNotch compact
+   Require $true 'care waits while the pointer occupies the future widened row'
+   MovePointer $center ($canvas.T+(Px 88))
+   Ui care-settled
+   Ui check-viewport
+   $ear=$center+(Px 188)
+   Require ([Probe]::Hit($ear,$canvas.T+(Px 1)) -eq $hwnd) 'the visible care ear receives input'
+   MovePointer $ear ($canvas.T+(Px 1))
+   [Probe]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+   [Probe]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+   Ui restored
+   $restored=Bounds
+   Require ($restored.L -eq $panel.L -and $restored.T -eq $panel.T -and $restored.W -eq $panel.W -and $restored.H -eq $panel.H) 'care activation restores the original panel bounds'
+ }finally{$back.Close();$back.Dispose()}
+ exit
 }
 if($Phase -eq 'Default'){
  $r=Bounds;$max=[Math]::Min((Px 1020),$work.H)

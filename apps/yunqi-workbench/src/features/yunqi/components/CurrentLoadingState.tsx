@@ -6,10 +6,6 @@ export function CurrentLoadingState({ message }: { readonly message?: string | u
   return <div className="current-overview current-loading" data-current-fusion
     data-fusion-running="false" data-fusion-awake="false">
     {message && <span className="visually-hidden" role="status">{message}</span>}
-    <div className="fusion-care" aria-hidden="true" inert>
-      <span className="fusion-care__dot current-loading__block" />
-      <div className="current-loading__line" />
-    </div>
     <div className="current-overview__annual" aria-hidden="true" inert>
       <InfoCard label="全年" meta={<span className="fusion-handover"><span className="fusion-live-mark" /><span>交运</span></span>} hint={
         <div className="fusion-surface fusion-annual-relation">

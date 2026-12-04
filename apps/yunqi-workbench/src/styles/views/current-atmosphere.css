@@ -2,12 +2,8 @@
 .current-overview[data-current-fusion] {
   --current-wheel-size: var(--fusion-wheel-size);
   --fusion-amplitude: var(--fusion-amplitude-balanced);
-  --fusion-shichen-dot: var(--fusion-dot-morning);
   gap: var(--space-2_5);
 }
-.current-overview[data-fusion-tint="noon"] { --fusion-shichen-dot: var(--fusion-dot-noon); }
-.current-overview[data-fusion-tint="afternoon"] { --fusion-shichen-dot: var(--fusion-dot-afternoon); }
-.current-overview[data-fusion-tint="night"] { --fusion-shichen-dot: var(--fusion-dot-night); }
 
 .panel-shell:has(> main > [data-panel-tint="morning"]) { --fusion-panel-sky: var(--fusion-sky-morning); }
 .panel-shell:has(> main > [data-panel-tint="noon"]) { --fusion-panel-sky: var(--fusion-sky-noon); }
@@ -19,32 +15,11 @@
   }
 }
 
-.fusion-care {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border: var(--current-hairline) solid var(--fusion-card-edge);
-  border-radius: var(--fusion-chip-radius);
-  background: color-mix(in srgb, var(--fusion-surface-raised) 75%, transparent);
-  box-shadow: var(--fusion-care-shadow);
-  color: var(--ink-secondary);
-  font-size: var(--ts-small);
-  line-height: var(--type-meta-line);
-}
-.fusion-care__message { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.fusion-care__dot, .fusion-live-mark {
+.fusion-live-mark {
   position: relative;
   display: inline-block;
   flex: none;
   border-radius: var(--radius-full);
-}
-.fusion-care__dot {
-  width: var(--space-2);
-  height: var(--space-2);
-  background: var(--fusion-shichen-dot);
 }
 .fusion-handover {
   display: inline-flex;
@@ -453,7 +428,7 @@
   .fusion-sector[data-emphasis="quiet"] { opacity: 1; }
   .fusion-sector[data-emphasis] { filter: none; }
   .fusion-dial-tooltip .ds-element__dot { --fusion-tooltip-dot-shadow: 0 0 transparent; }
-  .current-overview[data-current-fusion] :is(.fusion-care, .fusion-dial-tooltip),
+  .current-overview[data-current-fusion] .fusion-dial-tooltip,
   .current-overview[data-current-fusion] .current-overview__annual > .ds-info-card,
   .current-overview[data-current-fusion] .fusion-surface[data-resonance="related"] > .fusion-surface__body {
     box-shadow: none;
@@ -480,8 +455,6 @@
   }
   .fusion-dial > .fusion-orbit-canvas, .fusion-live-mark { display: none; }
   .current-overview .fusion-loop { animation: none; }
-  .fusion-care { background: Canvas; color: CanvasText; }
-  .fusion-care__dot { background: CanvasText; forced-color-adjust: none; }
   .fusion-dial-tooltip, .fusion-ring-hit, .fusion-dial .fusion-sector { forced-color-adjust: none; }
   .fusion-dial-tooltip .ds-element__dot { background-color: Canvas; box-shadow: none; }
   .fusion-dial-tooltip .ds-element__dot--metal { background-color: transparent; border-color: Canvas; }

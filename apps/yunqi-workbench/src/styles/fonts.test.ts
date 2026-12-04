@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { shichenForLocalTime } from '../features/yunqi/presentation/current-atmosphere';
+import { shichenForLocalTime } from '../features/yunqi/presentation/shichen';
 
 const approvedFonts = {
   Sans: 'b85c853842a9c536447c7fbeee580f7361b8f3c837f703169eb454dfe87a1f5a',

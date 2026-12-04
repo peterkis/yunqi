@@ -346,7 +346,7 @@
   overflow: hidden;
   pointer-events: none;
 }
-.yqt-notch__compact, .yqt-notch__preview {
+.yqt-notch__compact, .yqt-notch__preview, .yqt-notch__care {
   position: absolute;
   top: 0;
   left: 50%;
@@ -372,6 +372,49 @@
   height: var(--notch-preview-height);
   padding: var(--notch-inset-block) var(--notch-inset-inline);
   opacity: 0;
+}
+.yqt-notch__care {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--notch-gap-md);
+  width: var(--notch-care-width);
+  height: var(--notch-care-height);
+  padding-inline: var(--notch-inset-inline);
+  color: var(--notch-secondary);
+  opacity: 0;
+}
+.yqt-notch__care-line {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  gap: var(--notch-gap-sm);
+  white-space: nowrap;
+}
+.yqt-notch__care-dot {
+  flex: none;
+  inline-size: var(--notch-dot-size);
+  block-size: var(--notch-dot-size);
+  border-radius: var(--notch-radius-pill);
+  background: var(--notch-care-ink, var(--notch-care-morning));
+}
+.yqt-notch__care[data-tint="noon"] { --notch-care-ink: var(--notch-care-noon); }
+.yqt-notch__care[data-tint="afternoon"] { --notch-care-ink: var(--notch-care-afternoon); }
+.yqt-notch__care[data-tint="night"] { --notch-care-ink: var(--notch-care-night); }
+.yqt-notch__care-label, .yqt-notch__care-message {
+  position: relative;
+  top: var(--notch-body-optical-shift);
+}
+.yqt-notch__care-label {
+  flex: none;
+  color: var(--notch-ink);
+  font-weight: var(--notch-strong-weight);
+}
+.yqt-notch__care-message { overflow: hidden; text-overflow: ellipsis; }
+.yqt-notch__care .yqt-notch__hint { visibility: hidden; }
+.yqt-notch:hover .yqt-notch__care .yqt-notch__hint { visibility: visible; }
+@container (width < 340px) {
+  .yqt-notch__care .yqt-notch__hint { display: none; }
 }
 .yqt-notch [data-element="wood"] {
   --notch-accent: var(--notch-wood);
@@ -556,7 +599,9 @@
   white-space: nowrap;
 }
 .yqt-notch:focus-visible:not([data-pointer-input])[data-state="compact"] .yqt-notch__compact > :first-child,
+.yqt-notch:focus-visible:not([data-pointer-input])[data-state="care"]:not([data-notch-content="care"]) .yqt-notch__compact > :first-child,
 .yqt-notch:focus-visible:not([data-pointer-input])[data-state="preview"] .yqt-notch__hint,
+.yqt-notch:focus-visible:not([data-pointer-input])[data-notch-content="care"] .yqt-notch__care-label,
 .yqt-notch:focus-visible:not([data-pointer-input]) .yqt-notch__error {
   outline: var(--notch-focus-width) solid var(--notch-focus);
   outline-offset: var(--notch-border-width);
@@ -589,6 +634,7 @@
   .yqt-notch [data-element] {
     --notch-accent: CanvasText;
   }
+  .yqt-notch .yqt-notch__care-dot { background: Highlight; }
   .yqt-notch .yqt-notch__badge {
     color: HighlightText;
     background: Highlight;

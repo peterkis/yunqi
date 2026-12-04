@@ -1,8 +1,10 @@
 //! Floating and top-edge windows. The subclass and its timers run on the HWND owner thread.
+mod care;
 mod chrome;
 mod notch;
 mod shadow;
 mod shadow_raster;
+pub use care::{claim as claim_notch_care, start as start_notch_care, Offer as NotchCareOffer};
 pub use notch::{Frame as NotchFrame, Shape as NotchShape};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -47,6 +49,7 @@ struct Preferences {
     panel: Option<Placement>,
     docked: bool,
     disable_top_hide: bool,
+    disable_notch_care: bool,
     expanded_height: Option<i32>,
     resume_after_pin: Option<Unpinned>,
 }
@@ -165,6 +168,28 @@ pub fn pinned() -> bool {
 pub fn enabled() -> bool {
     CONFIG.with_borrow(|(_, p)| !p.disable_top_hide)
 }
+
+pub fn notch_care_enabled() -> bool {
+    CONFIG.with_borrow(|(_, p)| !p.disable_notch_care)
+}
+
+pub fn set_notch_care_enabled(
+    hwnd: HWND,
+    enabled: bool,
+    sync_menu: impl Fn(bool) -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    let previous = notch_care_enabled();
+    CONFIG.with_borrow_mut(|(_, p)| p.disable_notch_care = !enabled);
+    let result = sync_menu(enabled).and_then(|()| save().map_err(|_| "无法保存时辰关怀设置"));
+    if result.is_err() {
+        CONFIG.with_borrow_mut(|(_, p)| p.disable_notch_care = !previous);
+        let _ = sync_menu(previous);
+    } else {
+        care::preference_changed(hwnd, enabled);
+    }
+    result
+}
+
 fn at_edge() -> bool {
     !collapsed() && CONFIG.with_borrow(|(_, p)| p.docked && !p.disable_top_hide)
 }
@@ -388,6 +413,9 @@ pub fn set_collapsed(
         let _ = reveal(hwnd);
         return Err(error);
     }
+    if !value {
+        care::dismiss(hwnd);
+    }
     if value {
         // Clear caption pixels left by the panel only after the initial mask is in place.
         // The transparent fringe then retains just WebView2's antialias coverage.
@@ -410,6 +438,9 @@ pub fn set_notch_frame(hwnd: HWND, frame: NotchFrame) -> Result<bool, &'static s
     sync_shadow(hwnd, Some(&frame));
     let idle = frame.is_idle_compact();
     let previous = NOTCH.replace(Some(frame));
+    if idle {
+        care::settled_compact(hwnd);
+    }
     if idle != previous.as_ref().is_some_and(NotchFrame::is_idle_compact) {
         sync_memory(hwnd);
     }
@@ -694,6 +725,7 @@ fn check_external_move(hwnd: HWND, pos: &WINDOWPOS) {
         return;
     }
     if current_screen(hwnd).is_some_and(|s| differs_from_anchor(pos, notch::canvas_bounds(&s))) {
+        care::dismiss(hwnd);
         queue_reflow(hwnd);
     }
 }
@@ -756,12 +788,16 @@ unsafe extern "system" fn messages(
         WM_SIZE => {
             sync_memory(hwnd);
             if w == SIZE_MINIMIZED as usize {
+                care::dismiss(hwnd);
                 shadow::close(hwnd);
             } else if collapsed() && !LAYOUT.get() {
                 queue_reflow(hwnd);
             }
         }
-        WM_SHOWWINDOW if w == 0 => shadow::close(hwnd),
+        WM_SHOWWINDOW if w == 0 => {
+            care::dismiss(hwnd);
+            shadow::close(hwnd);
+        }
         WM_SHOWWINDOW if collapsed() && !LAYOUT.get() => queue_reflow(hwnd),
         WM_TIMER if w == super::webview_memory::TIMER => {
             super::webview_memory::deadline(hwnd, memory_inactive(hwnd));
@@ -775,10 +811,19 @@ unsafe extern "system" fn messages(
             hide_deadline(hwnd);
             return 0;
         }
+        WM_TIMER if w == care::TIMER => {
+            care::tick(hwnd);
+            return 0;
+        }
+        WM_TIMECHANGE => care::dismiss(hwnd),
+        WM_POWERBROADCAST if w == PBT_APMSUSPEND as usize || w == PBT_APMRESUMEAUTOMATIC as usize => {
+            care::dismiss(hwnd);
+        }
         WM_WINDOWPOSCHANGED if !LAYOUT.get() && !DRAGGING.get() => {
             check_external_move(hwnd, &*(l as *const WINDOWPOS));
         }
         WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE if !DRAGGING.get() => {
+            care::dismiss(hwnd);
             if !LAYOUT.get() {
                 end_resize(hwnd, false);
             }
@@ -791,6 +836,7 @@ unsafe extern "system" fn messages(
             return 0;
         }
         WM_DESTROY => {
+            care::stop(hwnd);
             shadow::close(hwnd);
             super::webview_memory::detach(hwnd);
             RESIZE.set(None);
@@ -807,6 +853,17 @@ unsafe extern "system" fn messages(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_window_settings_enable_care_and_an_explicit_off_choice_survives_reload() {
+        let mut preferences: Preferences = serde_json::from_str(r#"{"disable_top_hide":true}"#).unwrap();
+        assert!(!preferences.disable_notch_care);
+        preferences.disable_notch_care = true;
+        let stored = serde_json::to_vec(&preferences).unwrap();
+        let reloaded: Preferences = serde_json::from_slice(&stored).unwrap();
+        assert!(reloaded.disable_notch_care && reloaded.disable_top_hide);
+    }
+
     #[test]
     fn unpin_restores_position_mode_including_across_restart() {
         for original in [

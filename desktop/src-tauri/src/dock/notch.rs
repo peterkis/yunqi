@@ -242,6 +242,43 @@ mod tests {
     }
 
     #[test]
+    fn care_regions_grow_horizontally_and_release_the_widened_hit_area() {
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let width = (CANVAS_WIDTH as f64 * scale) as i32;
+            let height = (CANVAS_HEIGHT as f64 * scale) as i32;
+            let compact = sample(187.6, 36.0, 7.0);
+            let mut frame = Frame {
+                epoch: 3,
+                sequence: 1,
+                commit: true,
+                settled_compact: false,
+                shape: sample(372.0, 36.0, 7.0),
+                previous: None,
+                earlier: None,
+                shadow_alpha: 0.0,
+            };
+            let care = frame.region(width, height, scale).unwrap();
+            let side = width / 2 + (140.0 * scale).round() as i32;
+            let row = (18.0 * scale).round() as i32;
+            let bottom = (36.0 * scale).round() as i32;
+            assert!(!frame.is_idle_compact());
+            assert_ne!(unsafe { PtInRegion(care.0, side, row) }, 0);
+            assert_eq!(unsafe { PtInRegion(care.0, width / 2, bottom + FRINGE) }, 0);
+
+            frame.previous = Some(frame.shape);
+            frame.shape = compact;
+            frame.commit = false;
+            let overlap = frame.region(width, height, scale).unwrap();
+            assert_ne!(unsafe { PtInRegion(overlap.0, side, row) }, 0);
+            frame.commit = true;
+            frame.settled_compact = true;
+            let settled = frame.region(width, height, scale).unwrap();
+            assert_eq!(unsafe { PtInRegion(settled.0, side, row) }, 0);
+            assert!(frame.is_idle_compact());
+        }
+    }
+
+    #[test]
     fn mask_keeps_physical_fringe_and_releases_old_contour_after_paint() {
         for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 3.0] {
             let w = (CANVAS_WIDTH as f64 * scale) as i32;

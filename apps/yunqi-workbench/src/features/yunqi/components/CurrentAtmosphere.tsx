@@ -100,7 +100,6 @@ export function CurrentAtmosphere({ learning, children }: {
   return <AtmosphereContext.Provider value={state}>
     <div className="current-yunqi-page current-overview"
       data-current-fusion="" data-fusion-running={state.animated} data-fusion-awake={state.awake}
-      data-fusion-tint={state.model.shichen?.tint}
       onPointerOver={event => {
         if (event.pointerType !== 'touch' && state.awake) {
           const target = event.target;

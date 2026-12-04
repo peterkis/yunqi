@@ -1,11 +1,14 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { motionMilliseconds } from '../../lib/motion';
-import { nextNotchEpoch, notchContour, notchEar, notchSizes, notchWidth, stepNotchSpring, type SetNotchFrame } from '../../lib/notch-geometry';
+import { nextNotchEpoch, notchContour, notchEar, notchSizes, notchWidth, stepNotchSpring, type NotchMode, type SetNotchFrame } from '../../lib/notch-geometry';
 
 type Motion = 'standard' | 'light' | 'none';
 type Contour = ReturnType<typeof notchContour>;
-type Mode = keyof typeof notchSizes;
 type PaintGuard = { shape: Contour['shape']; ready: Promise<void> };
+interface NotchLifecycle {
+  readonly onSettled: (mode: NotchMode) => void;
+  readonly onCareFailure: () => void;
+}
 
 function paint(button: HTMLButtonElement, contour: Contour) {
   const { width, height } = contour.shape;
@@ -97,13 +100,14 @@ function animateLayer(layer: HTMLElement, entering: boolean, opening: boolean, m
   }
 }
 
-export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, target: Mode, motion: Motion,
-  restoring: boolean, setFrame?: SetNotchFrame) {
+export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, target: NotchMode, motion: Motion,
+  restoring: boolean, setFrame?: SetNotchFrame, lifecycle?: NotchLifecycle) {
+  const { onSettled, onCareFailure } = lifecycle ?? {};
   const [initial] = useState(() => notchContour(notchWidth(notchSizes.compact.width, window.innerWidth), notchSizes.compact.height));
   const [failed, setFailed] = useState(false);
   const [viewport, setViewport] = useState(window.innerWidth);
   const runtime = useRef({
-    drawn: initial, content: 'compact' as Mode, motion,
+    drawn: initial, content: 'compact' as NotchMode, careGeometry: false, motion,
     width: { value: initial.shape.width, velocity: 0 }, height: { value: initial.shape.height, velocity: 0 },
     flight: null as Promise<void> | null,
     paints: [] as PaintGuard[],
@@ -121,8 +125,11 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
     const state = runtime.current;
     const width = notchWidth(notchSizes[target].width, viewport);
     const height = notchSizes[target].height;
-    const opening = target === 'preview';
+    const opening = target !== 'compact';
     const from = state.drawn.shape;
+    const careMotion = target === 'care' || state.careGeometry;
+    const careClosing = careMotion && target === 'compact';
+    state.careGeometry = careMotion;
     const epoch = nextNotchEpoch();
     let active = true;
     let sequence = 0;
@@ -133,11 +140,15 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
     let firstFrame = true;
     const compact = button.querySelector<HTMLElement>('.yqt-notch__compact')!;
     const preview = button.querySelector<HTMLElement>('.yqt-notch__preview')!;
-    const incoming = opening ? preview : compact;
-    const outgoing = opening ? compact : preview;
+    const care = button.querySelector<HTMLElement>('.yqt-notch__care');
+    const layers = { compact, preview, care };
+    const nextLayer = layers[target];
+    if (!nextLayer) return;
+    const incoming = nextLayer;
+    const outgoing = layers[state.content];
     const changed = state.content !== target;
     const motionChanged = state.motion !== motion;
-    const reopening = motion === 'standard' && opening && button.dataset.motionPhase === 'collapsing';
+    const reopening = motion === 'standard' && target === 'preview' && button.dataset.motionPhase === 'collapsing';
     // The preview row is centered at its final width. Keep the compact ring
     // until the growing shell can expose the leading edge of the preview row.
     const handoffWidth = reopening ? width - 2 * parseFloat(getComputedStyle(preview).paddingInlineStart) : 0;
@@ -146,16 +157,18 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
       firstFrame = false;
       state.content = target;
       state.motion = motion;
+      button!.dataset.notchContent = target;
       if (!changed) {
         if (motionChanged) {
-          animateLayer(incoming, true, opening, 'none', 0);
-          animateLayer(outgoing, false, opening, 'none', 0);
+          for (const layer of Object.values(layers)) {
+            if (layer) animateLayer(layer, layer === incoming, opening, 'none', 0);
+          }
         }
         return;
       }
-      const transition = (motion === 'standard' && !opening) || reopening ? 'crossfade' : motion;
+      const transition = (careMotion && motion !== 'none') || (motion === 'standard' && !opening) || reopening ? 'crossfade' : motion;
       const delay = transition === 'standard' && opening ? motionMilliseconds(button!, '--notch-content-delay') : 0;
-      animateLayer(outgoing, false, opening, transition, 0);
+      if (outgoing) animateLayer(outgoing, false, opening, transition, 0);
       animateLayer(incoming, true, opening, transition, delay);
     }
 
@@ -166,7 +179,10 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
     };
 
     function settled() {
+      if (firstFrame) startContent();
+      state.careGeometry = target === 'care';
       button!.dataset.motionPhase = 'settled';
+      onSettled?.(target);
     }
     function received(contour: Contour, final: boolean, commit: boolean) {
       if (!active) return;
@@ -174,7 +190,7 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
       const before = state.drawn.shape;
       paint(button!, contour);
       state.drawn = contour;
-      if (firstFrame && (final || !reopening ||
+      if (firstFrame && target !== 'care' && (final || !reopening ||
         (contour.shape.width > before.width && contour.shape.width >= handoffWidth))) startContent();
       if (setFrame) {
         // A DOM write is not presentation. Protect the replaced shape across a
@@ -213,17 +229,24 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
       const contour = commit ? state.drawn : notchContour(width, height);
       if (!setFrame) { received(contour, final, commit); return; }
       watchHost();
-      const job = setFrame({ epoch, sequence: ++sequence, commit, settledCompact: commit && !opening, shape: contour.shape,
+      const job = setFrame({ epoch, sequence: ++sequence, commit, settledCompact: commit && target === 'compact', shape: contour.shape,
         previous: commit ? undefined : state.drawn.shape,
         earlier: commit ? undefined : state.paints[0]?.shape,
-        shadowAlpha: motion === 'standard' ? Math.max(0, Math.min(1, (height - 37.8) / 50.2)) : 0 });
+        shadowAlpha: motion === 'standard' && !careMotion ? Math.max(0, Math.min(1, (height - 37.8) / 50.2)) : 0 });
       state.flight = job.then(applied => {
         if (applied) received(contour, final, commit);
-        else if (active) setFailed(true);
-      }, () => { if (active) setFailed(true); }).finally(() => {
+        else rejectFrame();
+      }, rejectFrame).finally(() => {
         clearTimeout(watchdog);
         state.flight = null;
       });
+    }
+    function rejectFrame() {
+      if (!active) return;
+      active = false;
+      cancelAnimationFrame(raf);
+      if (target === 'care' && onCareFailure) onCareFailure();
+      else setFailed(true);
     }
     function submit(width: number, height: number, final: boolean, commit = false) {
       if (pending) {
@@ -239,12 +262,14 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
     button.dataset.motionPhase = opening ? 'expanding' : 'collapsing';
     // An interrupted entrance can already fade inside the painted shell.
     // Hold its ink now, before the first smaller native contour is submitted.
-    if (changed && !opening && motion === 'standard' && preview.getAnimations?.({ subtree: true }).length) {
+    if (changed && !opening && motion !== 'none' && (careClosing ||
+      (motion === 'standard' && preview.getAnimations?.({ subtree: true }).length))) {
       startContent();
     }
     const start = performance.now();
     let last = start;
-    const lead = motion === 'standard' && !opening ? 40 : 0;
+    const lead = careClosing ? motionMilliseconds(button, '--notch-content-exit')
+      : motion === 'standard' && !opening ? 40 : 0;
     const duration = motionMilliseconds(button, opening ? '--notch-light-open' : '--notch-light-close');
     function tick(now: number) {
       if (!active) return;
@@ -252,7 +277,11 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
       let done = false;
       if (elapsed >= 0 && motion === 'standard') {
         const dt = (now - Math.max(last, start + lead)) / 1000;
-        const w = stepNotchSpring(state.width, width, opening ? 190 : 260, opening ? 22 : 28, dt);
+        let w = stepNotchSpring(state.width, width, opening ? 190 : 260, opening ? 22 : 28, dt);
+        if (careMotion && (opening ? state.width.value >= width : state.width.value <= width)) {
+          state.width = { value: width, velocity: 0 };
+          w = true;
+        }
         const h = stepNotchSpring(state.height, height, opening ? 210 : 260, opening ? 23 : 28, dt);
         done = w && h;
       } else if (motion === 'light') {
@@ -280,6 +309,6 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
       cancelAnimationFrame(raf);
       clearTimeout(watchdog);
     };
-  }, [buttonRef, target, motion, restoring, failed, viewport, setFrame]);
+  }, [buttonRef, target, motion, restoring, failed, viewport, setFrame, onSettled, onCareFailure]);
   return { initial, failed };
 }

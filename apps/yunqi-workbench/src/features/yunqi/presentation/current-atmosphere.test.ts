@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createLearningDto } from '../../../test/learning-fixtures';
 import { mapLearning } from './map-learning';
-import {
-  isAtmosphereRelated, mapCurrentAtmosphere, shichenForLocalTime,
-} from './current-atmosphere';
+import { isAtmosphereRelated, mapCurrentAtmosphere } from './current-atmosphere';
+import { shichenForLocalTime } from './shichen';
 
 // Synthetic presentation matrix: values deliberately need not form a valid
 // calendar. The UI must copy the supplied facts, never infer or repair them.
@@ -32,12 +31,10 @@ describe('service-clock shichen presentation', () => {
   it('reads the next service snapshot without mutating the original', () => {
     const learning = completeLearning();
     const before = JSON.stringify(learning);
-    const live = mapCurrentAtmosphere(learning);
-    expect(live.shichen?.branch).toBe('午');
-    expect(mapCurrentAtmosphere(learning).shichen).toEqual(live.shichen);
-    const refreshed = mapCurrentAtmosphere({ ...learning, facts: { ...learning.facts,
-      inputTime: { ...learning.facts.inputTime, localTime: '2026-12-02T15:00:00.001+08:00' } } });
-    expect(refreshed.shichen?.branch).toBe('申');
+    const live = shichenForLocalTime(learning.facts.inputTime.localTime);
+    expect(live).toMatchObject({ branch: '午', tint: 'noon' });
+    expect(shichenForLocalTime(learning.facts.inputTime.localTime)).toEqual(live);
+    expect(shichenForLocalTime('2026-12-02T15:00:00.001+08:00')).toMatchObject({ branch: '申', tint: 'afternoon' });
     expect(JSON.stringify(learning)).toBe(before);
   });
 });

@@ -132,7 +132,7 @@ async function capture(page, testInfo, name) {
   await testInfo.attach(name, { path, contentType: 'image/png' });
 }
 
-test('golden fusion uses the fixed balanced strength, live care and real progress in both themes', async ({ page, motionMode }, testInfo) => {
+test('golden fusion uses the fixed balanced strength and real progress in both themes', async ({ page, motionMode }, testInfo) => {
   const data = await loadAtmosphere(page);
   const root = currentRoot(page);
   await expect(root).toHaveAttribute('data-current-fusion', '');
@@ -147,8 +147,7 @@ test('golden fusion uses the fixed balanced strength, live care and real progres
   await expect(page.locator('.fusion-solar-tick')).toHaveCount(24);
   await expect(page.locator('.fusion-particle')).toHaveCount(0);
   await expect(page.locator('.fusion-ring-hit')).toHaveCount(11);
-  await expect(page.locator('.fusion-care')).toContainText('巳时 ·');
-  await expect(page.locator('.fusion-care__dot')).toBeVisible();
+  await expect(page.locator('.fusion-care, .yqt-notch__care-message')).toHaveCount(0);
   for (const theme of ['light', 'dark']) {
     if (theme === 'dark') await page.getByRole('button', { name: '切换至深色主题', exact: true }).click();
     await expect(page.locator('.theme-root')).toHaveAttribute('data-theme', theme);
@@ -233,19 +232,19 @@ test('the annual card breathes in four layers at the specified keyframes and kee
   await expectFusionLoops(page, testInfo, 'annual-breath-high-contrast');
 });
 
-test('live care and skylight follow real snapshots across Beijing time-of-day boundaries', async ({ page }, testInfo) => {
+test('skylight follows real snapshots across Beijing time-of-day boundaries without a care strip', async ({ page }, testInfo) => {
   await page.clock.install();
   let dateTime = '2026-11-23T10:59:59+08:00';
   await calculatedCurrent(page, () => dateTime);
   let data = await readCurrent(page);
   const root = currentRoot(page);
-  const care = page.locator('.fusion-care');
   const shell = page.locator('#yunqi-panel');
+  const daylight = shell.locator('main > [data-panel-tint]');
   const header = shell.locator(':scope > .ds-panel-header');
   const painted = new Set();
-  for (const [hour, label, tint] of [
-    ['10:59:59', '巳时', 'morning'], ['11:00:00', '午时', 'noon'],
-    ['15:00:00', '申时', 'afternoon'], ['21:00:00', '亥时', 'night'],
+  for (const [hour, tint] of [
+    ['10:59:59', 'morning'], ['11:00:00', 'noon'],
+    ['15:00:00', 'afternoon'], ['21:00:00', 'night'],
   ]) {
     const nextTime = '2026-11-23T' + hour + '+08:00';
     if (dateTime !== nextTime) {
@@ -253,8 +252,8 @@ test('live care and skylight follow real snapshots across Beijing time-of-day bo
       data = await readCurrent(page, () => page.clock.fastForward(60_000));
     }
     expect(data.facts.input.localTime).toBe(nextTime);
-    await expect(root).toHaveAttribute('data-fusion-tint', tint);
-    await expect(care).toContainText(label + ' ·');
+    await expect(daylight).toHaveAttribute('data-panel-tint', tint);
+    await expect(root.locator('.fusion-care')).toHaveCount(0);
     const sky = await root.evaluate((node, tint) => getComputedStyle(node).getPropertyValue('--fusion-sky-' + tint).trim(), tint);
     await expect(shell).toHaveCSS('--fusion-panel-sky', sky);
     await expect(header).toHaveCSS('background-image', 'none');
@@ -303,7 +302,7 @@ test('all three tabs share the live Beijing skylight across the title and conten
   await expect(page.getByRole('radio', { name: '男性量表' })).toBeVisible();
   expect(await backdrop('noon')).toBe(noon);
   await page.getByRole('link', { name: '当下运气' }).click();
-  await expect(page.locator('.fusion-care')).toContainText('午时');
+  await expect(page.locator('.fusion-care')).toHaveCount(0);
   expect(await backdrop('noon')).toBe(noon);
   await page.goto('/yunqi/constitution');
   expect(await backdrop('noon')).toBe(noon);

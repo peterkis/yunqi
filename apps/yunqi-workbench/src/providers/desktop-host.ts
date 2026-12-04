@@ -5,6 +5,7 @@ import { createYunQiClient, YunQiApiError, type TransportRequest, type YunQiTran
 import type { ApiErrorResponse } from '@yunqi/contracts';
 import { createWorkbenchQueryClient } from './QueryProvider';
 import type { DesktopUpdates } from '../components/layout/DesktopUpdateNotice';
+import type { DesktopNotchCare } from '../components/layout/useNotchCare';
 
 interface DesktopHost {
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
@@ -71,6 +72,12 @@ export function connectDesktop(host: DesktopHost, events: DesktopEvents) {
     }),
     onAfterExpand: () => host.invoke<void>('set_collapsed', { collapsed: false }),
     onNotchFrame: (frame: NotchFrame) => host.invoke<boolean>('set_notch_frame', { frame }),
+    notchCare: {
+      claim: () => host.invoke('claim_notch_care'),
+      subscribe: notify => events.listen('notch-care', ({ payload }) => {
+        if (payload === 'ready' || payload === 'cancel') notify(payload);
+      }),
+    } satisfies DesktopNotchCare,
     onTitleDrag: dragWindow,
     onResizeHeight: (step?: -1 | 1) => host.invoke<void>('resize_panel_height', step ? { step } : undefined),
   };

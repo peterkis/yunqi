@@ -2,8 +2,11 @@
 // The SVG fill and the Windows hit region are two representations of these same curves.
 export const notchSizes = {
   compact: { width: 187.6, height: 36 },
+  care: { width: 372, height: 36 },
   preview: { width: 372, height: 168 },
 };
+
+export type NotchMode = keyof typeof notchSizes;
 // Reserve the largest shoulder in the SVG viewport; only its filled path takes pointer input.
 export const notchEar = 10;
 const compactEar = 7;

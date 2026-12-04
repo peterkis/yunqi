@@ -7,11 +7,11 @@ async function waitForNotch(page, state) {
     if (notch?.dataset.state !== expected || notch.dataset.motionPhase !== 'settled') return false;
     const rect = notch.getBoundingClientRect();
     const width = expected === 'compact' ? 187.6 : 372;
-    const height = expected === 'compact' ? 36 : 168;
+    const height = expected === 'preview' ? 168 : 36;
     return Math.abs(innerWidth - 416) <= 1 && Math.abs(innerHeight - 184) <= 1
       && Math.abs(rect.width - width) <= 1 && Math.abs(rect.height - height) <= 1
       && Math.abs(rect.left + rect.right - innerWidth) <= 1 && Math.abs(rect.top) <= 1;
-  }, state, { timeout: 8000 });
+  }, state, { timeout: state === 'care' ? 22000 : 8000 });
 }
 
 // Observe the real WebView viewport across the hover boundaries, including a
@@ -77,8 +77,42 @@ async function run() {
       if(await compact.isVisible()) await compact.press('Enter');
       await page.getByRole('button',{name:/^展开运气通/}).press('Enter');
       await page.getByRole('button',{name:'收起为贴顶刘海',exact:true}).waitFor();
-    }else if(op==='preview-settled' || op==='compact-settled'){
+    }else if(['preview-settled','compact-settled','care-settled'].includes(op)){
       await waitForNotch(page, op.split('-')[0]);
+      if(op==='care-settled'){
+        const note=page.locator('.yqt-notch__care-message');
+        await note.waitFor();
+        await page.waitForFunction(() => getComputedStyle(document.querySelector('.yqt-notch__care')).opacity === '1');
+        if(!(await note.textContent()).trim()) throw Error('The care row is empty');
+      }
+    }else if(op==='care-watch'){
+      await page.evaluate(() => {
+        const log = [];
+        for (const name of ['pointerenter','pointermove','pointerleave','focusin','focusout','blur','resize','visibilitychange']) {
+          addEventListener(name, event => {
+            const notch = document.querySelector('.yqt-notch');
+            if(log.length < 300)log.push({name, target:event.target.tagName, x:event.clientX, y:event.clientY,
+              time:performance.now(), state:notch?.dataset.state, hover:notch?.matches(':hover'), visible:document.visibilityState});
+          }, true);
+        }
+        window.nativeCareInput = log;
+      });
+    }else if(op==='care-hovered'){
+      try {
+        await page.locator('.yqt-notch[data-state="care"] .yqt-notch__care .yqt-notch__hint').waitFor({timeout:2500});
+      } catch (error) {
+        console.error(JSON.stringify(await page.evaluate(() => {
+          const notch = document.querySelector('.yqt-notch');
+          const hint = notch?.querySelector('.yqt-notch__care .yqt-notch__hint');
+          return {
+            events: window.nativeCareInput, focus: document.hasFocus(), visible: document.visibilityState,
+            state: notch?.dataset, width: notch?.getBoundingClientRect().width,
+            hint: hint && {display:getComputedStyle(hint).display,visibility:getComputedStyle(hint).visibility},
+            hit: document.elementFromPoint(innerWidth/2,18)?.outerHTML.slice(0,160),
+          };
+        })));
+        throw error;
+      }
     }else if(op==='watch-viewport'){
       await watchNotchViewport(page);
     }else if(op==='check-viewport'){

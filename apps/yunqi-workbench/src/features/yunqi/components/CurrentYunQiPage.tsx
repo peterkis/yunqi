@@ -18,7 +18,6 @@ import { CurrentRuleExplanation } from './CurrentRuleExplanation';
 import { RelationReadingSummary } from './RelationReadingSummary';
 import { CurrentAtmosphere } from './CurrentAtmosphere';
 import { AtmosphereAnnualCard } from './AtmosphereAnnualCard';
-import { AtmosphereCare } from './AtmosphereCare';
 
 export interface CurrentYunQiPageProps {
   readonly viewModel: CurrentYunQiViewModel;
@@ -38,7 +37,6 @@ export function CurrentYunQiPage({ viewModel, learning }: CurrentYunQiPageProps)
   return <CurrentAtmosphere learning={learning}>
     <PanelSummary viewModel={mapPanelSummary(summary, { step: currentStep, relation: learning.currentQi })} />
     <h2 className="visually-hidden">当前五运六气</h2>
-    <AtmosphereCare />
     <AtmosphereAnnualCard learning={learning} />
 
     <div className="current-overview__now">

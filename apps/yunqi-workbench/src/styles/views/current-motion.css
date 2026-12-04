@@ -6,8 +6,6 @@
 
 /* Same wheel reservation as the final annual card, from the first commit. */
 .current-loading__block,
-.current-loading__line { background: var(--surface-sunken); border-radius: var(--radius-sm); }
-.current-loading__line { width: 100%; height: calc(var(--ts-small) * var(--type-meta-line)); }
 .current-loading .current-year-wheel { border-radius: var(--radius-full); }
 .current-loading__legend { width: 75%; }
 .current-loading__facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1_5); width: 100%; }

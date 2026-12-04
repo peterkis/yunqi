@@ -1,11 +1,7 @@
 /* Source: docs/design/design-system/tokens.json. Checked by tokens.test.ts. */
 :root,
 [data-theme="light"] {
-  --fusion-card-edge: #dfe7e1;
   --fusion-dot-morning: #2e7d64;
-  --fusion-dot-noon: #c7823b;
-  --fusion-dot-afternoon: #b56947;
-  --fusion-dot-night: #3b5c8c;
   --fusion-qi-rest: #cdd7d2;
   --fusion-qi-active: #2a5446;
   --fusion-qi-hover: #bac6c0;
@@ -32,7 +28,6 @@
   --fusion-aura-secondary-edge: rgba(74,133,113,0.058);
   --fusion-aura-core-ink: rgba(95,152,134,0.098);
   --fusion-aura-reflection-ink: rgba(56,108,91,0.072);
-  --fusion-care-shadow: 0 2px 10px -4px rgba(28,42,36,0.08);
   --fusion-tooltip-shadow: 0 8px 20px -6px rgba(20,38,32,0.35);
   --fusion-card-radius: 20px;
   --fusion-chip-radius: 12px;
@@ -271,11 +266,7 @@
 }
 
 [data-theme="dark"] {
-  --fusion-card-edge: #43544a;
   --fusion-dot-morning: #8ac6ad;
-  --fusion-dot-noon: #e8b473;
-  --fusion-dot-afternoon: #e2a58a;
-  --fusion-dot-night: #a4bddf;
   --fusion-qi-rest: #47584f;
   --fusion-qi-active: #91bca8;
   --fusion-qi-hover: #596b61;
@@ -302,7 +293,6 @@
   --fusion-aura-secondary-edge: rgba(74,133,113,0.058);
   --fusion-aura-core-ink: rgba(95,152,134,0.098);
   --fusion-aura-reflection-ink: rgba(56,108,91,0.072);
-  --fusion-care-shadow: 0 2px 10px -4px rgba(0,0,0,0.22);
   --fusion-tooltip-shadow: 0 8px 20px -6px rgba(0,0,0,0.46);
   --fusion-card-radius: 20px;
   --fusion-chip-radius: 12px;

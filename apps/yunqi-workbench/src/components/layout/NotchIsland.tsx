@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState, type RefObject } from 're
 import type { PanelSummaryViewModel } from '../../features/yunqi/presentation/panel-summary';
 import { notchEar, type SetNotchFrame } from '../../lib/notch-geometry';
 import { useNotchMotion } from '../../providers/MotionProvider';
+import { useNotchCare, type DesktopNotchCare } from './useNotchCare';
 import { useNotchMorph } from './useNotchMorph';
 
 interface Props {
@@ -9,6 +10,7 @@ interface Props {
   readonly buttonRef: RefObject<HTMLButtonElement | null>;
   readonly onRestore: () => void;
   readonly onFrame?: SetNotchFrame;
+  readonly notchCare?: DesktopNotchCare;
   readonly restoring: boolean;
   readonly restoreFailed: boolean;
 }
@@ -63,7 +65,7 @@ function RelationBadge({ relation, compact }: { readonly relation: NotchRelation
   );
 }
 
-export function NotchIsland({ summary, buttonRef, onRestore, onFrame, restoring, restoreFailed }: Props) {
+export function NotchIsland({ summary, buttonRef, onRestore, onFrame, notchCare, restoring, restoreFailed }: Props) {
   const description = useId();
   const previewId = useId();
 
@@ -71,8 +73,10 @@ export function NotchIsland({ summary, buttonRef, onRestore, onFrame, restoring,
   const [preview, setPreview] = useState(false);
   // A programmatic focus transfer can retain :focus-visible after the mouse takes over.
   const [pointerInput, setPointerInput] = useState(false);
-  const target = preview ? 'preview' : 'compact';
-  const { initial, failed: regionFailed } = useNotchMorph(buttonRef, target, motion, restoring, onFrame);
+  const { notice, dismiss, enter, leave: leaveCare, onSettled } = useNotchCare(notchCare, buttonRef);
+  const target = preview ? 'preview' : notice?.phase === 'showing' ? 'care' : 'compact';
+  const { initial, failed: regionFailed } = useNotchMorph(buttonRef, target, motion, restoring, onFrame,
+    { onSettled, onCareFailure: dismiss });
   const leave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hold = useRef(false);
   useEffect(() => () => clearTimeout(leave.current), []);
@@ -93,35 +97,46 @@ export function NotchIsland({ summary, buttonRef, onRestore, onFrame, restoring,
   }, [preview]);
 
   const failed = regionFailed || restoreFailed;
-  const restoreAction = preview || failed;
+  useEffect(() => { if (failed || restoring) dismiss(); }, [dismiss, failed, restoring]);
+  const restoreAction = preview || notice !== undefined || failed;
+  const careVisible = target === 'care' && !failed;
   const { width, height } = initial.shape;
   return (
     <button type="button" className="yqt-notch" ref={buttonRef}
       style={{ width, height }} data-motion-phase="settled"
       data-notch-motion={motion} data-state={target} data-error={failed || undefined}
       data-pointer-input={pointerInput || undefined}
+      aria-label={notice ? '展开运气通' : undefined}
       aria-expanded={restoreAction ? undefined : false}
       aria-controls={restoreAction ? 'yunqi-panel' : previewId} aria-describedby={description}
       onBlur={() => { setPointerInput(false); close(); }}
       onClick={() => {
         if (restoring) return;
-        if (restoreAction) onRestore();
+        if (restoreAction) { dismiss(); onRestore(); }
         else { hold.current = true; open(); }
       }}
       onPointerEnter={event => {
         setPointerInput(true);
-        if (event.pointerType !== 'touch') open();
+        if (event.pointerType !== 'touch' && !enter()) open();
       }}
-      onPointerMove={() => { if (!pointerInput) setPointerInput(true); }}
+      onPointerMove={event => {
+        if (!pointerInput) setPointerInput(true);
+        // An inactive Windows WebView can receive a move before an enter.
+        if (event.pointerType !== 'touch') enter();
+      }}
       onPointerDown={() => setPointerInput(true)}
       onPointerLeave={event => {
-        if (event.pointerType === 'touch' || hold.current || restoring) return;
+        if (event.pointerType === 'touch' || leaveCare() || hold.current || restoring) return;
         clearTimeout(leave.current);
         leave.current = setTimeout(close, 80);
       }}
       onKeyDown={event => {
         setPointerInput(false);
-        if (event.key === 'Escape' && preview) { event.preventDefault(); close(); }
+        if (event.key === 'Escape' && (preview || notice)) {
+          event.preventDefault();
+          dismiss();
+          close();
+        }
       }}>
       {/* Fractional CSS widths round at layout time. Fill to y=0 so the screen edge remains a hit target. */}
       <svg className="yqt-notch__shell" aria-hidden="true" focusable="false" preserveAspectRatio="none"
@@ -131,7 +146,7 @@ export function NotchIsland({ summary, buttonRef, onRestore, onFrame, restoring,
       </svg>
       <span className="visually-hidden">{restoreAction ? '展开运气通' : '速览运气通'}</span>
       <span className="yqt-notch__clip" style={{ clipPath: `path("${initial.path}")` }}>
-        <span className="yqt-notch__compact" aria-hidden={preview || failed}>
+        <span className="yqt-notch__compact" aria-hidden={preview || careVisible || failed}>
           {summary ? <>
             <YearProgressRing progress={summary.yearProgress} />
             <span className="yqt-notch__compact-title">
@@ -141,6 +156,16 @@ export function NotchIsland({ summary, buttonRef, onRestore, onFrame, restoring,
             <ElementDot element={summary.guestElement} />
             {summary.relation && <RelationBadge relation={summary.relation} compact />}
           </> : <span className="yqt-notch__compact-title"><span>运气通</span><Separator /><span>教学参考</span></span>}
+        </span>
+        <span className="yqt-notch__care" data-tint={notice?.shichen.tint} aria-hidden={!careVisible}>
+          {notice && <>
+            <span className="yqt-notch__care-line">
+              <span className="yqt-notch__care-dot" aria-hidden="true" />
+              <span className="yqt-notch__care-label">{notice.shichen.label}</span><Separator />
+              <span className="yqt-notch__care-message">{notice.shichen.message}</span>
+            </span>
+            <span className="yqt-notch__hint" aria-hidden="true"><span>展开</span><ExpandArrow /></span>
+          </>}
         </span>
         <span className="yqt-notch__preview" id={previewId} aria-hidden={!preview || failed}>
           <span className="yqt-notch__header" data-notch-row="">
@@ -180,6 +205,7 @@ export function NotchIsland({ summary, buttonRef, onRestore, onFrame, restoring,
         </span>
       </span>
       <span hidden id={description}>
+        {careVisible && notice && [notice.shichen.label, notice.shichen.timeRange, notice.shichen.message].join(' ')}
         {summary ? `${summary.ganzhi}，${summary.annual}，司天${summary.sitian}，在泉${summary.zaiquan}。` : '本视图暂无运气摘要'}
         {summary?.yearProgress !== undefined && `运气年度进度${annualPercent(summary.yearProgress)}%。`}
         {summary?.stage && `${summary.stage}。`}
