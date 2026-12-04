@@ -290,8 +290,10 @@ separate from unpaused performance measurements.
 Accessibility scans wait for fonts and use the shared animation gate before
 running axe. The gate observes `document.getAnimations()` with the existing
 5-second timeout. Finite effects must finish; only approved infinite
-`CSSAnimation` loops on an exact `.fusion-loop` target inside its
-`[data-current-fusion]` owner are excluded from that completion wait.
+`CSSAnimation` loops on their exact targets are excluded from that completion wait.
+These are the marked Current page loops and the 3.4-second SVG wave in a visible,
+standard-motion return-to-top button. The return-to-top flow checks the wave,
+water position, hover and input interruption directly.
 `expectFusionLoops` independently checks their approved names, durations,
 tokens, mode ownership and running/paused lifecycle state; forced colors must
 remove those decorative animations. Unmarked, unknown or non-converging finite

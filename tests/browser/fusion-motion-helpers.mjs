@@ -2,8 +2,12 @@ import { expect } from '@playwright/test';
 
 // Independent acceptance values from the approved current-page design.
 export const fusionLoopRules = {
-  'fusion-orbit': { duration: 120000, token: '--fusion-orbit-duration' },
-  'fusion-pulse': { duration: 2800, token: '--fusion-pulse-duration' },
+  'fusion-orbit': { duration: 120000, token: '--fusion-orbit-duration', selector: '[data-current-fusion] .fusion-loop' },
+  'fusion-pulse': { duration: 2800, token: '--fusion-pulse-duration', selector: '[data-current-fusion] .fusion-loop' },
+};
+export const ambientLoopRules = {
+  ...fusionLoopRules,
+  'back-to-top-wave': { duration: 3400, selector: '.theme-root[data-motion="full"] .panel-back-to-top[data-visible] .panel-back-to-top__wave' },
 };
 
 /** Self-contained so Playwright can evaluate the same oracle in the page.
@@ -11,14 +15,17 @@ export const fusionLoopRules = {
  * The full snapshot separately checks duration, tokens and lifecycle state. */
 export function readFusionLoopSnapshot({ rules, settledOnly = false }) {
   const animations = document.getAnimations();
-  const isCandidate = animation => typeof CSSAnimation === 'function' && animation instanceof CSSAnimation &&
-    animation.effect?.target instanceof Element && !animation.effect.pseudoElement &&
-    animation.effect.target.matches('.fusion-loop') &&
-    Boolean(animation.effect.target.closest('[data-current-fusion]')) &&
-    Object.hasOwn(rules, animation.animationName);
+  const matchesRule = animation => typeof CSSAnimation === 'function' && animation instanceof CSSAnimation &&
+    animation.effect?.target instanceof Element && !animation.effect.pseudoElement && Object.hasOwn(rules, animation.animationName) &&
+    animation.effect.target.matches(rules[animation.animationName].selector);
+  const isCandidate = animation => matchesRule(animation) && animation.effect.target.matches('.fusion-loop');
   if (settledOnly) {
-    return animations.every(animation => animation.playState === 'finished' ||
-      (isCandidate(animation) && animation.effect.getTiming().iterations === Infinity));
+    return animations.every(animation => {
+      if (animation.playState === 'finished') return true;
+      if (!matchesRule(animation)) return false;
+      const timing = animation.effect.getTiming();
+      return timing.iterations === Infinity && timing.duration === rules[animation.animationName].duration;
+    });
   }
 
   const failures = [];

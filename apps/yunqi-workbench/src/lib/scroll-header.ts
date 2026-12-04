@@ -1,4 +1,5 @@
 const FOOTER_HIDE_SCROLL_PX = 3;
+export const BACK_TO_TOP_REVEAL_PX = 240;
 
 function syncScrollFooter(main: HTMLElement, scrollTop: number) {
   const shell = main.parentElement;
@@ -14,6 +15,8 @@ function syncScrollFooter(main: HTMLElement, scrollTop: number) {
 export function syncScrollHeader(main: HTMLElement, scrollTop = main.scrollTop) {
   main.parentElement?.toggleAttribute('data-header-glass', scrollTop > 0);
   syncScrollFooter(main, scrollTop);
+  // Apply the reading clearance before history assigns a saved scroll offset.
+  main.toggleAttribute('data-back-to-top-clearance', scrollTop > BACK_TO_TOP_REVEAL_PX);
 }
 
 // Extend the same scrollport behind the brand bar on the first pixel of
@@ -44,6 +47,7 @@ export function attachScrollHeader(main: HTMLElement, navigation: HTMLElement) {
     shell.style.setProperty('--panel-navigation-height', navigation.offsetHeight + 'px');
     const gutter = main.offsetWidth - main.clientWidth;
     shell.style.setProperty('--panel-scrollbar-gutter', gutter > 0 ? gutter + 'px' : '');
+    shell.style.setProperty('--panel-content-bottom-space', `${Math.max(0, shell.offsetHeight - main.offsetTop - main.offsetHeight)}px`);
   }
   function onScroll(event?: Event) {
     const scroller = event?.target;
@@ -82,5 +86,6 @@ export function attachScrollHeader(main: HTMLElement, navigation: HTMLElement) {
     shell.removeAttribute('data-header-glass');
     shell.style.removeProperty('--panel-navigation-height');
     shell.style.removeProperty('--panel-scrollbar-gutter');
+    shell.style.removeProperty('--panel-content-bottom-space');
   };
 }

@@ -418,6 +418,10 @@ for (const embedded of [false, true]) {
       expect(await actions.evaluate(element =>
         element.parentElement.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom)).toBeCloseTo(0, 0);
       expect(await actions.evaluate(element => element.previousElementSibling.matches('.panel-shell__content') && element.nextElementSibling.matches('.panel-shell__footer'))).toBe(true);
+      const backToTop = page.getByRole('button', { name: '返回顶部', exact: true });
+      await expect(backToTop).toBeInViewport({ ratio: 1 });
+      const backBox = await backToTop.boundingBox();
+      expect(backBox.y + backBox.height).toBeLessThanOrEqual((await actions.boundingBox()).y - 20);
       await result.getByText('本次对照快照与候选区间', { exact: true }).focus();
       await page.keyboard.press('Tab');
       await expect(actions.getByRole('button', { name: '核对作答', exact: true })).toBeFocused();

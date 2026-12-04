@@ -20,6 +20,7 @@ import { PanelViewContext, type PanelViewOptions } from './PanelView';
 import { PanelExpanded } from './SessionVisibility';
 import { WindowPinButton, type WindowPin } from './WindowPinButton';
 import { DesktopUpdateNotice, type DesktopUpdates } from './DesktopUpdateNotice';
+import { BackToTop } from './BackToTop';
 
 export interface PanelHostMotionHooks {
   readonly pin?: WindowPin;
@@ -41,7 +42,7 @@ export function PanelShell(props: PanelShellProps) {
 }
 
 function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotchFrame, onTitleDrag, onResizeHeight, pin, updates }: PanelShellProps) {
-  const { pathname, state } = useLocation();
+  const { key, pathname, state } = useLocation();
   const navigate = useNavigate();
   const route = getPanelRoute(pathname, state);
   const { theme, toggleTheme } = useTheme();
@@ -176,6 +177,7 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
             </span>
             <span className="num">© 2026-2027</span>
           </footer>
+          {phase === 'expanded' && <BackToTop key={key} contentRef={mainRef} />}
           {onResizeHeight && phase === 'expanded' && <button className="panel-height-grip" type="button"
             aria-label="调整窗口高度" title="拖动底边调高，或使用上下方向键"
             onPointerDown={event => {

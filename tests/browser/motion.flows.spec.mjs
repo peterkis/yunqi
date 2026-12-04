@@ -27,21 +27,23 @@ test('the footer disappears completely while the panel or a classics reader scro
   await loadCurrent(page);
   const main = page.getByRole('main');
   const footer = page.locator('.panel-shell__footer');
-  const back = page.getByText('返回顶部', { exact: true });
+  const back = page.getByRole('button', { name: '返回顶部', exact: true });
   const offset = node => node.scrollTop;
   const scrollAndReturn = async scroller => {
     await expect(footer).toBeInViewport({ ratio: 1 });
     await scroller.focus();
     await scroller.evaluate(node => { node.scrollTop = node.scrollHeight; });
-    // Scroll past the old activation threshold before checking the bottom edge.
     await expect.poll(() => scroller.evaluate(offset)).toBeGreaterThan(240);
     await expect(footer).toHaveAttribute('inert', '');
     if (expectedMotionLevel(motionMode) === 'reduced') await expect(footer).toHaveCSS('opacity', '0');
     else await expect(footer).not.toBeInViewport();
-    await expect(back).toHaveCount(0);
+    await expect(back).toBeInViewport({ ratio: 1 });
+    await expect(footer.getByRole('button', { includeHidden: true })).toHaveCount(0);
 
-    await scroller.press('Home');
+    await back.press('Enter');
     await expect.poll(() => scroller.evaluate(offset)).toBe(0);
+    await expect(scroller).toBeFocused();
+    await expect(back).toHaveCount(0);
     await expect(footer).not.toHaveAttribute('inert');
     await expect(footer).toHaveCSS('opacity', '1');
     await expect(footer).toBeInViewport({ ratio: 1 });
@@ -53,6 +55,86 @@ test('the footer disappears completely while the panel or a classics reader scro
   const reader = page.getByRole('region', { name: '全年原文', exact: true });
   await scrollAndReturn(reader);
   expect(await main.evaluate(offset)).toBe(0);
+});
+
+test('ink-water back to top follows scroll, fills on hover and lets wheel and touch interrupt', async ({ page, motionMode }, testInfo) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await loadCurrent(page);
+  const main = page.getByRole('main');
+  const anchor = page.locator('.panel-back-to-top');
+  const back = page.getByRole('button', { name: '返回顶部', exact: true });
+  const liquid = anchor.locator('.panel-back-to-top__liquid');
+  const wave = anchor.locator('.panel-back-to-top__wave');
+  const top = () => main.evaluate(element => element.scrollTop);
+  const bottom = () => main.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  const settleWater = async () => {
+    await expect.poll(async () => {
+      const expected = await main.evaluate(element => 86 - 78 * element.scrollTop / (element.scrollHeight - element.clientHeight));
+      const actual = await anchor.evaluate(element => parseFloat(getComputedStyle(element).getPropertyValue('--water-offset')));
+      return Math.abs(actual - expected);
+    }).toBeLessThan(0.06);
+  };
+  await main.evaluate(element => { element.scrollTop = 240; });
+  await expect.poll(top).toBe(240);
+  await expect(back).toHaveCount(0);
+  await main.evaluate(element => { element.scrollTop = 241; });
+  await expect(back).toBeVisible();
+  await settleWater();
+  await bottom();
+  await expect(anchor).toHaveAttribute('data-high-water', '');
+  await expect(anchor).toHaveCSS('--water-offset', /^8(?:\.0+)?%$/);
+  await waitForAnimations(page);
+  const dock = await back.boundingBox();
+  expect(dock).toMatchObject({ width: 48, height: 48 });
+  expect((await main.boundingBox()).y + (await main.boundingBox()).height - dock.y - dock.height).toBeCloseTo(22, 0);
+
+  if (expectedMotionLevel(motionMode) !== 'full') {
+    await expect(wave).toHaveCSS('animation-name', 'none');
+    await back.press('Enter');
+    await expect(anchor).not.toHaveAttribute('data-returning');
+    expect(await top()).toBe(0);
+    return;
+  }
+
+  await expect(wave).toHaveCSS('animation-name', 'back-to-top-wave');
+  await expect(wave).toHaveCSS('animation-duration', '3.4s');
+  await back.hover();
+  await expect.poll(() => liquid.evaluate(element => {
+    const matrix = new DOMMatrixReadOnly(getComputedStyle(element).transform);
+    return matrix.f / element.offsetHeight;
+  })).toBeCloseTo(-0.06, 2);
+  await page.mouse.move(170, 360);
+  await expectMotionDurations(page, testInfo, 'back-to-top-motion');
+
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 200));
+  try {
+    const start = await top();
+    await back.press('Enter');
+    await expect(anchor).toHaveAttribute('data-returning', '');
+    await page.clock.runFor(96);
+    const inFlight = await top();
+    // The last paint may be one frame behind the controlled wall time.
+    expect(inFlight).toBeGreaterThanOrEqual(Math.floor(start * (1 - 96 / 780) ** 5));
+    expect(inFlight).toBeLessThanOrEqual(Math.ceil(start * (1 - 80 / 780) ** 5));
+    await page.mouse.wheel(0, 20);
+    await expect(anchor).not.toHaveAttribute('data-returning');
+    await page.clock.runFor(800);
+    expect(await top()).toBeGreaterThan(0);
+
+    await bottom();
+    await page.clock.runFor(32);
+    await back.press('Enter');
+    await page.clock.runFor(96);
+    await main.dispatchEvent('touchstart');
+    await expect(anchor).not.toHaveAttribute('data-returning');
+    const interrupted = await top();
+    await page.clock.runFor(800);
+    expect(await top()).toBe(interrupted);
+    await testInfo.attach('back-to-top-positions', { body: JSON.stringify({ start, inFlight, interrupted }), contentType: 'application/json' });
+  } finally {
+    await page.clock.resume();
+  }
 });
 
 test('motion matrix preserves current, drilldown, birth, scoring, edit, destruction and notch focus', async ({ page, motionMode, diagnostics }, testInfo) => {

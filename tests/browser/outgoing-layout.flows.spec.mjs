@@ -1,6 +1,6 @@
 import { test, expect, loadCurrent, waitForAnimations } from './fixtures.mjs';
 import { fillBirthDate } from './birth-helpers.mjs';
-import { expectFusionLoops, fusionLoopRules } from './fusion-motion-helpers.mjs';
+import { ambientLoopRules, expectFusionLoops } from './fusion-motion-helpers.mjs';
 
 // Geometry and state use the real page immediately before capture. Pixels use
 // the production fallback and optimized pictures in this same browser run.
@@ -80,6 +80,15 @@ async function installPaintProbe(page, mode) {
     });
     const probe = window.outgoingLayoutProbe = { held: null, armTime: null, frames: [], source: null,
       mode, nativeSupportsHidden, supportChecks };
+    probe.holdWave = () => {
+      const wave = document.querySelector('.panel-back-to-top__wave')?.getAnimations().find(animation =>
+        animation instanceof CSSAnimation && animation.animationName === 'back-to-top-wave');
+      if (!wave) return false;
+      wave.pause();
+      wave.currentTime = 850;
+      probe.wave = wave;
+      return true;
+    };
     probe.liveControls = () => {
       const root = document.querySelector('.theme-root');
       const controls = [...root.querySelectorAll('input, textarea, select, details, canvas')]
@@ -168,6 +177,7 @@ async function installPaintProbe(page, mode) {
       Element.prototype.attachShadow = attach;
       CSS.supports = supports;
       if (probe.held?.animation.playState === 'paused') probe.held.animation.play();
+      if (probe.wave?.playState === 'paused') probe.wave.play();
     };
   }, mode);
   if (mode !== 'immediate') {
@@ -217,6 +227,8 @@ async function expectLiveControlsUnchanged(page, testInfo, label, before) {
 async function expectCompleteOldPaint(page, motionMode, testInfo, name, comparison) {
   const label = `${comparison.mode}-${name}`;
   await focusThemeWithoutScrolling(page);
+  // Sample the same phase of the live wave in both pixel-exact captures.
+  if (await page.evaluate(() => window.outgoingLayoutProbe.holdWave())) await twoFrames(page);
   const { source, liveControlsBefore } = await page.evaluate(() => ({
     source: window.outgoingLayoutProbe.capture(),
     liveControlsBefore: window.outgoingLayoutProbe.liveControls(),
@@ -390,9 +402,8 @@ for (const viewport of [{ width: 400, height: 640 }, { width: 1366, height: 900 
         // infinite effects remain part of the unfinished-paint assertion.
         const approvedLoop = animation => animation instanceof CSSAnimation &&
           animation.effect?.target instanceof Element && !animation.effect.pseudoElement &&
-          animation.effect.target.matches('.fusion-loop') &&
-          Boolean(animation.effect.target.closest('[data-current-fusion]')) &&
-          Object.hasOwn(loopRules, animation.animationName) && animation.effect.getTiming().iterations === Infinity;
+          Object.hasOwn(loopRules, animation.animationName) && animation.effect.target.matches(loopRules[animation.animationName].selector) &&
+          animation.effect.getTiming().iterations === Infinity && animation.effect.getTiming().duration === loopRules[animation.animationName].duration;
         const properties = ['background-color', 'background-image', 'background-size', 'background-position',
           'background-blend-mode', 'opacity', 'filter', 'backdrop-filter', 'transform',
           'color', 'font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing'];
@@ -414,7 +425,7 @@ for (const viewport of [{ width: 400, height: 640 }, { width: 1366, height: 900 
             .map(animation => ({ name: animation.animationName ?? null,
               property: animation.transitionProperty ?? null, state: animation.playState })),
         } };
-      }, { loopRules: fusionLoopRules });
+      }, { loopRules: ambientLoopRules });
       await testInfo.attach(`${mode}-deep-main-settled-paint`, {
         body: JSON.stringify(settledPaint, null, 2), contentType: 'application/json',
       });

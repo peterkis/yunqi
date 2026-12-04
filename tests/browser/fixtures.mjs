@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { test as base, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { expectFusionLoops, fusionLoopRules, readFusionLoopSnapshot } from './fusion-motion-helpers.mjs';
+import { ambientLoopRules, expectFusionLoops, readFusionLoopSnapshot } from './fusion-motion-helpers.mjs';
 
 const notchType = JSON.parse(readFileSync(new URL('../../docs/design/notch/tokens.json', import.meta.url), 'utf8')).tokens.type;
 
@@ -108,7 +108,7 @@ export async function waitForAnimations(page, { timeout = 5_000 } = {}) {
   await page.evaluate(() => document.fonts.ready);
   // Only the approved, explicitly marked ambient CSS loops can stay alive.
   // Every unrelated paused or infinite effect must still time out.
-  await page.waitForFunction(readFusionLoopSnapshot, { rules: fusionLoopRules, settledOnly: true }, { polling: 'raf', timeout });
+  await page.waitForFunction(readFusionLoopSnapshot, { rules: ambientLoopRules, settledOnly: true }, { polling: 'raf', timeout });
   await expectFusionLoops(page);
 }
 
