@@ -63,18 +63,29 @@ public static partial class Probe {
    DwmFlush();
  }
  public static Rect RegionBounds(IntPtr hwnd){
+   const int SimpleRegion=2, ComplexRegion=3;
    var region=CreateRectRgn(0,0,0,0);
-   if(region==IntPtr.Zero)throw new Exception("Cannot allocate region probe");
+   if(region==IntPtr.Zero)throw new InvalidOperationException("Cannot allocate a region probe for HWND "+hwnd);
    try{
      Rect bounds;
-     if(GetWindowRgn(hwnd,region)<=1 || GetRgnBox(region,out bounds)<=1)return new Rect();
+     int kind=GetWindowRgn(hwnd,region);
+     if(kind!=SimpleRegion && kind!=ComplexRegion)
+       throw new InvalidOperationException(String.Format("GetWindowRgn returned {0} for HWND {1} (expected a nonempty region)",kind,hwnd));
+     kind=GetRgnBox(region,out bounds);
+     if((kind!=SimpleRegion && kind!=ComplexRegion) || bounds.W<=0 || bounds.H<=0)
+       throw new InvalidOperationException(String.Format("GetRgnBox returned {0} for HWND {1} with bounds ({2},{3},{4},{5})",kind,hwnd,bounds.L,bounds.T,bounds.R,bounds.B));
      return bounds;
    }finally{DeleteObject(region);}
  }
  public struct RegionSample { public Rect Region; public DateTimeOffset SampledAt; }
  public static RegionSample ReadTimedRegion(IntPtr hwnd){
-   var region=RegionBounds(hwnd);
-   return new RegionSample { Region=region, SampledAt=DateTimeOffset.UtcNow };
+   try{
+     var region=RegionBounds(hwnd);
+     return new RegionSample { Region=region, SampledAt=DateTimeOffset.UtcNow };
+   }catch(Exception error){
+     error.Data["NotchCareFailedAt"]=DateTimeOffset.UtcNow;
+     throw;
+   }
  }
  [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a,uint n,out Rect r,uint f);
  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);

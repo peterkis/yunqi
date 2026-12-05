@@ -119,8 +119,46 @@ foreach($case in @(@(96,386,38),@(120,482,47),@(144,576,56),@(168,674,65),@(192,
  } finally { [NotchCareRaster]::Release($region) }
 }
 Write-Output "$passed native raster assertions passed."
+# Only read our own hidden HWND and its regions. No input or desktop interaction is needed.
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+$sources=foreach($file in 'isolated-test-input.cs','window-geometry-probe.cs','window-click-receipt.cs','window-backdrop-click.cs'){
+ Join-Path $PSScriptRoot $file
+}
+Add-Type -Path $sources -ReferencedAssemblies System.Windows.Forms,System.Drawing
+$passed=0
+$form=New-Object Windows.Forms.Form
+$empty=New-Object Drawing.Region
+$empty.MakeEmpty()
+$rect=[Drawing.Rectangle]::new(4,6,120,30)
+$simple=[Drawing.Region]::new($rect)
+$complex=$simple.Clone()
+$complex.Exclude([Drawing.Rectangle]::new(7,9,10,10))
+function CheckInvalidRegion([IntPtr]$handle,[string]$label){
+ $failure=$null
+ $before=[DateTimeOffset]::UtcNow
+ try{$null=[Probe]::ReadTimedRegion($handle)}catch{$failure=$_.Exception.GetBaseException()}
+ $failedAt=if($failure){$failure.Data['NotchCareFailedAt']}
+ Check ($failure.Message -match 'GetWindowRgn returned [01]|GetRgnBox returned' -and $failedAt -is [DateTimeOffset] -and
+  $failedAt -ge $before -and $failedAt -le [DateTimeOffset]::UtcNow) "$label reports its GDI error and failure time without a frame"
+}
+try{
+ $hwnd=$form.Handle
+ CheckInvalidRegion ([IntPtr]::Zero) 'an invalid HWND'
+ CheckInvalidRegion $hwnd 'a window without an assigned region'
+ $form.Region=$empty
+ CheckInvalidRegion $hwnd 'an explicitly empty region'
+ foreach($shape in $simple,$complex){
+  $form.Region=$shape
+  $before=[DateTimeOffset]::UtcNow
+  $frame=[Probe]::ReadTimedRegion($hwnd)
+  Check ($frame.Region.W -eq 120 -and $frame.Region.H -eq 30 -and $frame.SampledAt -ge $before -and
+   $frame.SampledAt -le [DateTimeOffset]::UtcNow) 'a nonempty native region yields its bounds and completion time'
+ }
+}finally{$form.Dispose();$empty.Dispose();$simple.Dispose();$complex.Dispose()}
+CheckInvalidRegion $hwnd 'a destroyed test HWND'
+Write-Output "$passed native region-read assertions passed."
 & (Join-Path $PSScriptRoot 'window-backdrop-click.tests.ps1')
 & powershell.exe -NoProfile -File (Join-Path $PSScriptRoot 'notch-care-frame-cleanup.tests.ps1')
 if($LASTEXITCODE){throw 'Native first-frame cleanup regressions failed'}
-& node.exe --test (Join-Path $PSScriptRoot 'verify-window-geometry.test.cjs')
+& node.exe --test (Join-Path $PSScriptRoot 'verify-window-geometry.test.cjs') (Join-Path $PSScriptRoot 'verify-window-observers.test.cjs')
 if($LASTEXITCODE){throw 'Native terminal-evidence protocol tests failed'}

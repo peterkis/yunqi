@@ -54,7 +54,9 @@
 
 原生采样记录每帧区域并核对高度、顶边和中心，原生截图只在宽度变化时留档。采样以宿主实际接受的新 `epoch` 终态 `commit` 结束。首次终态和二次确认均核对宿主在领取时记录的 `slotId` 与北京时间，必须对应计划日期及时辰，并落在第 2 分钟开始至第 8 分钟前。收到终态后，悬停、GDI 栅格比对和二次确认共用单独的 15 秒预算，单次快照与子进程各有超时。脚本按实际轮廓和 DPI 用独立的 25 份像素平移重建期望 GDI 区域，通过 `EqualRgn` 精确核对整块命中区域，再确认提示仍在显示且进程、`epoch/sequence`、领取时间与首次终态一致。当前轮廓在 150%、175%、200% 的实际区域宽度分别为 576、674、770 个物理像素。计划时窗、原始终态快照、二次确认和栅格结果记入 `care-terminal-geometry.json`。时窗回归入口为 `powershell -NoProfile -File desktop/notch-care-wall-clock.tests.ps1`，几何与终态协议回归入口为 `powershell -NoProfile -File desktop/notch-care-geometry.tests.ps1`，两者均进入 Windows CI。
 
-首次 GDI 区域读回即写入采样决定和 `firstSampleAt`，此时 `cleanupStatus=PENDING`。采样器随后保存帧、释放图形资源并回收观察器。清理失败会保留 `cleanupStatus=FAIL` 及 `cleanupError`，并继续在当前 WebView 复核 PID 后尝试恢复。错误 PID 的恢复记为 `NOT_RUN`。清理或已确认归属的恢复失败，进程均非零退出。
+首次 GDI 读取须取得简单或复杂区域及非空边界框，才能按读回时刻判定准入并写入 `firstSampleAt`。观察器启动失败、区域读取失败或边界为空时，记录 `FAIL`、`verificationFailedAt` 和 `verificationError`，保留已准备的时辰及截止时间，`firstSampleAt` 留空。采样决定先于资源清理落盘，此时 `cleanupStatus=PENDING`。采样器随后保存帧、释放图形资源并回收观察器。清理失败会保留 `cleanupStatus=FAIL` 及 `cleanupError`，并继续在当前 WebView 复核 PID 后尝试恢复。错误 PID 的恢复记为 `NOT_RUN`。采样、清理或已确认归属的恢复失败时，进程非零退出。
+
+每轮验收用独立标识管理视口和悬停监听器。正常采样结束后释放悬停日志，视口监听持续到尺寸核对完成。跳过或异常退出时清理本轮观察。若端点已指向其他 PID，下一轮重连到原进程后会先核对页面归属，再移除旧观察。升级前的页面若仍有缺少解绑句柄的匿名监听器，验收会报错并提示使用新的隔离测试页面。
 
 ### 真实输入与点击回执
 

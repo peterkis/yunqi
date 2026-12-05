@@ -176,11 +176,29 @@ public static extern bool MoveFileEx(string source, string destination, uint fla
  }finally{[IO.File]::Delete($pending)}
 }
 
-function Write-NotchCareFirstSampleRecord($Plan,[string]$Path) {
+function Write-NotchCarePendingCleanup($Plan,[string]$Path) {
  $record=$Plan.PSObject.Copy()
  $record | Add-Member -NotePropertyName cleanupStatus -NotePropertyValue 'PENDING'
- $record | Add-Member -NotePropertyName restoreStatus -NotePropertyValue $(if($record.status -eq 'NOT_RUN'){'PENDING'}else{'NOT_RUN'})
+ $needsRestore=$record.status -in @('NOT_RUN','FAIL') -or $record.verificationError
+ $record | Add-Member -NotePropertyName restoreStatus -NotePropertyValue $(if($needsRestore){'PENDING'}else{'NOT_RUN'})
  Save-NotchCarePlanJson $record $Path
+}
+
+function New-NotchCareCaptureFailure($Plan,[Exception]$Exception) {
+ $record=$Plan.PSObject.Copy()
+ $failedAt=$Exception.GetBaseException().Data['NotchCareFailedAt']
+ if($failedAt -isnot [DateTimeOffset]){$failedAt=[DateTimeOffset]::UtcNow}
+ $record | Add-Member -NotePropertyMembers @{
+  verificationFailedAt=$failedAt.ToOffset([TimeSpan]::FromHours(8)).ToString('o')
+  verificationError=$Exception.Message
+ } -Force
+ if(!$record.firstSampleAt){
+  $record.status='FAIL'
+  $record.reason=$Exception.Message
+  $record.claimWindow=$null
+  $record.timeoutMs=0
+ }
+ return $record
 }
 
 function Write-NotchCarePlanRecord($Plan,[string]$Path,[switch]$Preparation,[scriptblock]$RestorePanel,
@@ -188,7 +206,10 @@ function Write-NotchCarePlanRecord($Plan,[string]$Path,[switch]$Preparation,[scr
  $record=$Plan.PSObject.Copy()
  if($Preparation -and $Plan.status -eq 'RUN'){$record.status='PREPARED'}
  $failures=[Collections.Generic.List[string]]::new()
- if($VerificationError){$record | Add-Member -NotePropertyName verificationError -NotePropertyValue $VerificationError}
+ if($VerificationError){
+  $record | Add-Member -NotePropertyName verificationError -NotePropertyValue $VerificationError -Force
+  $failures.Add($VerificationError)
+ }elseif($record.status -eq 'FAIL'){$failures.Add($record.reason)}
  if($Cleanup){
   # The timestamped decision is already on disk before any native resources are released.
   try{& $Cleanup; $cleanupStatus='PASS'}catch{
@@ -210,7 +231,6 @@ function Write-NotchCarePlanRecord($Plan,[string]$Path,[switch]$Preparation,[scr
   $restore=$RestorePanel -and $Plan.clockSource -ceq 'system'
   if($restore){$record.restoreStatus='PENDING'}
  }
- if($record.status -eq 'FAIL'){throw $record.reason}
  if($restore){
   try{& $RestorePanel; $record.restoreStatus='PASS'}catch{
    $record | Add-Member -NotePropertyName restoreError -NotePropertyValue $_.Exception.Message
@@ -222,7 +242,6 @@ function Write-NotchCarePlanRecord($Plan,[string]$Path,[switch]$Preparation,[scr
   try{Save-NotchCarePlanJson $record $Path}catch{$failures.Add("recording restoration failed. $($_.Exception.Message)")}
  }
  if($failures.Count){
-  if($VerificationError){$failures.Insert(0,$VerificationError)}
   throw "NotchCare sampling $($record.status), $($failures -join ' | ')"
  }
 }
@@ -241,6 +260,13 @@ function Read-NotchCareFirstWallClockSample($PreparedPlan,[scriptblock]$ReadRegi
  if($PreparedPlan.status -ne 'RUN'){throw 'A native sample requires an admitted preparation plan'}
  $sample=& $ReadRegion
  if($null -eq $sample.Region -or $sample.SampledAt -isnot [DateTimeOffset]){throw 'Missing timestamped native region'}
+ $region=$sample.Region
+ if($null -eq $region.L -or $null -eq $region.T -or $region.R -le $region.L -or $region.B -le $region.T -or
+    $region.W -ne ($region.R-$region.L) -or $region.H -ne ($region.B-$region.T)){
+  $errorRecord=[IO.InvalidDataException]::new("Invalid native region ($($region.L),$($region.T),$($region.R),$($region.B)) with size $($region.W) x $($region.H)")
+  $errorRecord.Data['NotchCareFailedAt']=$sample.SampledAt
+  throw $errorRecord
+ }
  $slot=@{id=$PreparedPlan.slotId; claimed=$PreparedPlan.slotClaimed}
  $plan=Get-NotchCareWallClockPlan -Now $sample.SampledAt -EnabledHour $PreparedPlan.enabledHour -CurrentSlot $slot -ClockSource $PreparedPlan.clockSource -PreparedPlan $PreparedPlan -BudgetLimitMs (Get-NotchCareRunBudget $Run)
  $plan | Add-Member -NotePropertyMembers @{

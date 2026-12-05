@@ -15,27 +15,91 @@ async function waitForNotch(page, state) {
   }, state, { timeout: state === 'care' ? 22000 : 8000 });
 }
 
-// Observe the real WebView viewport across the hover boundaries, including a
-// transient size that could be missed by checking only the two endpoint sizes.
-async function watchNotchViewport(page) {
-  await page.evaluate(() => {
-    const width = innerWidth, height = innerHeight;
-    let changed;
-    const check = () => {
-      if (innerWidth !== width || innerHeight !== height) changed ??= [innerWidth, innerHeight];
-    };
-    addEventListener('resize', check);
-    window.finishNotchViewportCheck = () => {
-      check();
-      removeEventListener('resize', check);
-      delete window.finishNotchViewportCheck;
-      return changed ?? null;
-    };
-  });
+// The CLI reconnects for each command. Keep the callbacks with their run on the retained page.
+async function updateWindowWatch(page, action, ownerPid = null, runId = null) {
+  // Both the bounded PID read and the mutation use the same execution context, even across navigation.
+  const view = await page.evaluateHandle(() => window);
+  try {
+    if (ownerPid !== null) await assertCarePageOwner(view, ownerPid);
+    return await view.evaluate(changeWindowWatch, { action, ownerPid, runId });
+  } finally { await view.dispose(); }
 }
 
-async function checkNotchViewport(page) {
-  const changed = await page.evaluate(() => window.finishNotchViewportCheck());
+function changeWindowWatch(view, { action, ownerPid, runId }) {
+  const key = ownerPid === null ? '__yunqiViewportWatch' : '__yunqiCareWatch';
+  let watch = view[key];
+  if (watch && watch.ownerPid !== ownerPid) throw Error('The retained observers belong to a different native process');
+  if (typeof view.finishNotchViewportCheck === 'function' ||
+      (ownerPid !== null && !watch && Array.isArray(view.nativeCareInput)))
+    throw Error('Legacy verification listeners have no per-run disposal handles. Use a fresh isolated test page.');
+  function dispose() {
+    if (!watch) return;
+    watch.stopInput?.();
+    watch.viewport?.stop();
+    delete view[key];
+    watch = null;
+  }
+
+  const replacePrevious = watch && (watch.runId === null || (runId !== null && watch.runId !== runId));
+  if (action === 'begin') {
+    if (replacePrevious) dispose();
+    return;
+  }
+  if (action === 'stop' || action === 'stop-input') {
+    // A delayed finally from an older run must leave the current observation intact.
+    if (!watch || watch.runId !== runId) return;
+    if (action === 'stop-input' && watch.viewport) watch.stopInput?.();
+    else dispose();
+    return;
+  }
+  if (action === 'check') {
+    if (!watch?.viewport || watch.runId !== runId) throw Error('No viewport observation for this run');
+    try { return watch.viewport.result(); } finally { dispose(); }
+  }
+  if (action === 'viewport' && replacePrevious) dispose();
+  if (watch && watch.runId !== runId) throw Error('Begin the new verification run before installing observers');
+  if (!watch) watch = view[key] = { ownerPid, runId };
+
+  try {
+    if (action === 'viewport') {
+      if (watch.viewport) return;
+      const width = innerWidth, height = innerHeight;
+      let changed = null;
+      const onResize = () => {
+        if (innerWidth !== width || innerHeight !== height) changed ??= [innerWidth, innerHeight];
+      };
+      watch.viewport = {
+        result() { onResize(); return changed; },
+        stop() { view.removeEventListener('resize', onResize); },
+      };
+      view.addEventListener('resize', onResize);
+    } else if (action === 'input') {
+      if (runId !== null && watch.stopInput) return;
+      watch.stopInput?.();
+      const log = [];
+      const names = ['pointerenter','pointermove','pointerleave','focusin','focusout','blur','resize','visibilitychange'];
+      const record = event => {
+        if (log.length >= 300) return;
+        const notch = document.querySelector('.yqt-notch');
+        log.push({ name: event.type, target: event.target?.tagName, x: event.clientX, y: event.clientY,
+          time: performance.now(), state: notch?.dataset.state, hover: notch?.matches(':hover'), visible: document.visibilityState });
+      };
+      watch.stopInput = () => {
+        for (const name of names) view.removeEventListener(name, record, true);
+        if (view.nativeCareInput === log) delete view.nativeCareInput;
+        delete watch.stopInput;
+      };
+      view.nativeCareInput = log;
+      for (const name of names) view.addEventListener(name, record, true);
+    }
+  } catch (error) { dispose(); throw error; }
+}
+
+const watchNotchViewport = (page, runId = null) => updateWindowWatch(page, 'viewport', null, runId);
+const stopNotchViewport = (page, runId = null) => updateWindowWatch(page, 'stop', null, runId);
+
+async function checkNotchViewport(page, runId = null, ownerPid = null) {
+  const changed = await updateWindowWatch(page, 'check', ownerPid, runId);
   if (changed) throw Error('Notch WebView resized during hover: ' + changed.join('x'));
 }
 
@@ -148,9 +212,13 @@ async function saveCareSnapshot(page, path, ownerPid) {
   }
 }
 
-async function assertCarePageOwner(page, expectedProcessId, read = readCareSnapshot) {
+function requireCareOwnerId(expectedProcessId) {
   if (!Number.isSafeInteger(expectedProcessId) || expectedProcessId <= 0)
     throw Error('A positive native process ID is required for a care window action');
+}
+
+async function assertCarePageOwner(page, expectedProcessId, read = readCareSnapshot) {
+  requireCareOwnerId(expectedProcessId);
   const snapshot = await read(page);
   const reported = snapshot?.processId;
   if (!Number.isSafeInteger(reported) || reported <= 0)
@@ -172,8 +240,9 @@ async function expandNotch(page, ownerPid) {
   await page.getByRole('button', { name: '收起为贴顶刘海', exact: true }).waitFor();
 }
 
-async function waitForCarePanelReady(page, ownerPid) {
-  await assertCarePageOwner(page, ownerPid);
+async function waitForCarePanelReady(page, ownerPid, runId) {
+  requireCareOwnerId(ownerPid);
+  await updateWindowWatch(page, 'begin', ownerPid, runId);
   // A previous attempt can lose its endpoint after collapse. Let any ongoing transition finish first.
   const settled = page.locator('.panel-viewport:is([data-panel-phase="expanded"], [data-panel-phase="collapsed"])');
   await settled.waitFor();
@@ -215,13 +284,13 @@ function writeSnapshot(path, snapshot) {
   renameSync(path + '.partial', path);
 }
 
-module.exports = { waitForNotch, watchNotchViewport, checkNotchViewport, readSettledCare, readCareSnapshot, assertCarePageOwner, runWindowCheck, confirmSettledCare, captureSettledCare };
+module.exports = { waitForNotch, watchNotchViewport, checkNotchViewport, stopNotchViewport, readSettledCare, readCareSnapshot, assertCarePageOwner, runWindowCheck, confirmSettledCare, captureSettledCare };
 
 async function withDebugPage(op, check) {
   const {chromium} = require('playwright-core');
   const Unavailable = op === 'care-snapshot' ? CareSnapshotUnavailable : Error;
   // Readiness is a snapshot, not a wait that can silently cross the hour.
-  const singleRead = op === 'care-snapshot' || op === 'care-confirm';
+  const singleRead = ['care-snapshot','care-confirm','care-unwatch','care-unwatch-input','stop-viewport'].includes(op);
   const connectAttempts = singleRead ? 1 : 70;
   let browser;
   for (let i=0;i<connectAttempts && !browser;i++) {
@@ -247,10 +316,14 @@ async function runWindowCheck([op, ...args], withPage = withDebugPage) {
   const ownerArgs = args.filter(arg => arg.startsWith(ownerFlag));
   if (ownerArgs.length > 1) throw Error('Only one native process ID can own a care window action');
   const ownerPid = ownerArgs.length ? Number(ownerArgs[0].slice(ownerFlag.length)) : undefined;
-  const argument = args.find(arg => !arg.startsWith(ownerFlag));
+  const runFlag = '--watch-run=';
+  const runArgs = args.filter(arg => arg.startsWith(runFlag));
+  if (runArgs.length > 1 || runArgs[0] === runFlag) throw Error('Expected one nonempty observer run ID');
+  const runId = runArgs.length ? runArgs[0].slice(runFlag.length) : null;
+  const argument = args.find(arg => !arg.startsWith(ownerFlag) && !arg.startsWith(runFlag));
   await withPage(op, async page => {
     if (op === 'care-ready') {
-      await waitForCarePanelReady(page, ownerPid);
+      await waitForCarePanelReady(page, ownerPid, runId);
       return;
     }
     if (op === 'care-snapshot') {
@@ -259,7 +332,15 @@ async function runWindowCheck([op, ...args], withPage = withDebugPage) {
     }
     // Each command opens its own connection. Resolve ownership on the exact
     // page that will receive its actions before reaching the first locator.
-    if (ownerPid !== undefined) await assertCarePageOwner(page, ownerPid);
+    const watchActions = { 'care-watch': 'input', 'care-unwatch': 'stop', 'care-unwatch-input': 'stop-input',
+      'watch-viewport': 'viewport', 'check-viewport': 'check', 'stop-viewport': 'stop' };
+    if (Object.hasOwn(watchActions, op)) {
+      requireCareOwnerId(ownerPid);
+      if (op === 'check-viewport') await checkNotchViewport(page, runId, ownerPid);
+      else await updateWindowWatch(page, watchActions[op], ownerPid, runId);
+      return;
+    }
+    if (ownerPid !== undefined && op !== 'expand') await assertCarePageOwner(page, ownerPid);
     // The Legacy phase runs against an installed pre-notch binary to seed its old position.
     if(op==='care-native-settled' || op==='care-confirm'){
       const request = JSON.parse(readFileSync(argument, 'utf8').replace(/^\uFEFF/, ''));
@@ -284,6 +365,7 @@ async function runWindowCheck([op, ...args], withPage = withDebugPage) {
       await page.getByRole('button',{name:'收起为贴顶刘海',exact:true}).click();
       await page.locator('.yqt-notch[data-state="compact"]').waitFor();
     }else if(op==='expand'){
+      if (ownerPid !== undefined) await updateWindowWatch(page, 'stop', ownerPid, runId);
       await expandNotch(page, ownerPid);
     }else if(['preview-settled','compact-settled','care-settled'].includes(op)){
       await waitForNotch(page, op.split('-')[0]);
@@ -293,18 +375,6 @@ async function runWindowCheck([op, ...args], withPage = withDebugPage) {
         await page.waitForFunction(() => getComputedStyle(document.querySelector('.yqt-notch__care')).opacity === '1');
         if(!(await note.textContent()).trim()) throw Error('The care row is empty');
       }
-    }else if(op==='care-watch'){
-      await page.evaluate(() => {
-        const log = [];
-        for (const name of ['pointerenter','pointermove','pointerleave','focusin','focusout','blur','resize','visibilitychange']) {
-          addEventListener(name, event => {
-            const notch = document.querySelector('.yqt-notch');
-            if(log.length < 300)log.push({name, target:event.target.tagName, x:event.clientX, y:event.clientY,
-              time:performance.now(), state:notch?.dataset.state, hover:notch?.matches(':hover'), visible:document.visibilityState});
-          }, true);
-        }
-        window.nativeCareInput = log;
-      });
     }else if(op==='care-hovered'){
       try {
         await page.locator('.yqt-notch[data-state="care"] .yqt-notch__care .yqt-notch__hint').waitFor({timeout:2500});
@@ -321,10 +391,6 @@ async function runWindowCheck([op, ...args], withPage = withDebugPage) {
         })));
         throw error;
       }
-    }else if(op==='watch-viewport'){
-      await watchNotchViewport(page);
-    }else if(op==='check-viewport'){
-      await checkNotchViewport(page);
     }else if(op==='restored'){
       await page.getByRole('button',{name:'收起为贴顶刘海',exact:true}).waitFor();
     }else if(op==='dark'||op==='light'){

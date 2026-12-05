@@ -17,12 +17,21 @@ if($PSVersionTable.PSEdition -eq 'Core'){
 }
 Add-Type -Path $probeSources -ReferencedAssemblies $probeReferences
 & (Join-Path $PSScriptRoot 'require-isolated-input.ps1')
+$windowWatchRun=@{id=[guid]::NewGuid().ToString('N');viewportPending=$false}
 function GetCareOwnerArgument([string]$op){
- if($Phase -ne 'NotchCare' -or $op -in @('care-snapshot','care-confirm')){return}
- if($careProcessId -le 0){throw 'NotchCare has no selected process for a WebView action'}
- "--care-owner-pid=$careProcessId"
+ $watchOp=$op -in @('care-ready','watch-viewport','check-viewport','stop-viewport','care-watch','care-unwatch','care-unwatch-input','expand')
+ if($Phase -eq 'NotchCare' -and $op -notin @('care-snapshot','care-confirm')){
+  $owner=$careProcessId
+ }elseif($Phase -eq 'Notch' -and $op -ne 'ready'){$owner=$proc.Id}else{return}
+ if($owner -le 0){throw 'No selected process for the WebView action'}
+ "--care-owner-pid=$owner"
+ if($watchOp){"--watch-run=$($windowWatchRun.id)"}
 }
 function Ui($op,$argPath){
+ if($op -in @('watch-viewport','check-viewport')){
+   InvokeCareUi $op $argPath 5000
+   return
+ }
  if($Phase -eq 'NotchCare' -and $UseWallClock){
    InvokeCareUi $op $argPath
    return
@@ -36,7 +45,7 @@ function Ui($op,$argPath){
 function InvokeCareUi([string]$op,[string]$argPath,[int]$timeoutMs){
  $bounded=$PSBoundParameters.ContainsKey('timeoutMs')
  if($bounded -and $timeoutMs -le 0){throw "No time left for WebView check: $op"}
- $arguments='"{0}" {1} "{2}" {3}' -f (Join-Path $PSScriptRoot 'verify-window-geometry.cjs'),$op,$argPath,(GetCareOwnerArgument $op)
+ $arguments='"{0}" {1} "{2}" {3}' -f (Join-Path $PSScriptRoot 'verify-window-geometry.cjs'),$op,$argPath,(@(GetCareOwnerArgument $op) -join ' ')
  $errorLog=if($argPath){"$argPath.stderr.log"}else{Join-Path $out "care-$op.stderr.log"}
  $budget=[Diagnostics.Stopwatch]::StartNew()
  $child=Start-Process -FilePath (Get-Command node.exe -ErrorAction Stop).Source -ArgumentList $arguments `
@@ -48,10 +57,13 @@ function InvokeCareUi([string]$op,[string]$argPath,[int]$timeoutMs){
    if(!$child.WaitForExit($remaining)){throw "WebView check timed out: $op"}
    if($child.ExitCode -ne 0){
      $detail=([string](Get-Content -LiteralPath $errorLog -Raw -Encoding UTF8)).Trim()
+     # The old page is unreachable on this connection. A later owned run retires its observers.
+     if($child.ExitCode -eq 86 -and $op -in @('care-unwatch','care-unwatch-input','stop-viewport')){return}
      if($UseWallClock -and $Phase -eq 'NotchCare' -and (Stop-NotchCareUnownedPreparation $careWallClockRun $child.ExitCode $op $detail $carePlanPath)){
        Write-Output "NOT_RUN NotchCare -UseWallClock: $($careWallClockRun.plan.reason)"
        exit 0
      }
+     if($Phase -ne 'NotchCare'){throw "WebView check failed: $op. $detail"}
      throw (New-NotchCareUiException $child.ExitCode "WebView check failed: $op. $detail")
    }
  }finally{
@@ -280,12 +292,14 @@ if($Phase -eq 'Notch'){
  $back.Bounds=[Drawing.Rectangle]::new($center-(Px 275),$screen.Top,(Px 550),(Px 250))
  Ui standard-motion
  Ui collapse
+ $viewportPending=$false
  try{
    RequireNotch compact
    TestNotchActivationFringe
    $back.Show()
    [Windows.Forms.Application]::DoEvents()
    $canvas=Bounds
+   $viewportPending=$true
    Ui watch-viewport
    foreach($state in @('compact','preview','compact')){
      if($state -eq 'preview'){
@@ -337,7 +351,10 @@ if($Phase -eq 'Notch'){
      }
    }
    Ui check-viewport
- }finally{$back.Close();$back.Dispose();Ui expand}
+   $viewportPending=$false
+ }finally{
+   try{if($viewportPending){InvokeCareUi stop-viewport '' 5000}}finally{$back.Close();$back.Dispose();Ui expand}
+ }
  foreach($point in @(@(85,30),@(208,83),@(330,142),@(21,1))){
    MovePointer ($center+(Px 230)) ($screen.Top+(Px 110))
    Ui collapse
@@ -379,15 +396,20 @@ if($Phase -eq 'NotchCare'){
    $epoch=[DateTimeOffset]::Parse($time).ToUnixTimeMilliseconds()
    [IO.File]::WriteAllText($clock,[string]$epoch)
  }
- Ui standard-motion
- MovePointer ($center+(Px 230)) ($screen.Top+(Px 110))
- Ui collapse
- RequireNotch compact
+ $collapsedForCare=$false
+ $setupFailure=$null
+ $phaseError=$null
  try {
+   Ui standard-motion
+   MovePointer ($center+(Px 230)) ($screen.Top+(Px 110))
+   Ui collapse
+   $collapsedForCare=$true
+   RequireNotch compact
    $canvas=Bounds
    $back.Show()
    [Windows.Forms.Application]::DoEvents()
    [Probe]::PlaceBeneath($back.Handle,$hwnd)
+   $windowWatchRun.viewportPending=$true
    Ui watch-viewport
    RequirePassThrough $back $center ($canvas.T+(Px 70)) 'initial care backdrop receives real clicks'
    # Activating a topmost backdrop raises it. Put it back beneath the notch
@@ -420,6 +442,7 @@ if($Phase -eq 'NotchCare'){
 
    if($UseWallClock){
      Ui check-viewport
+     $windowWatchRun.viewportPending=$false
      Ui expand
      exit
    }
@@ -432,13 +455,31 @@ if($Phase -eq 'NotchCare'){
    MovePointer $center ($canvas.T+(Px 88))
    Ui care-settled
    Ui check-viewport
+   $windowWatchRun.viewportPending=$false
    $ear=$center+(Px 188)
    Require ([Probe]::Hit($ear,$canvas.T+(Px 1)) -eq $hwnd) 'the visible care ear receives input'
    Require ([Probe]::ClickWindow($hwnd,$ear,($canvas.T+(Px 1)))) 'the care ear still owns the click point'
    Ui restored
    $restored=Bounds
    Require ($restored.L -eq $panel.L -and $restored.T -eq $panel.T -and $restored.W -eq $panel.W -and $restored.H -eq $panel.H) 'care activation restores the original panel bounds'
- }finally{$back.Close();$back.Dispose()}
+ }catch{
+   $phaseError=$_.Exception.Message
+   if($UseWallClock -and $collapsedForCare -and $careWallClockRun.plan.status -eq 'RUN' -and !$careWallClockRun.plan.firstSampleAt){
+     $setupFailure=New-NotchCareCaptureFailure $careWallClockRun.plan $_.Exception
+     $careWallClockRun.plan=$setupFailure
+     Write-NotchCarePendingCleanup $setupFailure $carePlanPath
+   }
+   throw
+ }finally{
+   $release={
+     try{if($windowWatchRun.viewportPending){InvokeCareUi care-unwatch '' 5000}}finally{try{$back.Close()}finally{$back.Dispose()}}
+   }
+   if($setupFailure){
+     WriteCareWallClockPlan $setupFailure -RestorePanel -Cleanup $release -VerificationError $phaseError
+   }else{
+     try{& $release}catch{if($phaseError){throw "$phaseError | final cleanup FAIL. $($_.Exception.Message)"};throw}
+   }
+ }
  exit
 }
 if($Phase -eq 'Default'){

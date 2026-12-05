@@ -58,7 +58,7 @@ $beforeSetup=Plan '2026-12-04T13:01:59+08:00'
 $afterSetup=Plan '2026-12-04T13:02:00+08:00'
 Check ($beforeSetup.status -eq 'RUN' -and $afterSetup.status -eq 'NOT_RUN') 'setup crossing first eligibility must stop rather than sample a potentially claimed slot'
 $cutoff=[DateTimeOffset]::Parse('2026-12-04T13:08:05+08:00').ToUnixTimeMilliseconds()
-$region=[pscustomobject]@{L=107;R=309;T=0;H=38}
+$region=[pscustomobject]@{L=107;R=309;T=0;B=38;W=202;H=38}
 $lostRun=@{}
 $prepared=PrepareAt $lostRun '2026-12-04T13:01:55+08:00' 'first-owner.json'
 $ownerDetail='The debug endpoint does not belong to the isolated process (expected PID 42, observed PID 99).'

@@ -1,7 +1,8 @@
 // Installed-WebView smoke test. The test kit supplies playwright-core, outside the installer.
 const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
-const { waitForNotch, watchNotchViewport, checkNotchViewport } = require('./verify-window-geometry.cjs');
+const { randomUUID } = require('node:crypto');
+const { waitForNotch, watchNotchViewport, checkNotchViewport, stopNotchViewport } = require('./verify-window-geometry.cjs');
 const fs = require('node:fs');
 const { setTimeout: delay } = require('node:timers/promises');
 
@@ -62,14 +63,17 @@ async function verify() {
     const expanded=await size();
     assert.ok(Math.abs(expanded[0]-400)<=1, JSON.stringify(expanded));
     await page.getByRole('button',{name:'收起为贴顶刘海',exact:true}).click();
-    for (const state of ['compact','preview']) {
-      if (state==='preview') await page.getByRole('button',{name:/^速览运气通/}).press('Enter');
-      await waitForNotch(page,state);
-      if (state==='compact') await watchNotchViewport(page);
-      console.log(`notch ${state} client dimensions`,await size());
-      if (process.env.YUNQI_TEST_EVIDENCE) await page.screenshot({path:`${process.env.YUNQI_TEST_EVIDENCE}/notch-${state}.png`});
-    }
-    await checkNotchViewport(page);
+    const viewportRun = randomUUID();
+    try {
+      for (const state of ['compact','preview']) {
+        if (state==='preview') await page.getByRole('button',{name:/^速览运气通/}).press('Enter');
+        await waitForNotch(page,state);
+        if (state==='compact') await watchNotchViewport(page, viewportRun);
+        console.log(`notch ${state} client dimensions`,await size());
+        if (process.env.YUNQI_TEST_EVIDENCE) await page.screenshot({path:`${process.env.YUNQI_TEST_EVIDENCE}/notch-${state}.png`});
+      }
+      await checkNotchViewport(page, viewportRun);
+    } finally { await stopNotchViewport(page, viewportRun); }
     await page.getByRole('button',{name:/^展开运气通/}).press('Enter');
     await page.waitForFunction(()=>Math.abs(innerWidth-400)<=1 && innerHeight>100);
     await page.locator('.current-all-stages > summary').click();

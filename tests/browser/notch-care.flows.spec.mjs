@@ -85,7 +85,7 @@ async function careVerifier(page) {
       },
     };
   });
-  return op => geometry.runWindowCheck([op, '--care-owner-pid=42'], (_op, visit) => visit(page));
+  return (op, run = 'initial') => geometry.runWindowCheck([op, '--care-owner-pid=42', '--watch-run=' + run], (_op, visit) => visit(page));
 }
 
 test('a later care acceptance run reopens the same collapsed workbench only after its owner returns', async ({ page }) => {
@@ -139,6 +139,33 @@ test('care readiness rechecks the owner between notch activations and propagates
   ]);
   await expect(page.getByRole('region', { name: '当步运', exact: true })).toBeHidden();
   expect(await page.evaluate(() => window.testNotchCare.state.panelChanges)).toEqual([true, false]);
+});
+
+test('observer cleanup on a retained page is bound to its owner and run', async ({ page }) => {
+  await loadCurrent(page);
+  const check = await careVerifier(page);
+  await check('watch-viewport', 'first');
+  await check('care-watch', 'first');
+  const firstLog = await page.evaluateHandle(() => window.nativeCareInput);
+  try {
+    await page.evaluate(() => { window.testNotchCare.state.owner = 99; });
+    await expect(check('care-unwatch', 'first')).rejects.toMatchObject({ exitCode: 86 });
+    expect(await firstLog.evaluate(log => log === window.nativeCareInput)).toBe(true);
+    await page.evaluate(() => { window.testNotchCare.state.owner = 42; });
+    await check('care-ready', 'second');
+    await check('watch-viewport', 'second');
+    await check('care-watch', 'second');
+    await check('care-unwatch', 'first');
+    const delta = await firstLog.evaluate(old => {
+      const current = window.nativeCareInput;
+      const a = old.length, b = current.length;
+      window.dispatchEvent(new PointerEvent('pointermove'));
+      return [old.length - a, current.length - b];
+    });
+    expect(delta).toEqual([0, 1]);
+    await check('check-viewport', 'second');
+    expect(await page.evaluate(() => window.nativeCareInput)).toBeUndefined();
+  } finally { await firstLog.dispose(); }
 });
 
 test('a native care offer keeps the notch 36px high until it returns to the original summary', async ({ page, motionMode }, testInfo) => {
