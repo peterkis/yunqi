@@ -4,7 +4,7 @@ const { mkdtempSync, rmSync, existsSync, readFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
-const { readSettledCare, readCareSnapshot, confirmSettledCare, captureSettledCare } = require('./verify-window-geometry.cjs');
+const { readSettledCare, readCareSnapshot, assertCarePageOwner, confirmSettledCare, captureSettledCare } = require('./verify-window-geometry.cjs');
 const slotId = '2026-12-04T11';
 const onTime = '2026-12-04T11:02:10+08:00';
 const claimWindow = {
@@ -237,6 +237,25 @@ test('the preflight owner snapshot returns promptly or rejects a hung host withi
   window.__TAURI_INTERNALS__.invoke = () => response.promise;
   await assert.rejects(readCareSnapshot(page, 50), /Timed out reading the native care snapshot/);
   response.resolve(snapshot);
+});
+
+test('each care window action requires a fresh PID from its selected page', async () => {
+  const { snapshot } = fixture();
+  const page = { evaluate: fn => fn() };
+  await assertCarePageOwner(page, 42);
+  for (const processId of [99, '42', undefined]) {
+    snapshot.processId = processId;
+    await assert.rejects(assertCarePageOwner(page, 42), /does not belong to the isolated process/);
+  }
+  window.__TAURI_INTERNALS__.invoke = async () => { throw Error('unavailable owner'); };
+  await assert.rejects(assertCarePageOwner(page, 42), /unavailable owner/);
+});
+
+test('an invalid care owner argument rejects before reading the page', async () => {
+  const page = { evaluate: () => assert.fail('must reject before communicating with the page') };
+  for (const target of [0, -1, NaN, Infinity]) {
+    await assert.rejects(assertCarePageOwner(page, target), /positive native process ID/);
+  }
 });
 
 test('an evaluate error rejects capture without a terminal file', async t => {

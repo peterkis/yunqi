@@ -36,7 +36,7 @@
 
 在 Windows 验收机启用贴顶自动隐藏时，可执行 `node desktop/verify-installed.cjs <本机CDP端点> <本次启动的运气通进程PID>`。此模式需要 Python 3，会先展开该测试进程的窗口、核对原生尺寸，再验证工作台。测试完成后恢复光标。
 
-微关怀的原生窗口验证使用 Windows PowerShell 5.1 的 `verify-window-geometry.ps1 -Phase NotchCare`，沿用隔离进程和本机调试端点。确定性验收构建指定 Cargo 特性 `notch-care-verification`，将 `YUNQI_TEST_CARE_CLOCK` 指向本次证据目录中的 `care-clock.txt`，启动前写入上一时辰的 Unix 毫秒值。普通 Release 用 `-UseWallClock` 时，须由同一进程的只读 `notch_care_snapshot` 确认调度器实际启用边界早于目标北京时间奇数小时；进程创建时间不能代替该证据。例如程序在 12:59:59 创建，但调度器到 13:00:01 才启用，本次应为 `NOT_RUN`。启用证据未知、提醒关闭、调试端点属于另一进程时也为 `NOT_RUN`。
+微关怀的原生窗口验证使用 Windows PowerShell 5.1 的 `verify-window-geometry.ps1 -Phase NotchCare`，沿用隔离进程和本机调试端点。两种时钟模式均以 `YUNQI_TEST_EXE` 对应的唯一进程为目标，启动验收前先核对 PID。每条 WebView 窗口操作均在即将执行操作的同一调试页面重新读取 PID。实钟准入跳过后，恢复动作须先确认归属。确定性验收构建指定 Cargo 特性 `notch-care-verification`，将 `YUNQI_TEST_CARE_CLOCK` 指向本次证据目录中的 `care-clock.txt`，启动前写入上一时辰的 Unix 毫秒值。普通 Release 用 `-UseWallClock` 时，须由同一进程的只读 `notch_care_snapshot` 确认调度器实际启用边界早于目标北京时间奇数小时。例如程序在 12:59:59 创建，但调度器到 13:00:01 才启用，本次应为 `NOT_RUN`。启用证据未知、提醒关闭、调试端点属于另一进程时也为 `NOT_RUN`。
 
 实际启用边界合格后，于该奇数小时的第 00–01 分钟内运行脚本，并在第 02 分钟进入正常领取窗口前完成准备、开始采样。宿主快照须确认目标北京时间日期及时辰的领取状态。脚本按距离合格窗口的时间加 45 秒安排采样，窗口外、证据缺失或该时辰已经领取时输出 `NOT_RUN`、下次可运行时间、`care-wall-clock-plan.json` 及独立命名的宿主快照。同一进程于 13:03 领取后，即使回拨到 12:59 并在 13:01 重跑，也等待下一时辰。
 

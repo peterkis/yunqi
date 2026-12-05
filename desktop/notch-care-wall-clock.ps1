@@ -1,6 +1,11 @@
 # Pure admission policy for the ordinary Release wall-clock acceptance.
 # EnabledHour is the owner's actual Schedule.enable boundary, never process creation.
 # All civil fields here belong to the test harness, using fixed UTC+08.
+function Test-NotchCareSnapshotOwner($Snapshot,[int]$ProcessId) {
+ $reported=$Snapshot.processId
+ return ($ProcessId -gt 0 -and ($reported -is [int] -or $reported -is [long]) -and $reported -eq $ProcessId)
+}
+
 function Get-NotchCareHour([DateTimeOffset]$Time) {
  $offset=[TimeSpan]::FromHours(8)
  $beijing=$Time.ToOffset($offset)

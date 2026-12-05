@@ -5,18 +5,31 @@ param(
 )
 $ErrorActionPreference='Stop'
 $out=$env:YUNQI_TEST_EVIDENCE
-function Ui($op,$argPath){ & (Get-Command node.exe -ErrorAction Stop).Source "$PSScriptRoot\verify-window-geometry.cjs" $op $argPath; if($LASTEXITCODE){throw "WebView check failed: $op"} }
+function GetCareOwnerArgument([string]$op){
+ if($Phase -ne 'NotchCare' -or $op -in @('care-snapshot','care-confirm')){return}
+ if($careProcessId -le 0){throw 'NotchCare has no selected process for a WebView action'}
+ "--care-owner-pid=$careProcessId"
+}
+function Ui($op,$argPath){
+ $arguments=@($op)
+ if($argPath){$arguments+=$argPath}
+ $arguments+=@(GetCareOwnerArgument $op)
+ & (Get-Command node.exe -ErrorAction Stop).Source "$PSScriptRoot\verify-window-geometry.cjs" @arguments
+ if($LASTEXITCODE){throw "WebView check failed: $op"}
+}
 function InvokeBoundedCareUi([string]$op,[string]$argPath,[int]$timeoutMs){
  if($timeoutMs -le 0){throw "No time left for WebView check: $op"}
- $arguments='"{0}" {1} "{2}"' -f (Join-Path $PSScriptRoot 'verify-window-geometry.cjs'),$op,$argPath
+ $arguments='"{0}" {1} "{2}" {3}' -f (Join-Path $PSScriptRoot 'verify-window-geometry.cjs'),$op,$argPath,(GetCareOwnerArgument $op)
  $errorLog=if($argPath){"$argPath.stderr.log"}else{Join-Path $out "care-$op.stderr.log"}
  $budget=[Diagnostics.Stopwatch]::StartNew()
  $child=Start-Process -FilePath (Get-Command node.exe -ErrorAction Stop).Source -ArgumentList $arguments `
    -WindowStyle Hidden -PassThru -RedirectStandardError $errorLog
  try {
+   # Windows PowerShell can lose ExitCode for a redirected child without its handle.
+   $null=$child.Handle
    $remaining=[int][Math]::Max(0,$timeoutMs-$budget.ElapsedMilliseconds)
    if(!$child.WaitForExit($remaining)){throw "WebView check timed out: $op"}
-   if($child.ExitCode){
+   if($child.ExitCode -ne 0){
      $detail=([string](Get-Content -LiteralPath $errorLog -Raw)).Trim()
      throw "WebView check failed: $op. $detail"
    }
@@ -40,32 +53,39 @@ function ReadCareSnapshot([string]$path){
  InvokeBoundedCareUi care-snapshot $path 5000
  ReadCareEvidence $path
 }
+function ReadOwnedCareSnapshot([string]$path){
+ $snapshot=ReadCareSnapshot $path
+ if(!(Test-NotchCareSnapshotOwner $snapshot $careProcessId)){
+   throw 'The debug endpoint does not belong to the isolated process.'
+ }
+ $snapshot
+}
 $exe = if ($env:YUNQI_TEST_EXE) { (Resolve-Path $env:YUNQI_TEST_EXE).Path } else { (Resolve-Path (Join-Path $PSScriptRoot 'src-tauri/target/release/yunqi-sidebar.exe')).Path }
 if($Phase -eq 'NotchCare'){
  . (Join-Path $PSScriptRoot 'notch-care-wall-clock.ps1')
+ $careProcesses=@(Get-Process -Name yunqi-sidebar -ErrorAction SilentlyContinue | Where-Object Path -eq $exe)
+ if($careProcesses.Count -ne 1){throw 'NotchCare needs exactly one isolated process at YUNQI_TEST_EXE'}
+ $careProcess=$careProcesses[0]
+ $careProcessId=$careProcess.Id
 }
 if($Phase -eq 'NotchCare' -and $UseWallClock){
- $wallClockProcess=@(Get-Process -Name yunqi-sidebar -ErrorAction SilentlyContinue | Where-Object Path -eq $exe)
- if($wallClockProcess.Count -ne 1){throw 'Wall-clock acceptance needs exactly one isolated process at YUNQI_TEST_EXE'}
  function SetCareWallClockBudget([switch]$RestorePanel){
-   $enabledHour=$null; $currentSlot=$null; $readinessError=$null
+   $snapshot=$null; $enabledHour=$null; $currentSlot=$null; $readinessError=$null
    $snapshotPath=Join-Path $out ('care-readiness-'+[guid]::NewGuid().ToString('N')+'.json')
    try {
-     $snapshot=ReadCareSnapshot $snapshotPath
-     if($snapshot.processId -eq $wallClockProcess[0].Id){
-       $enabledHour=$snapshot.enabledHour
-       $currentSlot=$snapshot.currentSlot
-     }
-     else{$readinessError='The debug endpoint does not belong to the isolated process.'}
+     $snapshot=ReadOwnedCareSnapshot $snapshotPath
+     $enabledHour=$snapshot.enabledHour
+     $currentSlot=$snapshot.currentSlot
    }catch{$readinessError=$_.Exception.Message}
    $plan=Get-NotchCareWallClockPlan -Now ([DateTimeOffset]::Now) -EnabledHour $enabledHour -CurrentSlot $currentSlot
-   $plan | Add-Member -NotePropertyMembers @{processId=$wallClockProcess[0].Id; hostSnapshot=$snapshotPath; readinessError=$readinessError}
-   if($plan.status -eq 'NOT_RUN' -and $RestorePanel){
+   $plan | Add-Member -NotePropertyMembers @{processId=$careProcessId; hostSnapshot=$snapshotPath; readinessError=$readinessError}
+   if($plan.status -eq 'NOT_RUN' -and $RestorePanel -and $null -ne $snapshot){
      try{InvokeBoundedCareUi expand '' 6000}catch{$plan | Add-Member -NotePropertyName restoreError -NotePropertyValue $_.Exception.Message}
    }
    $plan | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'care-wall-clock-plan.json')
    if($plan.status -eq 'NOT_RUN'){
-     Write-Output "NOT_RUN NotchCare -UseWallClock: $($plan.reason) Next run: $($plan.nextRunAt); eligible: $($plan.eligibleAt)"
+     $reason=if($readinessError){$readinessError}else{$plan.reason}
+     Write-Output "NOT_RUN NotchCare -UseWallClock: $reason Next run: $($plan.nextRunAt); eligible: $($plan.eligibleAt)"
      exit 0
    }
    $script:careWallClockPlan=$plan
@@ -73,6 +93,13 @@ if($Phase -eq 'NotchCare' -and $UseWallClock){
  }
  # Read readiness without moving the window; unknown host evidence is NOT_RUN.
  SetCareWallClockBudget
+}elseif($Phase -eq 'NotchCare'){
+ $snapshotPath=Join-Path $out ('care-readiness-'+[guid]::NewGuid().ToString('N')+'.json')
+ try{$null=ReadOwnedCareSnapshot $snapshotPath}
+ catch{
+   Write-Output "NOT_RUN NotchCare: $($_.Exception.Message)"
+   exit 0
+ }
 }
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing -TypeDefinition @'
@@ -169,7 +196,13 @@ $null=[Probe]::SetThreadDpiAwarenessContext([IntPtr](-4))
 if($Phase -ne 'RestoreEdge'){Ui ready}
 $end=(Get-Date).AddSeconds(20)
 do {
- $proc=Get-Process -Name yunqi-sidebar -ErrorAction SilentlyContinue | Where-Object Path -eq $exe
+ if($Phase -eq 'NotchCare'){
+   $careProcess.Refresh()
+   if($careProcess.HasExited){throw 'The selected NotchCare process exited'}
+   $proc=$careProcess
+ }else{
+   $proc=Get-Process -Name yunqi-sidebar -ErrorAction SilentlyContinue | Where-Object Path -eq $exe
+ }
  if(!$proc -or !$proc.MainWindowHandle.ToInt64()){ Start-Sleep -Milliseconds 100 }
 }while((!$proc -or !$proc.MainWindowHandle.ToInt64()) -and (Get-Date) -lt $end)
 $hwnd=$proc.MainWindowHandle
@@ -431,7 +464,7 @@ if($Phase -eq 'NotchCare'){
        $timeout=$careWallClockPlan.timeoutMs
        $baseline | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $baselinePath
      }else{
-       $baseline=ReadCareSnapshot $baselinePath
+       $baseline=ReadOwnedCareSnapshot $baselinePath
        $claimWindow=(Get-NotchCareHour ([DateTimeOffset]::Parse($time))).claimWindow
        $timeout=23000
      }

@@ -116,6 +116,14 @@ function readCareSnapshot(page, timeoutMs = SNAPSHOT_TIMEOUT_MS) {
     page.evaluate(() => window.__TAURI_INTERNALS__.invoke('notch_care_snapshot')));
 }
 
+async function assertCarePageOwner(page, expectedProcessId) {
+  if (!Number.isSafeInteger(expectedProcessId) || expectedProcessId <= 0)
+    throw Error('A positive native process ID is required for a care window action');
+  const snapshot = await readCareSnapshot(page);
+  if (snapshot?.processId !== expectedProcessId)
+    throw Error('The debug endpoint does not belong to the isolated process.');
+}
+
 // waitForFunction treats an async predicate's Promise as truthy before it resolves.
 // Await each read here; the same monotonic deadline also bounds a hung native invoke.
 async function captureSettledCare(page, request) {
@@ -139,11 +147,16 @@ function writeSnapshot(path, snapshot) {
   renameSync(path + '.partial', path);
 }
 
-module.exports = { waitForNotch, watchNotchViewport, checkNotchViewport, readSettledCare, readCareSnapshot, confirmSettledCare, captureSettledCare };
+module.exports = { waitForNotch, watchNotchViewport, checkNotchViewport, readSettledCare, readCareSnapshot, assertCarePageOwner, confirmSettledCare, captureSettledCare };
 
 async function run() {
   const {chromium} = require('playwright-core');
-  const op=process.argv[2];
+  const [op, ...args] = process.argv.slice(2);
+  const ownerFlag = '--care-owner-pid=';
+  const ownerArgs = args.filter(arg => arg.startsWith(ownerFlag));
+  if (ownerArgs.length > 1) throw Error('Only one native process ID can own a care window action');
+  const ownerPid = ownerArgs.length ? Number(ownerArgs[0].slice(ownerFlag.length)) : undefined;
+  const argument = args.find(arg => !arg.startsWith(ownerFlag));
   // Readiness is a snapshot, not a wait that can silently cross the hour.
   const singleRead = op === 'care-snapshot' || op === 'care-confirm';
   const connectAttempts = singleRead ? 1 : 70;
@@ -161,12 +174,15 @@ async function run() {
       if(!page) await delay(150);
     }
     if (!page) throw Error('No local sidebar page');
+    // Each command opens its own connection. Resolve ownership on the exact
+    // page that will receive its actions before reaching the first locator.
+    if (ownerPid !== undefined) await assertCarePageOwner(page, ownerPid);
     page.setDefaultTimeout(8000);
     // The Legacy phase runs against an installed pre-notch binary to seed its old position.
     if(op==='care-snapshot'){
-      writeSnapshot(process.argv[3], await readCareSnapshot(page));
+      writeSnapshot(argument, await readCareSnapshot(page));
     }else if(op==='care-native-settled' || op==='care-confirm'){
-      const request = JSON.parse(readFileSync(process.argv[3], 'utf8').replace(/^\uFEFF/, ''));
+      const request = JSON.parse(readFileSync(argument, 'utf8').replace(/^\uFEFF/, ''));
       if(op==='care-confirm'){
         writeSnapshot(request.resultPath, await confirmSettledCare(page, request));
       }else{

@@ -11,6 +11,10 @@ function Plan([string]$now,[AllowNull()][string]$enabledHour='2026-12-04T10',[bo
  $id=$instant.ToOffset([TimeSpan]::FromHours(8)).ToString("yyyy-MM-dd'T'HH")
  Get-NotchCareWallClockPlan -Now $instant -EnabledHour $enabledHour -CurrentSlot @{id=$id; claimed=$claimed}
 }
+Check (Test-NotchCareSnapshotOwner @{processId=42} 42) 'the snapshot confirms the selected native process'
+foreach($unowned in @($null,@{processId=99},@{processId='42'})){
+ Check (!(Test-NotchCareSnapshotOwner $unowned 42)) 'unavailable, foreign or nonnumeric ownership cannot admit a window action'
+}
 $beforeEligibility=Plan '2026-12-04T13:00:00+08:00'
 Check ($beforeEligibility.status -eq 'RUN') 'an initial sample starts before the process can claim this shichen'
 $eleven=Plan '2026-12-04T11:01:00+08:00'
