@@ -137,6 +137,7 @@ test('Contract 1.2.0 freezes all five added endpoints and exactly their new reac
   assert.deepEqual(registry.contractIds, [
     'YQ-API-CONTRACT-1.0.0', 'YQ-API-CONTRACT-1.1.0', 'YQ-API-CONTRACT-1.2.0',
     'YQ-API-CONTRACT-1.3.0', 'YQ-API-CONTRACT-1.4.0', 'YQ-API-CONTRACT-1.5.0',
+    'YQ-API-CONTRACT-1.6.0',
   ]);
 });
 
@@ -217,12 +218,24 @@ test('Contract 1.5 adds only the optional input-relative year fraction', () => {
   expected.schemas.YunQiCalculationDto.properties.yearElapsedRatio = { type: 'number', minimum: 0, exclusiveMaximum: 1 };
   const frozen = readFrozenContract(expected.contractId);
   assert.deepEqual(frozen, expected);
+  assertContractProjectionMatchesFreeze(frozen, createContractProjection(readFrozenDocument(frozen.contractId)));
+});
+
+test('Contract 1.6 retires only the assessment boundary note', () => {
+  const expected = readFrozenContract('YQ-API-CONTRACT-1.5.0');
+  expected.contractId = 'YQ-API-CONTRACT-1.6.0';
+  expected.documentVersion = '1.8.0';
+  const assessment = expected.schemas.ConstitutionAssessmentDto;
+  delete assessment.properties.boundaryNote;
+  assessment.required = assessment.required.filter(name => name !== 'boundaryNote');
+  const frozen = readFrozenContract(expected.contractId);
+  assert.deepEqual(frozen, expected);
   assertContractProjectionMatchesFreeze(frozen, createContractProjection(readProductionDocument()));
 });
 
-for (const version of ['1.2.0', '1.3.0', '1.4.0', '1.5.0']) {
+for (const version of ['1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0']) {
   const contractId = `YQ-API-CONTRACT-${version}`;
-  const currentDocument = () => version === '1.5.0'
+  const currentDocument = () => version === '1.6.0'
     ? readProductionDocument() : readFrozenDocument(contractId);
 
 test(`Contract ${version} requires every added path instead of silently projecting only the legacy API`, () => {

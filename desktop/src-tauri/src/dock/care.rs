@@ -23,11 +23,13 @@ use windows_sys::Win32::{
 };
 
 pub(super) const TIMER: usize = 0x5954;
+pub(super) const CLOCK_RECHECK_TIMER: usize = 0x5955;
 pub(super) const RETRY_POLL: u32 = WM_APP + 403;
 const POLL_MS: u32 = 15_000;
 const WALL_CLOCK_RESOLUTION: Duration = Duration::from_millis(1);
 // Routine sampling also allows for small rate corrections between reads.
 const POLL_CLOCK_TOLERANCE: Duration = Duration::from_millis(50);
+const CLOCK_RECHECK_MS: u32 = 100;
 #[cfg(not(test))]
 const RETRY_DELAY: Duration = Duration::from_millis(POLL_MS as u64);
 #[cfg(test)]
@@ -57,11 +59,19 @@ pub struct Offer {
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     process_id: u32,
+    clock_source: Option<ClockSource>,
     enabled_hour: Option<String>,
     claimed: bool,
     active_claim: Option<Offer>,
     current_slot: Option<SlotSnapshot>,
     frame: Option<super::NotchFrame>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+enum ClockSource {
+    System,
+    File,
 }
 
 #[derive(Serialize)]
@@ -71,7 +81,8 @@ struct SlotSnapshot {
 }
 
 pub fn snapshot() -> Snapshot {
-    let now = clock_sample().map(|clock| clock.local_time());
+    let clock = clock_sample();
+    let now = clock.as_ref().map(ClockSample::local_time);
     let (enabled_hour, active_claim, current_slot) = CARE.with_borrow(|care| {
         care.as_ref().map_or((None, None, None), |care| {
             let enabled = super::notch_care_enabled() && !care.schedule.enabled_hour.is_empty();
@@ -91,6 +102,7 @@ pub fn snapshot() -> Snapshot {
     });
     Snapshot {
         process_id: std::process::id(),
+        clock_source: clock.as_ref().map(ClockSample::source),
         enabled_hour,
         claimed: active_claim.is_some(),
         active_claim,
@@ -158,6 +170,7 @@ struct Care {
     poll_retry: Option<PollRetry>,
     active_claim: Option<ActiveClaim>,
     latest_clock: Option<ClockSample>,
+    pending_clock_step: Option<PendingClockStep>,
 }
 
 struct ActiveClaim {
@@ -165,16 +178,65 @@ struct ActiveClaim {
     claimed_at: Instant,
 }
 
+#[derive(Clone, Copy)]
+enum ClockObservation {
+    Routine,
+    TimeChange,
+}
+
+#[derive(Clone, Copy)]
+struct PendingClockStep {
+    before: ClockSample,
+    observed_at: Instant,
+}
+
+impl PendingClockStep {
+    fn is_recent(&self, clock: &ClockSample, age: Duration) -> bool {
+        clock
+            .monotonic_read
+            .is_some_and(|(_, end)| end.saturating_duration_since(self.observed_at) < age)
+    }
+}
+
 impl Care {
-    fn observe_clock(&mut self, clock: ClockSample, local_time: &str, tolerance: Duration) -> bool {
+    fn observe_clock(
+        &mut self,
+        clock: ClockSample,
+        local_time: &str,
+        observation: ClockObservation,
+    ) -> bool {
         if self.schedule.enabled_hour.is_empty() {
             return false;
         }
-        // A timer or claim can observe the correction before WM_TIMECHANGE.
+        let precise = matches!(observation, ClockObservation::TimeChange);
+        let tolerance = if precise {
+            WALL_CLOCK_RESOLUTION
+        } else {
+            POLL_CLOCK_TOLERANCE
+        };
+        let recent = self
+            .pending_clock_step
+            .filter(|step| step.is_recent(&clock, Duration::from_millis(POLL_MS as u64)));
+        // Keep the pre-poll baseline if the later notification needs to
+        // distinguish a small explicit correction from ordinary clock slew.
         let rolled_back = self
             .latest_clock
             .as_ref()
-            .is_some_and(|previous| clock.rolled_back_since(previous, tolerance));
+            .is_some_and(|previous| clock.rolled_back_since(previous, tolerance))
+            || (precise && recent.is_some_and(|step| clock.rolled_back_since(&step.before, tolerance)));
+        self.pending_clock_step = if precise || rolled_back {
+            None
+        } else {
+            recent.or_else(|| {
+                self.latest_clock
+                    .filter(|previous| clock.rolled_back_since(previous, WALL_CLOCK_RESOLUTION))
+                    .zip(clock.monotonic_read)
+                    .map(|(before, (_, observed_at))| PendingClockStep {
+                        before,
+                        observed_at,
+                    })
+            })
+        };
         if rolled_back {
             self.schedule.enable(local_time);
         } else {
@@ -182,6 +244,11 @@ impl Care {
         }
         self.latest_clock = Some(clock);
         rolled_back
+    }
+
+    fn awaiting_clock_change(&self, clock: &ClockSample) -> bool {
+        self.pending_clock_step
+            .is_some_and(|step| step.is_recent(clock, Duration::from_millis(CLOCK_RECHECK_MS as u64)))
     }
 
     fn claim_offer(&mut self, local_time: String) -> Option<Offer> {
@@ -214,6 +281,14 @@ struct ClockSample {
 impl ClockSample {
     fn local_time(&self) -> String {
         yunqi_core::calendar::clock_local_time(self.wall_ms)
+    }
+
+    fn source(&self) -> ClockSource {
+        if self.monotonic_read.is_some() {
+            ClockSource::System
+        } else {
+            ClockSource::File
+        }
     }
 
     fn rolled_back_since(&self, previous: &Self, tolerance: Duration) -> bool {
@@ -282,6 +357,7 @@ pub fn start(
         poll_retry: None,
         active_claim: None,
         latest_clock: None,
+        pending_clock_step: None,
     }));
     preference_changed(hwnd, super::notch_care_enabled());
 }
@@ -310,6 +386,7 @@ fn arm_polling(hwnd: HWND) {
         if let Some(care) = care {
             care.poll_retry = None;
             care.latest_clock = Some(clock);
+            care.pending_clock_step = None;
             care.schedule.enable(&now);
         }
     });
@@ -317,12 +394,16 @@ fn arm_polling(hwnd: HWND) {
 }
 
 fn clear_polling(hwnd: HWND, retry: bool) {
-    unsafe { KillTimer(hwnd, TIMER) };
+    unsafe {
+        KillTimer(hwnd, TIMER);
+        KillTimer(hwnd, CLOCK_RECHECK_TIMER);
+    }
     CARE.with_borrow_mut(|care| {
         if let Some(care) = care {
             care.schedule.enabled_hour.clear();
             care.schedule.observed_time.clear();
             care.latest_clock = None;
+            care.pending_clock_step = None;
             if retry {
                 care.poll_retry.get_or_insert_with(|| queue_poll_retry(hwnd));
             } else {
@@ -398,7 +479,7 @@ pub(super) fn clock_changed(hwnd: HWND) {
         let now = clock.local_time();
         CARE.with_borrow_mut(|care| {
             if let Some(care) = care {
-                care.observe_clock(clock, &now, WALL_CLOCK_RESOLUTION);
+                care.observe_clock(clock, &now, ClockObservation::TimeChange);
             }
         });
     }
@@ -406,7 +487,10 @@ pub(super) fn clock_changed(hwnd: HWND) {
 }
 
 pub(super) fn stop(hwnd: HWND) {
-    unsafe { KillTimer(hwnd, TIMER) };
+    unsafe {
+        KillTimer(hwnd, TIMER);
+        KillTimer(hwnd, CLOCK_RECHECK_TIMER);
+    }
     CARE.take();
 }
 
@@ -477,15 +561,17 @@ pub(super) fn tick(hwnd: HWND) {
     }
     let clock = clock_sample();
     let now = clock.as_ref().map(ClockSample::local_time);
-    let Some((rolled_back, active)) = CARE.with_borrow_mut(|care| {
+    let Some((rolled_back, awaiting_clock, active)) = CARE.with_borrow_mut(|care| {
         let care = care.as_mut()?;
         // Observe while expanded, busy or hidden too, so clock correction is
         // not deferred until a later eligible window happens to become idle.
         let rolled_back = clock.zip(now.as_deref()).is_some_and(|(clock, now)| {
-            care.observe_clock(clock, now, POLL_CLOCK_TOLERANCE)
+            care.observe_clock(clock, now, ClockObservation::Routine)
         });
+        let awaiting_clock = clock.as_ref().is_some_and(|clock| care.awaiting_clock_change(clock));
         Some((
             rolled_back,
+            awaiting_clock,
             care.active_claim.as_ref().map(|claim| claim.claimed_at),
         ))
     }) else {
@@ -503,8 +589,21 @@ pub(super) fn tick(hwnd: HWND) {
             dismiss(hwnd);
         }
     } else if idle_notch(hwnd) && now.is_some_and(|now| can_offer(hwnd, &now)) {
-        notify(Signal::Ready);
+        if awaiting_clock {
+            defer_clock_recheck(hwnd);
+        } else {
+            notify(Signal::Ready);
+        }
     }
+}
+
+fn defer_clock_recheck(hwnd: HWND) {
+    unsafe { SetTimer(hwnd, CLOCK_RECHECK_TIMER, CLOCK_RECHECK_MS, None) };
+}
+
+pub(super) fn recheck_clock(hwnd: HWND) {
+    unsafe { KillTimer(hwnd, CLOCK_RECHECK_TIMER) };
+    tick(hwnd);
 }
 
 pub fn claim(hwnd: HWND) -> Option<Offer> {
@@ -513,12 +612,17 @@ pub fn claim(hwnd: HWND) -> Option<Offer> {
     }
     let clock = clock_sample()?;
     let now = clock.local_time();
-    let rolled_back = CARE.with_borrow_mut(|care| {
-        care.as_mut()
-            .is_some_and(|care| care.observe_clock(clock, &now, POLL_CLOCK_TOLERANCE))
-    });
+    let (rolled_back, awaiting_clock) = CARE.with_borrow_mut(|care| {
+        let care = care.as_mut()?;
+        let rolled_back = care.observe_clock(clock, &now, ClockObservation::Routine);
+        Some((rolled_back, care.awaiting_clock_change(&clock)))
+    })?;
     if rolled_back {
         dismiss(hwnd);
+        return None;
+    }
+    if awaiting_clock {
+        defer_clock_recheck(hwnd);
         return None;
     }
     if !can_offer(hwnd, &now) || unsafe { SetTimer(hwnd, TIMER, WATCH_MS, None) } == 0 {
@@ -820,15 +924,52 @@ mod tests {
     }
 
     #[test]
+    fn a_late_timechange_keeps_the_small_rollback_seen_by_the_poll() {
+        let window = NativeSchedule::new("2026-12-04T12:59:00+08:00");
+        let poll = Instant::now();
+        window.send_at("2026-12-04T13:01:55+08:00", poll, WM_TIMER, TIMER);
+        window.send_at(
+            "2026-12-04T13:02:09.975+08:00",
+            poll + Duration::from_secs(15),
+            WM_TIMER,
+            TIMER,
+        );
+        CARE.with_borrow(|care| {
+            let care = care.as_ref().unwrap();
+            assert!(care.awaiting_clock_change(&care.latest_clock.unwrap()));
+        });
+        window.send_at(
+            "2026-12-04T13:02:09.985+08:00",
+            poll + Duration::from_millis(15010),
+            WM_TIMECHANGE,
+            0,
+        );
+        CARE.with_borrow_mut(|care| {
+            let schedule = &mut care.as_mut().unwrap().schedule;
+            assert_eq!(schedule.enabled_hour, "2026-12-04T13");
+            assert!(schedule.claim("2026-12-04T13:02:10+08:00".into()).is_none());
+            assert!(schedule.claim("2026-12-04T15:02:00+08:00".into()).is_some());
+        });
+    }
+
+    #[test]
     fn routine_poll_keeps_the_shichen_eligible_for_small_clock_rate_differences() {
         let window = NativeSchedule::new("2026-12-04T12:59:00+08:00");
         let poll = Instant::now();
         window.send_at("2026-12-04T13:01:55+08:00", poll, WM_TIMER, TIMER);
         let now = "2026-12-04T13:02:09.990+08:00";
         window.send_at(now, poll + Duration::from_secs(15), WM_TIMER, TIMER);
+        let rechecked = "2026-12-04T13:02:10.090+08:00";
+        window.send_at(
+            rechecked,
+            poll + Duration::from_millis(15_100),
+            WM_TIMER,
+            CLOCK_RECHECK_TIMER,
+        );
         CARE.with_borrow_mut(|care| {
-            let schedule = &mut care.as_mut().unwrap().schedule;
-            assert!(schedule.available(now).is_some());
+            let care = care.as_mut().unwrap();
+            assert!(!care.awaiting_clock_change(&care.latest_clock.unwrap()));
+            assert!(care.schedule.available(rechecked).is_some());
         });
     }
 
@@ -841,6 +982,24 @@ mod tests {
         assert!(!before.rolled_back_since(&before, POLL_CLOCK_TOLERANCE));
         let earlier = ClockSample { wall_ms: 999, ..before };
         assert!(earlier.rolled_back_since(&before, POLL_CLOCK_TOLERANCE));
+    }
+
+    #[test]
+    fn an_owner_snapshot_reports_the_sampled_clock_source() {
+        let _window = NativeSchedule::new("2026-12-04T12:59:00+08:00");
+        assert_eq!(
+            serde_json::to_value(snapshot()).unwrap()["clockSource"],
+            "system"
+        );
+        let reading = clock_sample().unwrap();
+        TEST_CLOCK.set(Some(ClockSample {
+            monotonic_read: None,
+            ..reading
+        }));
+        assert_eq!(
+            serde_json::to_value(snapshot()).unwrap()["clockSource"],
+            "file"
+        );
     }
 
     #[test]

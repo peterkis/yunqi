@@ -6,10 +6,10 @@ function Check([bool]$condition,[string]$message){
  $script:passed++
  Write-Output "PASS $message"
 }
-function Plan([string]$now,[AllowNull()][string]$enabledHour='2026-12-04T10',[bool]$claimed=$false){
+function Plan([string]$now,[AllowNull()][string]$enabledHour='2026-12-04T10',[bool]$claimed=$false,[AllowNull()][string]$clockSource='system'){
  $instant=[DateTimeOffset]::Parse($now)
  $id=$instant.ToOffset([TimeSpan]::FromHours(8)).ToString("yyyy-MM-dd'T'HH")
- Get-NotchCareWallClockPlan -Now $instant -EnabledHour $enabledHour -CurrentSlot @{id=$id; claimed=$claimed}
+ Get-NotchCareWallClockPlan -Now $instant -EnabledHour $enabledHour -CurrentSlot @{id=$id; claimed=$claimed} -ClockSource $clockSource
 }
 Check (Test-NotchCareSnapshotOwner @{processId=42} 42) 'the snapshot confirms the selected native process'
 foreach($unowned in @($null,@{processId=99},@{processId='42'})){
@@ -17,6 +17,10 @@ foreach($unowned in @($null,@{processId=99},@{processId='42'})){
 }
 $beforeEligibility=Plan '2026-12-04T13:00:00+08:00'
 Check ($beforeEligibility.status -eq 'RUN') 'an initial sample starts before the process can claim this shichen'
+foreach($source in @('file',$null,'unknown')){
+ $sourcePlan=Plan '2026-12-04T13:01:00+08:00' '2026-12-04T12' $false $source
+ Check ($sourcePlan.status -eq 'NOT_RUN' -and $sourcePlan.timeoutMs -eq 0 -and $null -eq $sourcePlan.claimWindow) 'wall-clock admission requires the confirmed system source even for an otherwise eligible slot'
+}
 $eleven=Plan '2026-12-04T11:01:00+08:00'
 $claimStart=[DateTimeOffset]::Parse('2026-12-04T11:02:00+08:00').ToUnixTimeMilliseconds()
 $claimEnd=[DateTimeOffset]::Parse('2026-12-04T11:08:00+08:00').ToUnixTimeMilliseconds()
@@ -34,7 +38,7 @@ Check ($null -eq $repeatAfterRollback.claimWindow) 'NOT_RUN carries no terminal 
 foreach($unconfirmed in @($null,@{id='2026-12-03T13'; claimed=$false},@{id='2026-12-04T12'; claimed=$false},
  @{id='2026-12-04T13'; claimed='false'},@{id=@('2026-12-04T13'); claimed=$false})){
  $unconfirmedPlan=Get-NotchCareWallClockPlan -Now ([DateTimeOffset]::Parse('2026-12-04T13:01:00+08:00')) `
-  -EnabledHour '2026-12-04T12' -CurrentSlot $unconfirmed
+  -EnabledHour '2026-12-04T12' -CurrentSlot $unconfirmed -ClockSource system
  Check ($unconfirmedPlan.status -eq 'NOT_RUN' -and $null -eq $unconfirmedPlan.slotClaimed) 'admission requires a boolean claim record for the exact Beijing date and hour'
 }
 $beforeSetup=Plan '2026-12-04T13:01:59+08:00'

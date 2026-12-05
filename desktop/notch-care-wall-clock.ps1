@@ -27,7 +27,8 @@ function Get-NotchCareWallClockPlan {
  param(
   [Parameter(Mandatory)][DateTimeOffset]$Now,
   [AllowNull()][string]$EnabledHour,
-  [AllowNull()][object]$CurrentSlot
+  [AllowNull()][object]$CurrentSlot,
+  [AllowNull()][string]$ClockSource
  )
  $target=Get-NotchCareHour $Now
  $beijing=$target.beijing
@@ -36,6 +37,7 @@ function Get-NotchCareWallClockPlan {
  $slotKnown=$null -ne $CurrentSlot -and $CurrentSlot.id -is [string] -and
    $CurrentSlot.id -ceq $slotId -and $CurrentSlot.claimed -is [bool]
  $alreadyClaimed=$slotKnown -and $CurrentSlot.claimed
+ $systemClock=$ClockSource -ceq 'system'
  $enabled=[DateTimeOffset]::MinValue
  $known=[DateTimeOffset]::TryParseExact("${EnabledHour}:00:00+08:00", "yyyy-MM-dd'T'HH:mm:sszzz",
    [Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$enabled)
@@ -44,10 +46,12 @@ function Get-NotchCareWallClockPlan {
  # too: an earlier visit to this hour may have already delivered its offer.
  $inWindow=$oddHour -and $beijing.Minute -lt 2
  $enabledEarlier=$known -and $enabled -lt $hour
- $run=$inWindow -and $enabledEarlier -and $slotKnown -and !$alreadyClaimed
+ $run=$systemClock -and $inWindow -and $enabledEarlier -and $slotKnown -and !$alreadyClaimed
  $next=$hour.AddHours($(if($oddHour){2}else{1}))
  $eligible=$target.eligible
- $reason=if(!$known){
+ $reason=if(!$systemClock){
+  'Wall-clock acceptance requires the isolated host to confirm the system clock as its source.'
+ }elseif(!$known){
   'The host has not confirmed the scheduler enable boundary; process creation is not readiness evidence.'
  }elseif(!$inWindow){
   'Start sampling during minutes 00 through 01 of an odd Beijing hour, before the normal offer window.'
@@ -64,6 +68,7 @@ function Get-NotchCareWallClockPlan {
   status=$(if($run){'RUN'}else{'NOT_RUN'})
   now=$beijing.ToString('o')
   enabledHour=$(if($known){$EnabledHour}else{$null})
+  clockSource=$ClockSource
   slotId=$slotId
   slotClaimed=$(if($slotKnown){$alreadyClaimed}else{$null})
   claimWindow=$(if($run){$target.claimWindow}else{$null})

@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { shichenForLocalTime } from '../features/yunqi/presentation/shichen';
 
 const approvedFonts = {
-  Sans: 'b85c853842a9c536447c7fbeee580f7361b8f3c837f703169eb454dfe87a1f5a',
-  Serif: '86555c771a04fac720fa579f65cb32d1b0923e033dedcd0ab232d88e0c855193',
+  Sans: 'b1a2e0c7418769aec336d917945a09c6d40891549ab1964d0e4929a8d8337c23',
+  Serif: '80ae69a75d2aeb79cd7365bc2dacdd729a53f723861a5f5443c8ed8d6497b4eb',
 };
 
 function ranges(face: string): [number, number][] {
@@ -61,6 +61,8 @@ describe('local design assets and stylesheet entry', () => {
       }
       expect(characters).toEqual(repertoire);
       expect(characters.has('甲'.codePointAt(0)!)).toBe(true);
+      expect(characters.has('阈'.codePointAt(0)!)).toBe(true);
+      expect(characters.has('ƒ'.codePointAt(0)!)).toBe(true);
       expect(characters.has('龘'.codePointAt(0)!)).toBe(false);
       let next = 0;
       for (const [start, end] of [...common, ...fallback].sort(([a], [b]) => a - b)) {

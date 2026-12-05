@@ -41,9 +41,9 @@ async function checkNotchViewport(page) {
 
 // Executed in the WebView. DOM settlement follows the host commit acknowledgement;
 // the read-only owner-thread snapshot independently identifies the accepted frame.
-async function readSettledCare({ baselineEpoch, processId, claimWindow }) {
+async function readSettledCare({ baselineEpoch, processId, claimWindow, clockSource }) {
   if (!Number.isSafeInteger(baselineEpoch) || baselineEpoch < 0 ||
-      !Number.isSafeInteger(processId) || processId <= 0 ||
+      !Number.isSafeInteger(processId) || processId <= 0 || !['system', 'file'].includes(clockSource) ||
       typeof claimWindow?.slotId !== 'string' || !Number.isSafeInteger(claimWindow.startsAtMs) ||
       !Number.isSafeInteger(claimWindow.endsBeforeMs) || claimWindow.startsAtMs >= claimWindow.endsBeforeMs) return false;
   const notch = document.querySelector('.yqt-notch');
@@ -60,7 +60,8 @@ async function readSettledCare({ baselineEpoch, processId, claimWindow }) {
   }
   if (!visibleCare()) return false;
   const snapshot = await window.__TAURI_INTERNALS__.invoke('notch_care_snapshot');
-  if (snapshot?.processId !== processId || snapshot.claimed !== true || !snapshot.enabledHour) return false;
+  if (snapshot?.processId !== processId || snapshot.clockSource !== clockSource ||
+      snapshot.claimed !== true || !snapshot.enabledHour) return false;
   const { activeClaim, frame } = snapshot;
   if (activeClaim?.slotId !== claimWindow.slotId || typeof activeClaim.localTime !== 'string') return false;
   // The harness compares explicit +08:00 instants. The claim timestamp is the
@@ -84,9 +85,9 @@ async function readSettledCare({ baselineEpoch, processId, claimWindow }) {
 
 async function confirmSettledCare(page, request) {
   const deadline = deadlineAfter(request.timeoutMs ?? SNAPSHOT_TIMEOUT_MS);
-  const { baselineEpoch, processId, claimWindow } = request;
+  const { baselineEpoch, processId, claimWindow, clockSource } = request;
   const snapshot = await readBeforeDeadline(deadline, 'Timed out confirming the native care frame', () =>
-    page.evaluate(readSettledCare, { baselineEpoch, processId, claimWindow }));
+    page.evaluate(readSettledCare, { baselineEpoch, processId, claimWindow, clockSource }));
   if (!snapshot || typeof request.claimLocalTime !== 'string' || snapshot.activeClaim?.localTime !== request.claimLocalTime ||
       snapshot.frame.epoch !== request.epoch || snapshot.frame.sequence !== request.sequence)
     throw Error('The native care frame changed or began exiting during raster verification');
@@ -128,10 +129,10 @@ async function assertCarePageOwner(page, expectedProcessId) {
 // Await each read here; the same monotonic deadline also bounds a hung native invoke.
 async function captureSettledCare(page, request) {
   const deadline = deadlineAfter(request.timeoutMs);
-  const { baselineEpoch, processId, claimWindow } = request;
+  const { baselineEpoch, processId, claimWindow, clockSource } = request;
   for (;;) {
     const snapshot = await readBeforeDeadline(deadline, 'Timed out waiting for a fresh accepted native care frame', () =>
-      page.evaluate(readSettledCare, { baselineEpoch, processId, claimWindow }));
+      page.evaluate(readSettledCare, { baselineEpoch, processId, claimWindow, clockSource }));
     if (snapshot !== false) {
       if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot))
         throw Error('Invalid native terminal evidence');

@@ -380,7 +380,7 @@ export async function expectConstitutionTitle(result, assessment) {
     }
   }
   await expect(result.getByText(assessment.summary, { exact: true })).toHaveCount(0);
-  await expect(result.getByText(assessment.boundaryNote, { exact: true })).toHaveCount(0);
+  expect(assessment).not.toHaveProperty('boundaryNote');
 }
 
 /** F5 geometry and token checks, reused after selecting each visual theme. */

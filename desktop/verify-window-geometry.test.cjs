@@ -27,7 +27,7 @@ function fixture() {
     querySelector: () => care, hasAttribute: () => notch.error,
     getBoundingClientRect: () => ({ width: 372, height: 36, left: 22, right: 394, top: 0 }),
   };
-  const snapshot = { processId: 42, enabledHour: '2026-12-04T10', claimed: true,
+  const snapshot = { processId: 42, enabledHour: '2026-12-04T10', claimed: true, clockSource: 'system',
     activeClaim: { slotId, localTime: onTime },
     frame: { epoch: 8, sequence: 3, commit: true, settledCompact: false,
       shape: { width: 372, height: 36, radius: 18, points: [[-7, 0], [379, 0], [372, 36], [0, 36]] } } };
@@ -41,10 +41,16 @@ function fixture() {
   globalThis.innerHeight = 184;
   return { care, notch, snapshot };
 }
-const request = { baselineEpoch: 7, processId: 42, claimWindow };
+const request = { baselineEpoch: 7, processId: 42, claimWindow, clockSource: 'system' };
 test('a fresh owner-accepted commit and visible care return the exact native evidence', async () => {
   const { snapshot } = fixture();
   assert.equal(await readSettledCare(request), snapshot);
+});
+test('a file clock is valid only for the controlled acceptance mode', async () => {
+  const { snapshot } = fixture();
+  snapshot.clockSource = 'file';
+  assert.equal(await readSettledCare({ ...request, clockSource: 'file' }), snapshot);
+  assert.equal(await readSettledCare(request), false);
 });
 for (const [description, activeClaim, accepted] of [
   ['an early claim', { slotId, localTime: '2026-12-04T11:00:30+08:00' }, false],
@@ -78,6 +84,8 @@ for (const [name, change] of [
   ['preview rather than care geometry', value => { value.frame.shape.height = 168; }],
   ['wrong care width', value => { value.frame.shape.width = 370; }],
   ['different process at the debug endpoint', value => { value.processId = 99; }],
+  ['a file clock in a wall-clock run', value => { value.clockSource = 'file'; }],
+  ['an unconfirmed clock source', value => { delete value.clockSource; }],
   ['missing scheduler readiness', value => { value.enabledHour = null; }],
   ['native claim already dismissed', value => { value.claimed = false; }],
   ['no accepted frame', value => { value.frame = null; }],
@@ -142,6 +150,9 @@ test('raster confirmation checks the planned window and the originally captured 
     snapshot.activeClaim = activeClaim;
     await assert.rejects(confirmSettledCare(page, expected), /changed or began exiting/);
   }
+  snapshot.activeClaim = { slotId, localTime: onTime };
+  snapshot.clockSource = 'file';
+  await assert.rejects(confirmSettledCare(page, expected), /changed or began exiting/);
 });
 
 function outputFixture(t, timeoutMs = 1000) {

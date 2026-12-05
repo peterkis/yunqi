@@ -818,6 +818,10 @@ unsafe extern "system" fn messages(
             care::tick(hwnd);
             return 0;
         }
+        WM_TIMER if w == care::CLOCK_RECHECK_TIMER => {
+            care::recheck_clock(hwnd);
+            return 0;
+        }
         care::RETRY_POLL => {
             care::retry_polling(hwnd, w);
             return 0;

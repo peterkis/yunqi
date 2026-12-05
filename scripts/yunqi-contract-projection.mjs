@@ -124,10 +124,13 @@ function schemaNameFromReference(reference) {
 function selectBusinessPaths(document) {
   const selected = {};
 
-  const requiredPaths = ['YQ-API-CONTRACT-1.2.0', 'YQ-API-CONTRACT-1.3.0', 'YQ-API-CONTRACT-1.4.0', 'YQ-API-CONTRACT-1.5.0']
+  const requiredPaths = [
+    'YQ-API-CONTRACT-1.2.0', 'YQ-API-CONTRACT-1.3.0', 'YQ-API-CONTRACT-1.4.0',
+    'YQ-API-CONTRACT-1.5.0', 'YQ-API-CONTRACT-1.6.0',
+  ]
     .includes(document['x-yunqi-contract-id'])
     ? [...BUSINESS_PATHS, ...LEARNING_PATHS] : BUSINESS_PATHS;
-  if (['YQ-API-CONTRACT-1.4.0', 'YQ-API-CONTRACT-1.5.0'].includes(document['x-yunqi-contract-id'])) {
+  if (['YQ-API-CONTRACT-1.4.0', 'YQ-API-CONTRACT-1.5.0', 'YQ-API-CONTRACT-1.6.0'].includes(document['x-yunqi-contract-id'])) {
     requiredPaths.push('/api/v1/yunqi/learning/birth-date-preview', '/api/v1/yunqi/learning/birth-year-comparison');
   }
   for (const path of requiredPaths) {

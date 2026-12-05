@@ -70,16 +70,17 @@ if($Phase -eq 'NotchCare'){
 }
 if($Phase -eq 'NotchCare' -and $UseWallClock){
  function SetCareWallClockBudget([switch]$RestorePanel){
-   $snapshot=$null; $enabledHour=$null; $currentSlot=$null; $readinessError=$null
+   $snapshot=$null; $enabledHour=$null; $currentSlot=$null; $clockSource=$null; $readinessError=$null
    $snapshotPath=Join-Path $out ('care-readiness-'+[guid]::NewGuid().ToString('N')+'.json')
    try {
      $snapshot=ReadOwnedCareSnapshot $snapshotPath
      $enabledHour=$snapshot.enabledHour
      $currentSlot=$snapshot.currentSlot
+     $clockSource=$snapshot.clockSource
    }catch{$readinessError=$_.Exception.Message}
-   $plan=Get-NotchCareWallClockPlan -Now ([DateTimeOffset]::Now) -EnabledHour $enabledHour -CurrentSlot $currentSlot
+   $plan=Get-NotchCareWallClockPlan -Now ([DateTimeOffset]::Now) -EnabledHour $enabledHour -CurrentSlot $currentSlot -ClockSource $clockSource
    $plan | Add-Member -NotePropertyMembers @{processId=$careProcessId; hostSnapshot=$snapshotPath; readinessError=$readinessError}
-   if($plan.status -eq 'NOT_RUN' -and $RestorePanel -and $null -ne $snapshot){
+   if($plan.status -eq 'NOT_RUN' -and $RestorePanel -and $clockSource -ceq 'system'){
      try{InvokeBoundedCareUi expand '' 6000}catch{$plan | Add-Member -NotePropertyName restoreError -NotePropertyValue $_.Exception.Message}
    }
    $plan | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'care-wall-clock-plan.json')
@@ -95,7 +96,10 @@ if($Phase -eq 'NotchCare' -and $UseWallClock){
  SetCareWallClockBudget
 }elseif($Phase -eq 'NotchCare'){
  $snapshotPath=Join-Path $out ('care-readiness-'+[guid]::NewGuid().ToString('N')+'.json')
- try{$null=ReadOwnedCareSnapshot $snapshotPath}
+ try{
+   $snapshot=ReadOwnedCareSnapshot $snapshotPath
+   if($snapshot.clockSource -cne 'file'){throw 'Controlled acceptance requires the isolated host to confirm its file clock.'}
+ }
  catch{
    Write-Output "NOT_RUN NotchCare: $($_.Exception.Message)"
    exit 0
@@ -462,17 +466,19 @@ if($Phase -eq 'NotchCare'){
        SetCareWallClockBudget -RestorePanel
        $baseline=$careWallClockSnapshot
        $claimWindow=$careWallClockPlan.claimWindow
+       $clockSource=$careWallClockPlan.clockSource
        $timeout=$careWallClockPlan.timeoutMs
        $baseline | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $baselinePath
      }else{
        $baseline=ReadOwnedCareSnapshot $baselinePath
        $claimWindow=(Get-NotchCareHour ([DateTimeOffset]::Parse($time))).claimWindow
+       $clockSource='file'
        $timeout=23000
      }
-     Require ($baseline.processId -eq $proc.Id -and !$baseline.claimed -and $null -ne $baseline.frame -and
+     Require ($baseline.processId -eq $proc.Id -and $baseline.clockSource -ceq $clockSource -and !$baseline.claimed -and $null -ne $baseline.frame -and
        $baseline.frame.commit -eq $true -and $baseline.frame.settledCompact -eq $true) 'sampling begins at the owner-confirmed compact frame'
      @{baselineEpoch=$baseline.frame.epoch; baselineSnapshot=$baselinePath; processId=$proc.Id;
-       claimWindow=$claimWindow; timeoutMs=$timeout; resultPath=$resultPath} |
+       claimWindow=$claimWindow; clockSource=$clockSource; timeoutMs=$timeout; resultPath=$resultPath} |
        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $requestPath -Encoding UTF8
      $arguments='"{0}" care-native-settled "{1}"' -f (Join-Path $PSScriptRoot 'verify-window-geometry.cjs'),$requestPath
      $watcher=Start-Process -FilePath (Get-Command node.exe -ErrorAction Stop).Source -ArgumentList $arguments -PassThru -NoNewWindow `
@@ -503,7 +509,7 @@ if($Phase -eq 'NotchCare'){
      }while($start.ElapsedMilliseconds -lt $timeout)
      if(!(Test-Path -LiteralPath $resultPath)){throw 'No accepted native care terminal evidence arrived before the deadline'}
      $terminal=ReadCareEvidence $resultPath
-     Require ((Test-NotchCareTerminal $terminal $proc.Id $baseline.frame.epoch) -and
+     Require ((Test-NotchCareTerminal $terminal $proc.Id $baseline.frame.epoch) -and $terminal.clockSource -ceq $clockSource -and
        $terminal.activeClaim.slotId -ceq $claimWindow.slotId -and $terminal.activeClaim.localTime -is [string]) 'the host accepted a fresh terminal care frame'
      $coordinates=[double[]]@($terminal.frame.shape.points | ForEach-Object {$_[0]; $_[1]})
      $raster=[NotchCareRaster]::VerifyWindow($hwnd,$coordinates,$terminal.frame.shape.width)
@@ -512,13 +518,13 @@ if($Phase -eq 'NotchCare'){
      $remaining=$timeout-$start.ElapsedMilliseconds
      if($remaining -le 0){throw 'The care sampling deadline elapsed before native frame confirmation'}
      @{baselineEpoch=$baseline.frame.epoch; processId=$proc.Id; epoch=$terminal.frame.epoch;
-       sequence=$terminal.frame.sequence; claimWindow=$claimWindow; claimLocalTime=$terminal.activeClaim.localTime;
+       sequence=$terminal.frame.sequence; claimWindow=$claimWindow; clockSource=$clockSource; claimLocalTime=$terminal.activeClaim.localTime;
        resultPath=$confirmationPath; timeoutMs=[int][Math]::Min(2500,$remaining)} | ConvertTo-Json -Depth 4 |
        Set-Content -LiteralPath $confirmationRequest -Encoding UTF8
      InvokeBoundedCareUi care-confirm $confirmationRequest ([int][Math]::Min(5000,$timeout-$start.ElapsedMilliseconds))
      if($start.ElapsedMilliseconds -ge $timeout){throw 'The care sampling deadline elapsed during native frame confirmation'}
      $confirmed=ReadCareEvidence $confirmationPath
-     Require ((Test-NotchCareTerminal $confirmed $proc.Id $baseline.frame.epoch) -and
+     Require ((Test-NotchCareTerminal $confirmed $proc.Id $baseline.frame.epoch) -and $confirmed.clockSource -ceq $clockSource -and
        $confirmed.frame.epoch -eq $terminal.frame.epoch -and $confirmed.frame.sequence -eq $terminal.frame.sequence -and
        $confirmed.activeClaim.slotId -ceq $claimWindow.slotId -and
        $confirmed.activeClaim.localTime -ceq $terminal.activeClaim.localTime) 'the same accepted care frame is current after raster verification'

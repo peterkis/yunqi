@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: YunQi Service API
-  version: 1.7.0
+  version: 1.8.0
   description: Versioned YunQi time-fact and rule-mapping contract.
 components:
   schemas:
@@ -1222,7 +1222,6 @@ components:
         - matchedTypes
         - tendencyTypes
         - summary
-        - boundaryNote
       properties:
         questionnaireId:
           type: string
@@ -1289,8 +1288,6 @@ components:
           items:
             type: string
         summary:
-          type: string
-        boundaryNote:
           type: string
       additionalProperties: false
     QuestionnaireSuccessResponse:
@@ -1714,4 +1711,4 @@ tags:
     description: YunQi contract endpoints
   - name: constitution
     description: Versioned questionnaire and non-persistent scoring
-x-yunqi-contract-id: YQ-API-CONTRACT-1.5.0
+x-yunqi-contract-id: YQ-API-CONTRACT-1.6.0

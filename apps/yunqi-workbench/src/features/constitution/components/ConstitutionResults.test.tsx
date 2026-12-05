@@ -67,7 +67,6 @@ describe('constitution result and snapshot', () => {
     expect(screen.getByRole('region', { name: '候选二' }).querySelectorAll('time')).toHaveLength(2);
     expect(within(result).queryByText('判定说明与边界')).not.toBeInTheDocument();
     expect(within(result).queryByText(dto.summary)).not.toBeInTheDocument();
-    expect(within(result).queryByText(dto.boundaryNote)).not.toBeInTheDocument();
   });
 
   it.each([1, 2, 7])('renders the summary heading for %i matches, listing chips only for mixed types', (count) => {
