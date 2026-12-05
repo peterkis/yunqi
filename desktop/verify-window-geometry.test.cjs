@@ -4,7 +4,7 @@ const { mkdtempSync, rmSync, existsSync, readFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
-const { readSettledCare, readCareSnapshot, assertCarePageOwner, confirmSettledCare, captureSettledCare } = require('./verify-window-geometry.cjs');
+const { readSettledCare, readCareSnapshot, assertCarePageOwner, runWindowCheck, confirmSettledCare, captureSettledCare } = require('./verify-window-geometry.cjs');
 const slotId = '2026-12-04T11';
 const onTime = '2026-12-04T11:02:10+08:00';
 const claimWindow = {
@@ -319,6 +319,10 @@ test('an invalid care owner argument rejects before reading the page', async () 
   for (const target of [0, -1, NaN, Infinity]) {
     await assert.rejects(assertCarePageOwner(page, target), /positive native process ID/);
   }
+});
+
+test('care-ready requires an explicit PID before it can inspect or restore a workbench', async () => {
+  await assert.rejects(runWindowCheck(['care-ready'], (_op, check) => check({})), /positive native process ID/);
 });
 
 test('an evaluate error rejects capture without a terminal file', async t => {

@@ -1,11 +1,12 @@
 import { test, expect, loadCurrent } from './fixtures.mjs';
+import geometry from '../../desktop/verify-window-geometry.cjs';
 
 const offer = { slotId: '2026-12-04T11', localTime: '2026-12-04T11:04:00+08:00' };
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     const listeners = new Map();
-    const state = { frames: [], claims: 0, holdFirstFrame: false, release: null, offer: null };
+    const state = { frames: [], claims: 0, panelChanges: [], holdFirstFrame: false, release: null, offer: null };
     window.testNotchCare = {
       state,
       signal(kind) { for (const listener of listeners.get('notch-care') ?? []) listener({ payload: kind }); },
@@ -22,6 +23,10 @@ test.beforeEach(async ({ page }) => {
               });
               return { status: response.status, data: await response.json() };
             }
+            case 'set_collapsed':
+              state.panelChanges.push(args.collapsed);
+              if (!args.collapsed && state.refuseRestore) throw Error('Native panel restore failed');
+              return;
             case 'set_notch_frame':
               state.frames.push(args.frame);
               if (state.holdFirstFrame) {
@@ -68,6 +73,73 @@ async function signal(page, kind, available = null, holdFirstFrame = false) {
     signal(kind);
   }, { kind, available, holdFirstFrame });
 }
+
+async function careVerifier(page) {
+  await page.evaluate(() => {
+    const { state } = window.testNotchCare;
+    state.owner = 42;
+    window.__TAURI_INTERNALS__ = {
+      async invoke(command) {
+        if (command !== 'notch_care_snapshot') throw Error('Unexpected verification command');
+        return { processId: state.owner };
+      },
+    };
+  });
+  return op => geometry.runWindowCheck([op, '--care-owner-pid=42'], (_op, visit) => visit(page));
+}
+
+test('a later care acceptance run reopens the same collapsed workbench only after its owner returns', async ({ page }) => {
+  await loadCurrent(page);
+  const check = await careVerifier(page);
+  const panelChanges = () => page.evaluate(() => window.testNotchCare.state.panelChanges);
+  await check('care-ready');
+  expect(await panelChanges()).toEqual([]);
+  await check('collapse');
+  await page.mouse.move(10, 300);
+  const notch = page.locator('.yqt-notch');
+
+  // The first attempt loses its page after collapse. Cleanup must also refuse it.
+  await page.evaluate(() => { window.testNotchCare.state.owner = 99; });
+  for (const op of ['care-watch', 'expand', 'care-ready']) {
+    await expect(check(op)).rejects.toMatchObject({ exitCode: 86 });
+  }
+  await expect(notch).toHaveAttribute('data-state', 'compact');
+  expect(await page.evaluate(() => window.nativeCareInput)).toBeUndefined();
+  expect(await panelChanges()).toEqual([true]);
+
+  // The next attempt uses the same retained panel and can prepare its own watcher.
+  await page.evaluate(() => { window.testNotchCare.state.owner = 42; });
+  await check('care-ready');
+  await expect(page.getByRole('region', { name: '当步运', exact: true })).toBeVisible();
+  await check('care-ready');
+  expect(await panelChanges()).toEqual([true, false]);
+  await check('collapse');
+  await check('care-watch');
+  expect(await page.evaluate(() => Array.isArray(window.nativeCareInput))).toBe(true);
+  expect(await panelChanges()).toEqual([true, false, true]);
+});
+
+test('care readiness rechecks the owner between notch activations and propagates an owned restore failure', async ({ page }) => {
+  await loadCurrent(page);
+  const check = await careVerifier(page);
+  const notch = await collapse(page);
+  await notch.evaluate(button => button.addEventListener('click', () => {
+    window.testNotchCare.state.owner = 99;
+  }, { once: true }));
+  await expect(check('care-ready')).rejects.toMatchObject({ exitCode: 86 });
+  await expect(notch).toHaveAttribute('data-state', 'preview');
+  expect(await page.evaluate(() => window.testNotchCare.state.panelChanges)).toEqual([true]);
+
+  await page.evaluate(() => {
+    Object.assign(window.testNotchCare.state, { owner: 42, refuseRestore: true });
+  });
+  await Promise.all([
+    expect(check('care-ready')).rejects.not.toMatchObject({ exitCode: 86 }),
+    expect(notch).toHaveAttribute('data-error', 'true'),
+  ]);
+  await expect(page.getByRole('region', { name: '当步运', exact: true })).toBeHidden();
+  expect(await page.evaluate(() => window.testNotchCare.state.panelChanges)).toEqual([true, false]);
+});
 
 test('a native care offer keeps the notch 36px high until it returns to the original summary', async ({ page, motionMode }, testInfo) => {
   await page.clock.install();

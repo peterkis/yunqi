@@ -133,6 +133,28 @@ async function assertCarePageOwner(page, expectedProcessId) {
     throw new CarePageOwnerMismatch(`The debug endpoint does not belong to the isolated process (expected PID ${expectedProcessId}, observed PID ${reported}).`);
 }
 
+async function expandNotch(page, ownerPid) {
+  async function activate(button) {
+    await button.waitFor();
+    if (ownerPid !== undefined) await assertCarePageOwner(page, ownerPid);
+    await button.press('Enter');
+  }
+  const compact = page.getByRole('button', { name: /^速览运气通/ });
+  if (await compact.isVisible()) await activate(compact);
+  await activate(page.getByRole('button', { name: /^展开运气通/ }));
+  await page.getByRole('button', { name: '收起为贴顶刘海', exact: true }).waitFor();
+}
+
+async function waitForCarePanelReady(page, ownerPid) {
+  await assertCarePageOwner(page, ownerPid);
+  // A previous attempt can lose its endpoint after collapse. Let any ongoing transition finish first.
+  const settled = page.locator('.panel-viewport:is([data-panel-phase="expanded"], [data-panel-phase="collapsed"])');
+  await settled.waitFor();
+  if (await settled.getAttribute('data-panel-phase') === 'collapsed') await expandNotch(page, ownerPid);
+  await page.locator('.panel-viewport[data-panel-phase="expanded"]').getByRole('region', { name: '当步运', exact: true }).waitFor();
+  await assertCarePageOwner(page, ownerPid);
+}
+
 // waitForFunction treats an async predicate's Promise as truthy before it resolves.
 // Await each read here; the same monotonic deadline also bounds a hung native invoke.
 async function captureSettledCare(page, request) {
@@ -166,16 +188,10 @@ function writeSnapshot(path, snapshot) {
   renameSync(path + '.partial', path);
 }
 
-module.exports = { waitForNotch, watchNotchViewport, checkNotchViewport, readSettledCare, readCareSnapshot, assertCarePageOwner, confirmSettledCare, captureSettledCare };
+module.exports = { waitForNotch, watchNotchViewport, checkNotchViewport, readSettledCare, readCareSnapshot, assertCarePageOwner, runWindowCheck, confirmSettledCare, captureSettledCare };
 
-async function run() {
+async function withDebugPage(op, check) {
   const {chromium} = require('playwright-core');
-  const [op, ...args] = process.argv.slice(2);
-  const ownerFlag = '--care-owner-pid=';
-  const ownerArgs = args.filter(arg => arg.startsWith(ownerFlag));
-  if (ownerArgs.length > 1) throw Error('Only one native process ID can own a care window action');
-  const ownerPid = ownerArgs.length ? Number(ownerArgs[0].slice(ownerFlag.length)) : undefined;
-  const argument = args.find(arg => !arg.startsWith(ownerFlag));
   // Readiness is a snapshot, not a wait that can silently cross the hour.
   const singleRead = op === 'care-snapshot' || op === 'care-confirm';
   const connectAttempts = singleRead ? 1 : 70;
@@ -193,10 +209,25 @@ async function run() {
       if(!page) await delay(150);
     }
     if (!page) throw Error('No local sidebar page');
+    page.setDefaultTimeout(8000);
+    await check(page);
+  }finally{await browser.close();}
+}
+
+async function runWindowCheck([op, ...args], withPage = withDebugPage) {
+  const ownerFlag = '--care-owner-pid=';
+  const ownerArgs = args.filter(arg => arg.startsWith(ownerFlag));
+  if (ownerArgs.length > 1) throw Error('Only one native process ID can own a care window action');
+  const ownerPid = ownerArgs.length ? Number(ownerArgs[0].slice(ownerFlag.length)) : undefined;
+  const argument = args.find(arg => !arg.startsWith(ownerFlag));
+  await withPage(op, async page => {
+    if (op === 'care-ready') {
+      await waitForCarePanelReady(page, ownerPid);
+      return;
+    }
     // Each command opens its own connection. Resolve ownership on the exact
     // page that will receive its actions before reaching the first locator.
     if (ownerPid !== undefined) await assertCarePageOwner(page, ownerPid);
-    page.setDefaultTimeout(8000);
     // The Legacy phase runs against an installed pre-notch binary to seed its old position.
     if(op==='care-snapshot'){
       writeSnapshot(argument, await readCareSnapshot(page));
@@ -223,10 +254,7 @@ async function run() {
       await page.getByRole('button',{name:'收起为贴顶刘海',exact:true}).click();
       await page.locator('.yqt-notch[data-state="compact"]').waitFor();
     }else if(op==='expand'){
-      const compact=page.getByRole('button',{name:/^速览运气通/});
-      if(await compact.isVisible()) await compact.press('Enter');
-      await page.getByRole('button',{name:/^展开运气通/}).press('Enter');
-      await page.getByRole('button',{name:'收起为贴顶刘海',exact:true}).waitFor();
+      await expandNotch(page, ownerPid);
     }else if(['preview-settled','compact-settled','care-settled'].includes(op)){
       await waitForNotch(page, op.split('-')[0]);
       if(op==='care-settled'){
@@ -276,9 +304,9 @@ async function run() {
     }else if(op==='ready'){
       await page.getByRole('region',{name:'当步运',exact:true}).waitFor();
     }else throw Error('Unknown check');
-  }finally{await browser.close();}
+  });
 }
-if (require.main === module) run().catch(error => {
+if (require.main === module) runWindowCheck(process.argv.slice(2)).catch(error => {
   console.error(error.message);
   process.exitCode = error instanceof CarePageOwnerMismatch ? error.exitCode : 1;
 });

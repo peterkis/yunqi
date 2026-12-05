@@ -206,7 +206,8 @@ public static class Probe {
 }
 '@
 $null=[Probe]::SetThreadDpiAwarenessContext([IntPtr](-4))
-if($Phase -ne 'RestoreEdge'){Ui ready}
+if($Phase -eq 'NotchCare'){Ui care-ready}
+elseif($Phase -ne 'RestoreEdge'){Ui ready}
 $end=(Get-Date).AddSeconds(20)
 do {
  if($Phase -eq 'NotchCare'){
