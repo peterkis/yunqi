@@ -16,15 +16,15 @@ if($PSVersionTable.PSEdition -eq 'Core'){
    @((Get-ChildItem -LiteralPath $windowsDesktop -Filter 'System.Private.Windows*.dll').FullName)
 }
 Add-Type -Path $probeSources -ReferencedAssemblies $probeReferences
-& (Join-Path $PSScriptRoot 'require-isolated-input.ps1')
-$windowWatchRun=@{id=[guid]::NewGuid().ToString('N')}
+$inputAdmission=& (Join-Path $PSScriptRoot 'require-isolated-input.ps1') -DeferAdmittedEvidence
+. (Join-Path $PSScriptRoot 'window-verification-lease.ps1')
 function GetCareOwnerArgument([string]$op){
+ Get-WindowVerificationLeaseArguments
  if($Phase -eq 'NotchCare' -and $op -notin @('care-snapshot','care-confirm')){
   $owner=$careProcessId
  }elseif($Phase -eq 'Notch' -and $op -ne 'ready'){$owner=$proc.Id}else{return}
  if($owner -le 0){throw 'No selected process for the WebView action'}
  "--care-owner-pid=$owner"
- "--watch-run=$($windowWatchRun.id)"
 }
 function Ui($op,$argPath){
  if($op -in @('begin-run','watch-viewport','check-viewport')){
@@ -93,61 +93,17 @@ function ReadOwnedCareSnapshot([string]$path){
  }
  $snapshot
 }
-$exe = if ($env:YUNQI_TEST_EXE) { (Resolve-Path $env:YUNQI_TEST_EXE).Path } else { (Resolve-Path (Join-Path $PSScriptRoot 'src-tauri/target/release/yunqi-sidebar.exe')).Path }
-if($Phase -eq 'NotchCare'){
- . (Join-Path $PSScriptRoot 'notch-care-wall-clock.ps1')
- . (Join-Path $PSScriptRoot 'notch-care-frames.ps1')
- . (Join-Path $PSScriptRoot 'notch-care-phase.ps1')
- $careProcesses=@(Get-Process -Name yunqi-sidebar -ErrorAction SilentlyContinue | Where-Object Path -eq $exe)
- if($careProcesses.Count -ne 1){throw 'NotchCare needs exactly one isolated process at YUNQI_TEST_EXE'}
- $careProcess=$careProcesses[0]
- $careProcessId=$careProcess.Id
-}
-if($Phase -eq 'NotchCare' -and $UseWallClock){
- $careWallClockRun=@{}
- $carePlanPath=Join-Path $out 'care-wall-clock-plan.json'
- # Read readiness without moving the window; unknown host evidence is NOT_RUN.
- SetCareWallClockBudget
- Write-NotchCarePlanRecord $careWallClockRun.plan $carePlanPath -Preparation
- if($careWallClockRun.plan.status -eq 'NOT_RUN'){
-   Write-Output "NOT_RUN NotchCare -UseWallClock: $($careWallClockRun.plan.reason) Next run: $($careWallClockRun.plan.nextRunAt)"
-   exit 0
- }
-}elseif($Phase -eq 'NotchCare'){
- $snapshotPath=Join-Path $out ('care-readiness-'+[guid]::NewGuid().ToString('N')+'.json')
- try{
-   $snapshot=ReadOwnedCareSnapshot $snapshotPath
- }
- catch{
-   if($_.Exception.Data['NotchCareUiExitCode'] -notin @(86,87)){throw}
-   Write-Output "NOT_RUN NotchCare: $($_.Exception.Message)"
-   exit 0
- }
- if($snapshot.clockSource -cne 'file'){
-   Write-Output 'NOT_RUN NotchCare: controlled acceptance requires the isolated host to confirm its file clock.'
-   exit 0
- }
-}
 $selectGeometryWindow={
  $null=[Probe]::SetThreadDpiAwarenessContext([IntPtr](-4))
  $end=(Get-Date).AddSeconds(20)
  do {
-  if($Phase -eq 'NotchCare'){
-    $careProcess.Refresh()
-    if($careProcess.HasExited){throw 'The selected NotchCare process exited'}
-    $proc=$careProcess
-  }else{
-    $proc=Get-Process -Name yunqi-sidebar -ErrorAction SilentlyContinue | Where-Object Path -eq $exe
-  }
+  $proc.Refresh()
+  if($proc.HasExited){throw 'The selected window verification process exited'}
   if(!$proc -or !$proc.MainWindowHandle.ToInt64()){ Start-Sleep -Milliseconds 100 }
  }while((!$proc -or !$proc.MainWindowHandle.ToInt64()) -and (Get-Date) -lt $end)
  $hwnd=$proc.MainWindowHandle
  $work=[Probe]::Work()
  $dpi=[Probe]::GetDpiForWindow($hwnd)
-}
-if($Phase -ne 'NotchCare'){
- if($Phase -ne 'RestoreEdge'){Ui ready}
- . $selectGeometryWindow
 }
 function Px([double]$dip){[int][Math]::Round($dip*$dpi/96)}
 function Bounds { [Probe]::Bounds($hwnd) }
@@ -198,27 +154,6 @@ function Picture($tag,$theme,$bg,$requireClean){
       }
    }finally{$g.Dispose();$bmp.Dispose()}
  }finally{$fixture.Close();$fixture.Dispose()}
-}
-$darkBg=[Drawing.Color]::FromArgb(42,30,78)
-$brightBg=[Drawing.Color]::FromArgb(215,188,228)
-if($Phase -eq 'Colors'){
- DragTitle ($work.L+(Px 345)) ($work.T+2)
- Picture 'after-alternate' light $brightBg $true
- Picture 'after-alternate' dark $darkBg $true
- Enter;Ui light
- DragTitle ($work.L+(Px 110)) ($work.T+(Px 45))
- exit
-}
-if($Phase -eq 'Legacy') {
- Ui legacy-collapse
- DragPill ($work.L+(Px 150)) ($work.T+(Px 80))
- $pill=Bounds
- $visual=[pscustomobject]@{Left=$pill.L+(Px 12);Top=$pill.T+(Px 10)}
- $visual | ConvertTo-Json | Set-Content "$out\old-pill.json"
- Ui legacy-expand; DragTitle ($work.L+(Px 320)) ($work.T+2)
- Picture 'before' light $darkBg $false; Picture 'before' dark $brightBg $false
- Enter; Ui light; DragTitle ($work.L+(Px 100)) ($work.T+(Px 45))
- exit
 }
 function RequireNotch([ValidateSet('compact','preview')][string]$state) {
  Ui "$state-settled"
@@ -368,61 +303,109 @@ function TestNativeNotch {
  $r=Bounds
  Require ($r.L -eq $panel.L -and $r.T -eq $panel.T -and $r.W -eq $panel.W -and $r.H -eq $panel.H) 'restored original panel bounds'
 }
-if($Phase -eq 'Notch'){
- try{Ui begin-run; TestNativeNotch}finally{InvokeCareUi end-run '' 5000}
- exit
-}
-if($Phase -eq 'Upgrade'){
- Ui collapse;RequireNotch compact
- Ui expand;exit
-}
+$exe = if ($env:YUNQI_TEST_EXE) { (Resolve-Path $env:YUNQI_TEST_EXE).Path } else { (Resolve-Path (Join-Path $PSScriptRoot 'src-tauri/target/release/yunqi-sidebar.exe')).Path }
 if($Phase -eq 'NotchCare'){
+ . (Join-Path $PSScriptRoot 'notch-care-wall-clock.ps1')
+ . (Join-Path $PSScriptRoot 'notch-care-frames.ps1')
+ . (Join-Path $PSScriptRoot 'notch-care-phase.ps1')
  . (Join-Path $PSScriptRoot 'notch-care-geometry.ps1')
- Invoke-NotchCareRun { Invoke-NotchCarePhase }
- exit
 }
-if($Phase -eq 'Default'){
- $r=Bounds;$max=[Math]::Min((Px 1020),$work.H)
- Require ($r.W -eq (Px 400) -and $r.H -eq $max) "fresh default height $max width $($r.W)"
- if($work.H -le (Px 1020)){Require ($r.T -eq $work.T) 'default fills available work area from top'}
- Ui collapse;RequireNotch compact
- Ui expand
- $r=Bounds; $min=[Math]::Min((Px 680),$work.H)
- Resize ($min-(Px 80));$r=Bounds
- Require ($r.H -eq $min -and $r.W -eq (Px 400)) "manual minimum $min"
- $preferred=[Math]::Min((Px 720),$work.B-$r.T)
- Resize $preferred;$r=Bounds
- Require ([Math]::Abs($r.H-$preferred) -le 2) "bottom-edge resized to $preferred"
- exit
-}
-if($Phase -eq 'Restore'){
- $r=Bounds; Require ([Math]::Abs($r.H-(Px 720)) -le 2) 'manual height restored'
- Ui collapse;RequireNotch compact
- Ui expand;DragTitle ($work.L+(Px 310)) ($work.T+2)
- Resize (Px 700);Require ([Math]::Abs((Bounds).H-(Px 700)) -le 2) 'can resize while docked'
- Picture 'after' light $darkBg $true; Picture 'after' dark $brightBg $true
- Picture 'after-alternate' light $brightBg $true; Picture 'after-alternate' dark $darkBg $true
- Enter;Ui light
- $samples=@()
- for($i=0;$i -lt 30;$i++){
-   Enter
-   $samples+=[Probe]::Sample($hwnd,$work.L+20,$work.T+55,(Px 6),($i -eq 4))
-   Start-Sleep -Milliseconds 35
+# Select once. Every native phase, including the legacy checks, holds the same
+# host lease before readiness, shared evidence or desktop work.
+$startup=[Diagnostics.Stopwatch]::StartNew()
+do{
+ $targets=@(Get-Process -Name yunqi-sidebar -ErrorAction SilentlyContinue | Where-Object Path -eq $exe)
+ if($targets.Count -or $Phase -eq 'NotchCare'){break}
+ Start-Sleep -Milliseconds 100
+}while($startup.ElapsedMilliseconds -lt 20000)
+if($targets.Count -ne 1){throw 'Window verification needs exactly one isolated process at YUNQI_TEST_EXE'}
+$proc=$targets[0]
+$null=$proc.Handle
+$careProcessId=$proc.Id
+
+Invoke-WithWindowVerificationLease -ProcessId $proc.Id -EvidenceDirectory $out -Verify {
+ if($out){
+  $file=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath((Join-Path $out 'physical-input-isolation.json'))
+  [IO.File]::WriteAllText($file,($inputAdmission | ConvertTo-Json))
  }
- $sorted=@($samples|Sort-Object);$p95=$sorted[[Math]::Ceiling(.95*$sorted.Count)-1]
- [pscustomobject]@{milliseconds=$samples;min=$sorted[0];p95=$p95;max=$sorted[-1]} | ConvertTo-Json -Depth 3 | Set-Content "$out\hide-times.json"
- Require ($sorted[0] -ge 400 -and $p95 -le 450) "30 real exits min=$($sorted[0]) P95=$p95 max=$($sorted[-1])"
- Enter; MovePointer ($work.L+20) ($work.T+55);Start-Sleep -Milliseconds 350
- $r=Bounds; Require ($r.H -gt (Px 6)) 'still open during the 350 ms excursion'
- MovePointer ($r.L+45) ($work.T+25);Start-Sleep -Milliseconds 550
- Require ((Bounds).H -gt (Px 6)) 're-entry cancelled hide'
- for($i=0;$i -lt 5;$i++){
-    MovePointer ($work.L+20) ($work.T+55);Start-Sleep -Milliseconds 80
-    MovePointer ($r.L+45) ($work.T+25);Start-Sleep -Milliseconds 75
-    if((Bounds).H -le (Px 6)){throw 'False fold while repeatedly crossing the boundary'}
+ $darkBg=[Drawing.Color]::FromArgb(42,30,78)
+ $brightBg=[Drawing.Color]::FromArgb(215,188,228)
+ if($Phase -eq 'NotchCare'){
+  Invoke-NotchCareAcceptance
+  return
  }
- Leave;exit
+ if($Phase -ne 'RestoreEdge'){Ui ready}
+ . $selectGeometryWindow
+ if($Phase -eq 'Colors'){
+  DragTitle ($work.L+(Px 345)) ($work.T+2)
+  Picture 'after-alternate' light $brightBg $true
+  Picture 'after-alternate' dark $darkBg $true
+  Enter;Ui light
+  DragTitle ($work.L+(Px 110)) ($work.T+(Px 45))
+  return
+ }
+ if($Phase -eq 'Legacy') {
+  Ui legacy-collapse
+  DragPill ($work.L+(Px 150)) ($work.T+(Px 80))
+  $pill=Bounds
+  $visual=[pscustomobject]@{Left=$pill.L+(Px 12);Top=$pill.T+(Px 10)}
+  $visual | ConvertTo-Json | Set-Content "$out\old-pill.json"
+  Ui legacy-expand; DragTitle ($work.L+(Px 320)) ($work.T+2)
+  Picture 'before' light $darkBg $false; Picture 'before' dark $brightBg $false
+  Enter; Ui light; DragTitle ($work.L+(Px 100)) ($work.T+(Px 45))
+  return
+ }
+ if($Phase -eq 'Notch'){
+  try{Ui begin-run; TestNativeNotch}finally{InvokeCareUi end-run '' 5000}
+  return
+ }
+ if($Phase -eq 'Upgrade'){
+  Ui collapse;RequireNotch compact
+  Ui expand;return
+ }
+ if($Phase -eq 'Default'){
+  $r=Bounds;$max=[Math]::Min((Px 1020),$work.H)
+  Require ($r.W -eq (Px 400) -and $r.H -eq $max) "fresh default height $max width $($r.W)"
+  if($work.H -le (Px 1020)){Require ($r.T -eq $work.T) 'default fills available work area from top'}
+  Ui collapse;RequireNotch compact
+  Ui expand
+  $r=Bounds; $min=[Math]::Min((Px 680),$work.H)
+  Resize ($min-(Px 80));$r=Bounds
+  Require ($r.H -eq $min -and $r.W -eq (Px 400)) "manual minimum $min"
+  $preferred=[Math]::Min((Px 720),$work.B-$r.T)
+  Resize $preferred;$r=Bounds
+  Require ([Math]::Abs($r.H-$preferred) -le 2) "bottom-edge resized to $preferred"
+  return
+ }
+ if($Phase -eq 'Restore'){
+  $r=Bounds; Require ([Math]::Abs($r.H-(Px 720)) -le 2) 'manual height restored'
+  Ui collapse;RequireNotch compact
+  Ui expand;DragTitle ($work.L+(Px 310)) ($work.T+2)
+  Resize (Px 700);Require ([Math]::Abs((Bounds).H-(Px 700)) -le 2) 'can resize while docked'
+  Picture 'after' light $darkBg $true; Picture 'after' dark $brightBg $true
+  Picture 'after-alternate' light $brightBg $true; Picture 'after-alternate' dark $darkBg $true
+  Enter;Ui light
+  $samples=@()
+  for($i=0;$i -lt 30;$i++){
+    Enter
+    $samples+=[Probe]::Sample($hwnd,$work.L+20,$work.T+55,(Px 6),($i -eq 4))
+    Start-Sleep -Milliseconds 35
+  }
+  $sorted=@($samples|Sort-Object);$p95=$sorted[[Math]::Ceiling(.95*$sorted.Count)-1]
+  [pscustomobject]@{milliseconds=$samples;min=$sorted[0];p95=$p95;max=$sorted[-1]} | ConvertTo-Json -Depth 3 | Set-Content "$out\hide-times.json"
+  Require ($sorted[0] -ge 400 -and $p95 -le 450) "30 real exits min=$($sorted[0]) P95=$p95 max=$($sorted[-1])"
+  Enter; MovePointer ($work.L+20) ($work.T+55);Start-Sleep -Milliseconds 350
+  $r=Bounds; Require ($r.H -gt (Px 6)) 'still open during the 350 ms excursion'
+  MovePointer ($r.L+45) ($work.T+25);Start-Sleep -Milliseconds 550
+  Require ((Bounds).H -gt (Px 6)) 're-entry cancelled hide'
+  for($i=0;$i -lt 5;$i++){
+     MovePointer ($work.L+20) ($work.T+55);Start-Sleep -Milliseconds 80
+     MovePointer ($r.L+45) ($work.T+25);Start-Sleep -Milliseconds 75
+     if((Bounds).H -le (Px 6)){throw 'False fold while repeatedly crossing the boundary'}
+  }
+  Leave;return
+ }
+ Leave;Enter
+ Require ([Math]::Abs((Bounds).H-(Px 700)) -le 2) 'fold and restart preserve chosen height'
+ DragTitle ($work.L+(Px 100)) ($work.T+(Px 50));return
 }
-Leave;Enter
-Require ([Math]::Abs((Bounds).H-(Px 700)) -le 2) 'fold and restart preserve chosen height'
-DragTitle ($work.L+(Px 100)) ($work.T+(Px 50));exit

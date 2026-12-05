@@ -1,4 +1,5 @@
 # Read-only admission. Only a guest provisioned for this test can reach a physical input API.
+param([switch]$DeferAdmittedEvidence)
 $ErrorActionPreference='Stop'
 if(!('YunQiVerification.IsolatedTestInput' -as [type])){
  Add-Type -Path (Join-Path $PSScriptRoot 'isolated-test-input.cs')
@@ -11,6 +12,7 @@ try{
  if(!$reason.StartsWith('NOT_RUN:')){$reason="NOT_RUN: cannot verify the input environment. $reason"}
  $decision=[ordered]@{status='NOT_RUN';reason=$reason}
 }
+if($DeferAdmittedEvidence -and $decision.status -eq 'ADMITTED'){return $decision}
 if($env:YUNQI_TEST_EVIDENCE){
  $file=Join-Path $env:YUNQI_TEST_EVIDENCE 'physical-input-isolation.json'
  try{[IO.File]::WriteAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($file),($decision|ConvertTo-Json))}catch{

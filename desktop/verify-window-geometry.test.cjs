@@ -330,8 +330,10 @@ test('care-snapshot distinguishes a missing host reply from a failure to publish
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const snapshot = { processId: 42, clockSource: 'system' };
   let reads = 0;
-  const check = (path, read, ...flags) => runWindowCheck(['care-snapshot', path, ...flags], (_op, visit) =>
-    visit({ evaluate: async () => { reads++; return read(); } }));
+  const check = (path, read, ...flags) => runWindowCheck(
+    ['care-snapshot', path, '--watch-run=snapshot', ...(flags.length ? flags : ['--host-pid=42'])],
+    (_op, visit) => visit({ evaluate: async () => { reads++; return read(); } }),
+    (_pid, _id, visit) => visit('0000000000000001'));
   const good = join(dir, 'valid.json');
   await check(good, () => snapshot, '--care-owner-pid=42');
   assert.deepEqual(JSON.parse(readFileSync(good, 'utf8')), snapshot);

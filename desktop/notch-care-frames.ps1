@@ -45,7 +45,7 @@ function NativeCareFrames([string]$time){
       $request.timeoutMs=[Math]::Max(0L,[Math]::Min($captureTimeout-$start.ElapsedMilliseconds,$remaining))
     }
     $request | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $requestPath -Encoding UTF8
-    $arguments='"{0}" care-native-settled "{1}"' -f (Join-Path $PSScriptRoot 'verify-window-geometry.cjs'),$requestPath
+    $arguments='"{0}" care-native-settled "{1}" {2}' -f (Join-Path $PSScriptRoot 'verify-window-geometry.cjs'),$requestPath,(@(Get-WindowVerificationLeaseArguments) -join ' ')
     $watcher=Start-Process -FilePath (Get-Command node.exe -ErrorAction Stop).Source -ArgumentList $arguments -PassThru -WindowStyle Hidden `
       -RedirectStandardOutput (Join-Path $out 'care-native-watcher.log') -RedirectStandardError (Join-Path $out 'care-native-watcher.err.log')
     if($null -eq $watcher){throw 'The native terminal watcher did not start'}

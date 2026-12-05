@@ -1,5 +1,6 @@
 import { test, expect, loadCurrent } from './fixtures.mjs';
 import geometry from '../../desktop/verify-window-geometry.cjs';
+import leaseFixture from '../../desktop/window-verification-lease.fixture.cjs';
 
 const offer = { slotId: '2026-12-04T11', localTime: '2026-12-04T11:04:00+08:00' };
 
@@ -85,7 +86,11 @@ async function careVerifier(page) {
       },
     };
   });
-  return (op, run = 'initial') => geometry.runWindowCheck([op, '--care-owner-pid=42', '--watch-run=' + run], (_op, visit) => visit(page));
+  const tickets = leaseFixture.recordingHostTickets(42);
+  return (op, run = 'initial', target = page) => {
+    if (op === 'begin-run') tickets.issue(run);
+    return geometry.runWindowCheck([op, '--care-owner-pid=42', '--watch-run=' + run], (_op, visit) => visit(target), tickets.replay);
+  };
 }
 
 test('a later care acceptance run reopens the same collapsed workbench only after its owner returns', async ({ page }) => {
@@ -199,7 +204,7 @@ for (const delayedButton of ['速览运气通', '展开运气通']) {
         } });
       },
     };
-    const old = geometry.runWindowCheck(['expand','--care-owner-pid=42','--watch-run=old'], (_op, visit) => visit(oldPage));
+    const old = check('expand','old',oldPage);
     const rejected = expect(old).rejects.toMatchObject({exitCode: 86});
     try {
       await waiting.promise;

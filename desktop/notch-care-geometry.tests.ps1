@@ -162,5 +162,7 @@ Write-Output "$passed native region-read assertions passed."
 if($LASTEXITCODE){throw 'Native first-frame cleanup regressions failed'}
 & powershell.exe -NoProfile -File (Join-Path $PSScriptRoot 'notch-care-phase.tests.ps1')
 if($LASTEXITCODE){throw 'NotchCare phase finalization regressions failed'}
-& node.exe --test (Join-Path $PSScriptRoot 'verify-window-geometry.test.cjs') (Join-Path $PSScriptRoot 'verify-window-observers.test.cjs')
+& powershell.exe -NoProfile -File (Join-Path $PSScriptRoot 'window-verification-lease.tests.ps1')
+if($LASTEXITCODE){throw 'Per-host window verification lifecycle regressions failed'}
+& node.exe --test (Join-Path $PSScriptRoot 'verify-window-geometry.test.cjs') (Join-Path $PSScriptRoot 'verify-window-observers.test.cjs') (Join-Path $PSScriptRoot 'window-verification-lease.test.cjs')
 if($LASTEXITCODE){throw 'Native terminal-evidence protocol tests failed'}

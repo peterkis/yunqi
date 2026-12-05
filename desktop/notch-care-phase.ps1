@@ -3,6 +3,35 @@ function SetCareWallClockBudget {
   Update-NotchCareWallClockPreparation -Run $careWallClockRun -ProcessId $careProcessId -SnapshotPath $snapshotPath -ReadSnapshot {param($path) ReadCareSnapshot $path}
 }
 
+function Invoke-NotchCareAcceptance {
+ if($UseWallClock){
+  $careWallClockRun=@{}
+  $carePlanPath=Join-Path $out 'care-wall-clock-plan.json'
+  # Read readiness without moving the window; unknown host evidence is NOT_RUN.
+  SetCareWallClockBudget
+  Write-NotchCarePlanRecord $careWallClockRun.plan $carePlanPath -Preparation
+  if($careWallClockRun.plan.status -eq 'NOT_RUN'){
+    Write-Output "NOT_RUN NotchCare -UseWallClock: $($careWallClockRun.plan.reason) Next run: $($careWallClockRun.plan.nextRunAt)"
+    return
+  }
+ }else{
+  $snapshotPath=Join-Path $out ('care-readiness-'+[guid]::NewGuid().ToString('N')+'.json')
+  try{
+    $snapshot=ReadOwnedCareSnapshot $snapshotPath
+  }
+  catch{
+    if($_.Exception.Data['NotchCareUiExitCode'] -notin @(86,87)){throw}
+    Write-Output "NOT_RUN NotchCare: $($_.Exception.Message)"
+    return
+  }
+  if($snapshot.clockSource -cne 'file'){
+    Write-Output 'NOT_RUN NotchCare: controlled acceptance requires the isolated host to confirm its file clock.'
+    return
+  }
+ }
+ Invoke-NotchCareRun {Invoke-NotchCarePhase}
+}
+
 # One owner records the outcome, releases resources, restores the panel, then ends the run.
 # Returning early from the phase or sampler still reaches the same finalization.
 function Invoke-NotchCareRun([scriptblock]$Verify) {

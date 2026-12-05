@@ -1,4 +1,5 @@
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'window-verification-lease.ps1')
 . (Join-Path $PSScriptRoot 'notch-care-wall-clock.ps1')
 . (Join-Path $PSScriptRoot 'notch-care-frames.ps1')
 . (Join-Path $PSScriptRoot 'notch-care-phase.ps1')
@@ -80,7 +81,7 @@ foreach($case in @(
  $time,$timeout,$reportedPid,$restoreFails,$fault=$case
  $out=(New-Item -ItemType Directory -Force -Path (Join-Path $root ([guid]::NewGuid().ToString('N')))).FullName
  $carePlanPath=Join-Path $out 'care-wall-clock-plan.json'; $careWallClockRun=@{}
- $windowWatchRun=@{id=[guid]::NewGuid().ToString('N');observers=$true;mayHaveChanged=$true}
+ $windowWatchRun=@{id=[guid]::NewGuid().ToString('N');processId=42;observers=$true;mayHaveChanged=$true}
  [Probe]::At=[DateTimeOffset]::Parse("2026-12-06T$time+08:00")
  [Probe]::Fault=$fault
  $sampleStatus=if($fault){'FAIL'}elseif($time -eq '13:01:59.999'){'RUN'}else{'NOT_RUN'}
