@@ -42,7 +42,7 @@ pub enum Signal {
     Cancel,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Offer {
     slot_id: String,
@@ -56,6 +56,7 @@ pub struct Snapshot {
     process_id: u32,
     enabled_hour: Option<String>,
     claimed: bool,
+    active_claim: Option<Offer>,
     current_slot: Option<SlotSnapshot>,
     frame: Option<super::NotchFrame>,
 }
@@ -68,8 +69,8 @@ struct SlotSnapshot {
 
 pub fn snapshot() -> Snapshot {
     let now = clock_sample().map(|clock| clock.local_time());
-    let (enabled_hour, claimed, current_slot) = CARE.with_borrow(|care| {
-        care.as_ref().map_or((None, false, None), |care| {
+    let (enabled_hour, active_claim, current_slot) = CARE.with_borrow(|care| {
+        care.as_ref().map_or((None, None, None), |care| {
             let enabled = super::notch_care_enabled() && !care.schedule.enabled_hour.is_empty();
             let current_slot =
                 now.as_deref()
@@ -80,7 +81,7 @@ pub fn snapshot() -> Snapshot {
                     });
             (
                 enabled.then(|| care.schedule.enabled_hour.clone()),
-                care.claimed_at.is_some(),
+                care.active_claim.as_ref().map(|claim| claim.offer.clone()),
                 current_slot,
             )
         })
@@ -88,7 +89,8 @@ pub fn snapshot() -> Snapshot {
     Snapshot {
         process_id: std::process::id(),
         enabled_hour,
-        claimed,
+        claimed: active_claim.is_some(),
+        active_claim,
         current_slot,
         // NOTCH changes only after accepts() and successful native installation.
         frame: super::NOTCH.with_borrow(Clone::clone),
@@ -151,8 +153,13 @@ struct Care {
     notify: Rc<dyn Fn(Signal)>,
     report_polling: Rc<dyn Fn(bool)>,
     poll_retry: Option<PollRetry>,
-    claimed_at: Option<Instant>,
+    active_claim: Option<ActiveClaim>,
     latest_clock: Option<ClockSample>,
+}
+
+struct ActiveClaim {
+    offer: Offer,
+    claimed_at: Instant,
 }
 
 impl Care {
@@ -161,6 +168,15 @@ impl Care {
             self.latest_clock = Some(clock);
             self.schedule.observe(local_time);
         }
+    }
+
+    fn claim_offer(&mut self, local_time: String) -> Option<Offer> {
+        let offer = self.schedule.claim(local_time)?;
+        self.active_claim = Some(ActiveClaim {
+            offer: offer.clone(),
+            claimed_at: Instant::now(),
+        });
+        Some(offer)
     }
 }
 
@@ -247,7 +263,7 @@ pub fn start(
         notify: Rc::new(notify),
         report_polling: Rc::new(report_polling),
         poll_retry: None,
-        claimed_at: None,
+        active_claim: None,
         latest_clock: None,
     }));
     preference_changed(hwnd, super::notch_care_enabled());
@@ -346,7 +362,7 @@ fn notify(signal: Signal) {
 pub(super) fn settled_compact(hwnd: HWND) -> bool {
     let was_active = CARE.with_borrow_mut(|care| {
         care.as_mut()
-            .is_some_and(|care| care.claimed_at.take().is_some())
+            .is_some_and(|care| care.active_claim.take().is_some())
     });
     if was_active && super::notch_care_enabled() && !set_poll_timer(hwnd) {
         clear_polling(hwnd, true);
@@ -439,7 +455,7 @@ fn pointer_outside_care(hwnd: HWND) -> bool {
 fn can_offer(hwnd: HWND, now: &str) -> bool {
     CARE.with_borrow_mut(|care| {
         care.as_mut()
-            .is_some_and(|care| care.claimed_at.is_none() && care.schedule.available(now).is_some())
+            .is_some_and(|care| care.active_claim.is_none() && care.schedule.available(now).is_some())
     }) && desktop_allows_notice()
         && input_is_idle()
         && pointer_outside_care(hwnd)
@@ -458,7 +474,7 @@ pub(super) fn tick(hwnd: HWND) {
         if let Some((clock, now)) = clock.zip(now.as_deref()) {
             care.observe_clock(clock, now);
         }
-        care.claimed_at
+        care.active_claim.as_ref().map(|claim| claim.claimed_at)
     });
     if let Some(claimed) = active {
         if !window_visible(hwnd)
@@ -486,12 +502,7 @@ pub fn claim(hwnd: HWND) -> Option<Offer> {
     if !can_offer(hwnd, &now) || unsafe { SetTimer(hwnd, TIMER, WATCH_MS, None) } == 0 {
         return None;
     }
-    CARE.with_borrow_mut(|care| {
-        let care = care.as_mut()?;
-        let offer = care.schedule.claim(now)?;
-        care.claimed_at = Some(Instant::now());
-        Some(offer)
-    })
+    CARE.with_borrow_mut(|care| care.as_mut()?.claim_offer(now))
 }
 
 #[cfg(test)]
@@ -669,8 +680,7 @@ mod tests {
         CARE.with_borrow_mut(|care| {
             let care = care.as_mut().unwrap();
             assert!(care.schedule.claim("2026-12-04T13:02:00+08:00".into()).is_none());
-            assert!(care.schedule.claim("2026-12-04T15:02:00+08:00".into()).is_some());
-            care.claimed_at = Some(Instant::now());
+            assert!(care.claim_offer("2026-12-04T15:02:00.123+08:00".into()).is_some());
         });
         let frame = |epoch, sequence, commit, compact, width: f64| {
             serde_json::from_value::<super::super::NotchFrame>(serde_json::json!({
@@ -691,6 +701,10 @@ mod tests {
         let accepted = serde_json::to_value(snapshot()).unwrap();
         assert_eq!(accepted["processId"], std::process::id());
         assert_eq!(accepted["claimed"], true);
+        assert_eq!(
+            accepted["activeClaim"],
+            serde_json::json!({"slotId":"2026-12-04T15", "localTime":"2026-12-04T15:02:00.123+08:00"})
+        );
         assert_eq!(accepted["frame"]["epoch"], 11);
         assert_eq!(accepted["frame"]["commit"], true);
         assert!(!super::super::set_notch_frame(window.0, frame(10, 99, true, false, 372.0)).unwrap());
@@ -699,6 +713,7 @@ mod tests {
         assert_eq!(serde_json::to_value(snapshot()).unwrap()["frame"]["commit"], false);
         assert!(super::super::set_notch_frame(window.0, frame(12, 2, true, true, 187.6)).unwrap());
         assert!(!snapshot().claimed);
+        assert!(snapshot().active_claim.is_none());
         stop(window.0);
         assert!(snapshot().enabled_hour.is_none());
     }
@@ -781,10 +796,8 @@ mod tests {
         CARE.with_borrow_mut(|care| {
             let care = care.as_mut().unwrap();
             assert!(care
-                .schedule
-                .claim("2026-12-04T13:03:00+08:00".into())
+                .claim_offer("2026-12-04T13:03:00+08:00".into())
                 .is_some());
-            care.claimed_at = Some(Instant::now());
         });
         assert!(settled_compact(window.0));
         window.send("2026-12-04T12:59:00+08:00", WM_TIMECHANGE, 0);
@@ -792,6 +805,7 @@ mod tests {
         let evidence = serde_json::to_value(snapshot()).unwrap();
         assert_eq!(evidence["enabledHour"], "2026-12-04T12");
         assert_eq!(evidence["claimed"], false);
+        assert!(evidence["activeClaim"].is_null());
         assert_eq!(
             evidence["currentSlot"],
             serde_json::json!({"id": "2026-12-04T13", "claimed": true})

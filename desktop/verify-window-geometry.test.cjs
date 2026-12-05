@@ -5,6 +5,13 @@ const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { readSettledCare, readCareSnapshot, confirmSettledCare, captureSettledCare } = require('./verify-window-geometry.cjs');
+const slotId = '2026-12-04T11';
+const onTime = '2026-12-04T11:02:10+08:00';
+const claimWindow = {
+  slotId,
+  startsAtMs: Date.parse('2026-12-04T11:02:00+08:00'),
+  endsBeforeMs: Date.parse('2026-12-04T11:08:00+08:00'),
+};
 const globals = ['window', 'document', 'getComputedStyle', 'innerWidth', 'innerHeight'];
 const original = new Map(globals.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
 afterEach(() => {
@@ -20,7 +27,8 @@ function fixture() {
     querySelector: () => care, hasAttribute: () => notch.error,
     getBoundingClientRect: () => ({ width: 372, height: 36, left: 22, right: 394, top: 0 }),
   };
-  const snapshot = { processId: 42, enabledHour: '2026-12-04T12', claimed: true,
+  const snapshot = { processId: 42, enabledHour: '2026-12-04T10', claimed: true,
+    activeClaim: { slotId, localTime: onTime },
     frame: { epoch: 8, sequence: 3, commit: true, settledCompact: false,
       shape: { width: 372, height: 36, radius: 18, points: [[-7, 0], [379, 0], [372, 36], [0, 36]] } } };
   globalThis.document = { querySelector: () => notch };
@@ -33,10 +41,33 @@ function fixture() {
   globalThis.innerHeight = 184;
   return { care, notch, snapshot };
 }
-const request = { baselineEpoch: 7, processId: 42 };
+const request = { baselineEpoch: 7, processId: 42, claimWindow };
 test('a fresh owner-accepted commit and visible care return the exact native evidence', async () => {
   const { snapshot } = fixture();
   assert.equal(await readSettledCare(request), snapshot);
+});
+for (const [description, activeClaim, accepted] of [
+  ['an early claim', { slotId, localTime: '2026-12-04T11:00:30+08:00' }, false],
+  ['the millisecond before the window', { slotId, localTime: '2026-12-04T11:01:59.999+08:00' }, false],
+  ['the first instant of the window', { slotId, localTime: '2026-12-04T11:02:00+08:00' }, true],
+  ['a normal claim', { slotId, localTime: onTime }, true],
+  ['the last millisecond of the window', { slotId, localTime: '2026-12-04T11:07:59.999+08:00' }, true],
+  ['the excluded end of the window', { slotId, localTime: '2026-12-04T11:08:00+08:00' }, false],
+  ['the 13:00 slot', { slotId: '2026-12-04T13', localTime: '2026-12-04T13:02:10+08:00' }, false],
+  ['the same hour on a different date', { slotId: '2026-12-05T11', localTime: '2026-12-05T11:02:10+08:00' }, false],
+  ['a timestamp that disagrees with its slot', { slotId, localTime: '2026-12-04T13:02:10+08:00' }, false],
+  ['a timestamp outside canonical Beijing time', { slotId, localTime: '2026-12-04T03:02:10Z' }, false],
+  ['a claim flag without an active claim', null, false],
+]) {
+  test('terminal care checks its Beijing claim window for ' + description, async () => {
+    const { snapshot } = fixture();
+    snapshot.activeClaim = activeClaim;
+    assert.equal(await readSettledCare(request), accepted ? snapshot : false);
+  });
+}
+test('terminal care requires an explicit acceptance plan', async () => {
+  fixture();
+  assert.equal(await readSettledCare({ ...request, claimWindow: undefined }), false);
 });
 for (const [name, change] of [
   ['same epoch from a previous commit', value => { value.frame.epoch = 7; }],
@@ -89,7 +120,7 @@ test('fading, detached, erroneous or invalid baseline states do not settle', asy
 test('the raster confirmation still belongs to the exact current care commit', async () => {
   const { snapshot, notch } = fixture();
   const page = { evaluate: (fn, args) => fn(args) };
-  const expected = { ...request, epoch: 8, sequence: 3 };
+  const expected = { ...request, epoch: 8, sequence: 3, claimLocalTime: onTime };
   assert.equal(await confirmSettledCare(page, expected), snapshot);
   snapshot.frame.epoch = 9;
   await assert.rejects(confirmSettledCare(page, expected), /changed or began exiting/);
@@ -97,6 +128,20 @@ test('the raster confirmation still belongs to the exact current care commit', a
   await assert.rejects(confirmSettledCare(page, expected), /changed or began exiting/);
   snapshot.frame.sequence = 3; notch.dataset.state = 'compact';
   await assert.rejects(confirmSettledCare(page, expected), /changed or began exiting/);
+});
+
+test('raster confirmation checks the planned window and the originally captured claim', async () => {
+  const { snapshot } = fixture();
+  const page = { evaluate: (fn, args) => fn(args) };
+  const expected = { ...request, epoch: 8, sequence: 3, claimLocalTime: onTime };
+  for (const activeClaim of [
+    { slotId, localTime: '2026-12-04T11:00:30+08:00' },
+    { slotId: '2026-12-04T13', localTime: '2026-12-04T13:02:10+08:00' },
+    { slotId, localTime: '2026-12-04T11:02:11+08:00' },
+  ]) {
+    snapshot.activeClaim = activeClaim;
+    await assert.rejects(confirmSettledCare(page, expected), /changed or began exiting/);
+  }
 });
 
 function outputFixture(t, timeoutMs = 1000) {
@@ -179,7 +224,7 @@ test('a successful capture followed by an unresponsive host fails confirmation w
   const response = deferred();
   window.__TAURI_INTERNALS__.invoke = () => response.promise;
   await assert.rejects(confirmSettledCare(page, {
-    ...request, epoch: captured.frame.epoch, sequence: captured.frame.sequence, timeoutMs: 50,
+    ...request, epoch: captured.frame.epoch, sequence: captured.frame.sequence, claimLocalTime: onTime, timeoutMs: 50,
   }), /Timed out confirming the native care frame/);
   response.resolve(captured);
 });

@@ -5,6 +5,7 @@
 [data-motion="full"] .current-period-cell--title[data-emphasized="true"] h3 { color: var(--accent); }
 
 /* Same wheel reservation as the final annual card, from the first commit. */
+.current-loading__block { background: var(--surface-sunken); }
 .current-loading__block,
 .current-loading .current-year-wheel { border-radius: var(--radius-full); }
 .current-loading__legend { width: 75%; }

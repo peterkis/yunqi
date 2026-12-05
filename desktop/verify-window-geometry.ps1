@@ -29,13 +29,22 @@ function InvokeBoundedCareUi([string]$op,[string]$argPath,[int]$timeoutMs){
    }finally{$child.Dispose()}
  }
 }
+function ReadCareEvidence([string]$path){
+ $json=Get-Content -LiteralPath $path -Raw
+ if((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')){
+   return ConvertFrom-Json -InputObject $json -DateKind String
+ }
+ ConvertFrom-Json -InputObject $json
+}
 function ReadCareSnapshot([string]$path){
  InvokeBoundedCareUi care-snapshot $path 5000
- Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+ ReadCareEvidence $path
 }
 $exe = if ($env:YUNQI_TEST_EXE) { (Resolve-Path $env:YUNQI_TEST_EXE).Path } else { (Resolve-Path (Join-Path $PSScriptRoot 'src-tauri/target/release/yunqi-sidebar.exe')).Path }
-if($Phase -eq 'NotchCare' -and $UseWallClock){
+if($Phase -eq 'NotchCare'){
  . (Join-Path $PSScriptRoot 'notch-care-wall-clock.ps1')
+}
+if($Phase -eq 'NotchCare' -and $UseWallClock){
  $wallClockProcess=@(Get-Process -Name yunqi-sidebar -ErrorAction SilentlyContinue | Where-Object Path -eq $exe)
  if($wallClockProcess.Count -ne 1){throw 'Wall-clock acceptance needs exactly one isolated process at YUNQI_TEST_EXE'}
  function SetCareWallClockBudget([switch]$RestorePanel){
@@ -54,12 +63,12 @@ if($Phase -eq 'NotchCare' -and $UseWallClock){
    if($plan.status -eq 'NOT_RUN' -and $RestorePanel){
      try{InvokeBoundedCareUi expand '' 6000}catch{$plan | Add-Member -NotePropertyName restoreError -NotePropertyValue $_.Exception.Message}
    }
-   $plan | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out 'care-wall-clock-plan.json')
+   $plan | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'care-wall-clock-plan.json')
    if($plan.status -eq 'NOT_RUN'){
      Write-Output "NOT_RUN NotchCare -UseWallClock: $($plan.reason) Next run: $($plan.nextRunAt); eligible: $($plan.eligibleAt)"
      exit 0
    }
-   $script:careWallClockTimeout=$plan.timeoutMs
+   $script:careWallClockPlan=$plan
    $script:careWallClockSnapshot=$snapshot
  }
  # Read readiness without moving the window; unknown host evidence is NOT_RUN.
@@ -418,13 +427,19 @@ if($Phase -eq 'NotchCare'){
      if($UseWallClock){
        SetCareWallClockBudget -RestorePanel
        $baseline=$careWallClockSnapshot
+       $claimWindow=$careWallClockPlan.claimWindow
+       $timeout=$careWallClockPlan.timeoutMs
        $baseline | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $baselinePath
-     }else{$baseline=ReadCareSnapshot $baselinePath}
+     }else{
+       $baseline=ReadCareSnapshot $baselinePath
+       $claimWindow=(Get-NotchCareHour ([DateTimeOffset]::Parse($time))).claimWindow
+       $timeout=23000
+     }
      Require ($baseline.processId -eq $proc.Id -and !$baseline.claimed -and $null -ne $baseline.frame -and
        $baseline.frame.commit -eq $true -and $baseline.frame.settledCompact -eq $true) 'sampling begins at the owner-confirmed compact frame'
-     $timeout=if($UseWallClock){$careWallClockTimeout}else{23000}
-     @{baselineEpoch=$baseline.frame.epoch; baselineSnapshot=$baselinePath; processId=$proc.Id; timeoutMs=$timeout; resultPath=$resultPath} |
-       ConvertTo-Json | Set-Content -LiteralPath $requestPath -Encoding UTF8
+     @{baselineEpoch=$baseline.frame.epoch; baselineSnapshot=$baselinePath; processId=$proc.Id;
+       claimWindow=$claimWindow; timeoutMs=$timeout; resultPath=$resultPath} |
+       ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $requestPath -Encoding UTF8
      $arguments='"{0}" care-native-settled "{1}"' -f (Join-Path $PSScriptRoot 'verify-window-geometry.cjs'),$requestPath
      $watcher=Start-Process -FilePath (Get-Command node.exe -ErrorAction Stop).Source -ArgumentList $arguments -PassThru -NoNewWindow `
        -RedirectStandardOutput (Join-Path $out 'care-native-watcher.log') -RedirectStandardError (Join-Path $out 'care-native-watcher.err.log')
@@ -450,8 +465,9 @@ if($Phase -eq 'NotchCare'){
        Start-Sleep -Milliseconds 8
      }while($start.ElapsedMilliseconds -lt $timeout)
      if(!(Test-Path -LiteralPath $resultPath)){throw 'No accepted native care terminal evidence arrived before the deadline'}
-     $terminal=Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json
-     Require (Test-NotchCareTerminal $terminal $proc.Id $baseline.frame.epoch) 'the host accepted a fresh terminal care frame'
+     $terminal=ReadCareEvidence $resultPath
+     Require ((Test-NotchCareTerminal $terminal $proc.Id $baseline.frame.epoch) -and
+       $terminal.activeClaim.slotId -ceq $claimWindow.slotId -and $terminal.activeClaim.localTime -is [string]) 'the host accepted a fresh terminal care frame'
      $coordinates=[double[]]@($terminal.frame.shape.points | ForEach-Object {$_[0]; $_[1]})
      $raster=[NotchCareRaster]::VerifyWindow($hwnd,$coordinates,$terminal.frame.shape.width)
      $confirmationPath=Join-Path $out ('care-confirmed-'+[guid]::NewGuid().ToString('N')+'.json')
@@ -459,14 +475,17 @@ if($Phase -eq 'NotchCare'){
      $remaining=$timeout-$start.ElapsedMilliseconds
      if($remaining -le 0){throw 'The care sampling deadline elapsed before native frame confirmation'}
      @{baselineEpoch=$baseline.frame.epoch; processId=$proc.Id; epoch=$terminal.frame.epoch;
-       sequence=$terminal.frame.sequence; resultPath=$confirmationPath; timeoutMs=[int][Math]::Min(2500,$remaining)} | ConvertTo-Json |
+       sequence=$terminal.frame.sequence; claimWindow=$claimWindow; claimLocalTime=$terminal.activeClaim.localTime;
+       resultPath=$confirmationPath; timeoutMs=[int][Math]::Min(2500,$remaining)} | ConvertTo-Json -Depth 4 |
        Set-Content -LiteralPath $confirmationRequest -Encoding UTF8
      InvokeBoundedCareUi care-confirm $confirmationRequest ([int][Math]::Min(5000,$timeout-$start.ElapsedMilliseconds))
      if($start.ElapsedMilliseconds -ge $timeout){throw 'The care sampling deadline elapsed during native frame confirmation'}
-     $confirmed=Get-Content -LiteralPath $confirmationPath -Raw | ConvertFrom-Json
+     $confirmed=ReadCareEvidence $confirmationPath
      Require ((Test-NotchCareTerminal $confirmed $proc.Id $baseline.frame.epoch) -and
-       $confirmed.frame.epoch -eq $terminal.frame.epoch -and $confirmed.frame.sequence -eq $terminal.frame.sequence) 'the same accepted care frame is current after raster verification'
-     @{host=$confirmed; signal=$resultPath; confirmation=$confirmationPath; dpi=$dpi; raster=$raster} | ConvertTo-Json -Depth 10 |
+       $confirmed.frame.epoch -eq $terminal.frame.epoch -and $confirmed.frame.sequence -eq $terminal.frame.sequence -and
+       $confirmed.activeClaim.slotId -ceq $claimWindow.slotId -and
+       $confirmed.activeClaim.localTime -ceq $terminal.activeClaim.localTime) 'the same accepted care frame is current after raster verification'
+     @{host=$confirmed; signal=$resultPath; confirmation=$confirmationPath; claimWindow=$claimWindow; dpi=$dpi; raster=$raster} | ConvertTo-Json -Depth 10 |
        Set-Content -LiteralPath (Join-Path $out 'care-terminal-geometry.json')
      Require $true 'the real native region exactly matches the accepted terminal raster'
    }finally{

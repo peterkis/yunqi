@@ -1,16 +1,33 @@
 # Pure admission policy for the ordinary Release wall-clock acceptance.
 # EnabledHour is the owner's actual Schedule.enable boundary, never process creation.
 # All civil fields here belong to the test harness, using fixed UTC+08.
+function Get-NotchCareHour([DateTimeOffset]$Time) {
+ $offset=[TimeSpan]::FromHours(8)
+ $beijing=$Time.ToOffset($offset)
+ $hour=[DateTimeOffset]::new($beijing.Year,$beijing.Month,$beijing.Day,$beijing.Hour,0,0,$offset)
+ $eligible=$hour.AddMinutes(2)
+ [pscustomobject]@{
+  beijing=$beijing
+  hour=$hour
+  eligible=$eligible
+  claimWindow=[pscustomobject]@{
+   slotId=$hour.ToString("yyyy-MM-dd'T'HH",[Globalization.CultureInfo]::InvariantCulture)
+   startsAtMs=$eligible.ToUnixTimeMilliseconds()
+   endsBeforeMs=$hour.AddMinutes(8).ToUnixTimeMilliseconds()
+  }
+ }
+}
+
 function Get-NotchCareWallClockPlan {
  param(
   [Parameter(Mandatory)][DateTimeOffset]$Now,
   [AllowNull()][string]$EnabledHour,
   [AllowNull()][object]$CurrentSlot
  )
- $offset=[TimeSpan]::FromHours(8)
- $beijing=$Now.ToOffset($offset)
- $hour=[DateTimeOffset]::new($beijing.Year,$beijing.Month,$beijing.Day,$beijing.Hour,0,0,$offset)
- $slotId=$hour.ToString("yyyy-MM-dd'T'HH",[Globalization.CultureInfo]::InvariantCulture)
+ $target=Get-NotchCareHour $Now
+ $beijing=$target.beijing
+ $hour=$target.hour
+ $slotId=$target.claimWindow.slotId
  $slotKnown=$null -ne $CurrentSlot -and $CurrentSlot.id -is [string] -and
    $CurrentSlot.id -ceq $slotId -and $CurrentSlot.claimed -is [bool]
  $alreadyClaimed=$slotKnown -and $CurrentSlot.claimed
@@ -24,7 +41,7 @@ function Get-NotchCareWallClockPlan {
  $enabledEarlier=$known -and $enabled -lt $hour
  $run=$inWindow -and $enabledEarlier -and $slotKnown -and !$alreadyClaimed
  $next=$hour.AddHours($(if($oddHour){2}else{1}))
- $eligible=$hour.AddMinutes(2)
+ $eligible=$target.eligible
  $reason=if(!$known){
   'The host has not confirmed the scheduler enable boundary; process creation is not readiness evidence.'
  }elseif(!$inWindow){
@@ -44,6 +61,7 @@ function Get-NotchCareWallClockPlan {
   enabledHour=$(if($known){$EnabledHour}else{$null})
   slotId=$slotId
   slotClaimed=$(if($slotKnown){$alreadyClaimed}else{$null})
+  claimWindow=$(if($run){$target.claimWindow}else{$null})
   eligibleAt=$(if($run){$eligible.ToString('o')}else{$next.AddMinutes(2).ToString('o')})
   nextRunAt=$(if($run){$beijing.ToString('o')}else{$next.ToString('o')})
   # Two native 15-second polls plus presentation slack after eligibility.

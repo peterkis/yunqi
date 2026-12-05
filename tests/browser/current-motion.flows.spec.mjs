@@ -48,6 +48,13 @@ test('M1-d A reserves the wheel from first paint with zero layout shift and draw
     await page.goto('/yunqi/current');
     const reserved = page.locator('.current-loading .current-year-wheel');
     await expect(reserved).toBeVisible();
+    await expect(reserved).toHaveCSS('background-color', 'rgb(239, 237, 231)');
+    const factPlaceholders = page.locator('.current-loading__period .current-loading__block');
+    await expect(factPlaceholders).toHaveCount(2);
+    for (const placeholder of await factPlaceholders.all()) {
+      await expect(placeholder).toBeVisible();
+      await expect(placeholder).toHaveCSS('background-color', 'rgb(239, 237, 231)');
+    }
     await waitForAnimations(page);
     const before = await reserved.boundingBox();
     expect(before.width).toBe(fusionWheelSize);

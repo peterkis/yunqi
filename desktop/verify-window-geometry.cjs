@@ -41,9 +41,11 @@ async function checkNotchViewport(page) {
 
 // Executed in the WebView. DOM settlement follows the host commit acknowledgement;
 // the read-only owner-thread snapshot independently identifies the accepted frame.
-async function readSettledCare({ baselineEpoch, processId }) {
+async function readSettledCare({ baselineEpoch, processId, claimWindow }) {
   if (!Number.isSafeInteger(baselineEpoch) || baselineEpoch < 0 ||
-      !Number.isSafeInteger(processId) || processId <= 0) return false;
+      !Number.isSafeInteger(processId) || processId <= 0 ||
+      typeof claimWindow?.slotId !== 'string' || !Number.isSafeInteger(claimWindow.startsAtMs) ||
+      !Number.isSafeInteger(claimWindow.endsBeforeMs) || claimWindow.startsAtMs >= claimWindow.endsBeforeMs) return false;
   const notch = document.querySelector('.yqt-notch');
   function visibleCare() {
     const care = notch?.querySelector('.yqt-notch__care');
@@ -58,9 +60,18 @@ async function readSettledCare({ baselineEpoch, processId }) {
   }
   if (!visibleCare()) return false;
   const snapshot = await window.__TAURI_INTERNALS__.invoke('notch_care_snapshot');
-  const frame = snapshot?.frame;
-  if (snapshot?.processId !== processId || snapshot.claimed !== true || !snapshot.enabledHour ||
-      !Number.isSafeInteger(frame?.epoch) || frame.epoch <= baselineEpoch ||
+  if (snapshot?.processId !== processId || snapshot.claimed !== true || !snapshot.enabledHour) return false;
+  const { activeClaim, frame } = snapshot;
+  if (activeClaim?.slotId !== claimWindow.slotId || typeof activeClaim.localTime !== 'string') return false;
+  // The harness compares explicit +08:00 instants. The claim timestamp is the
+  // one captured by the owner at acceptance, independent of snapshot time.
+  const timestamp = /^(\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3])):[0-5]\d:[0-5]\d(?:\.\d{3})?\+08:00$/.exec(activeClaim.localTime);
+  if (timestamp?.[1] !== claimWindow.slotId) return false;
+  const claimedAtMs = Date.parse(activeClaim.localTime);
+  if (!Number.isSafeInteger(claimedAtMs) || claimedAtMs < claimWindow.startsAtMs ||
+      claimedAtMs >= claimWindow.endsBeforeMs) return false;
+
+  if (!Number.isSafeInteger(frame?.epoch) || frame.epoch <= baselineEpoch ||
       !Number.isSafeInteger(frame.sequence) || frame.sequence <= 0 ||
       frame.commit !== true || frame.settledCompact !== false ||
       frame.shape?.width !== 372 || frame.shape.height !== 36 || frame.shape.radius !== 18 ||
@@ -73,9 +84,11 @@ async function readSettledCare({ baselineEpoch, processId }) {
 
 async function confirmSettledCare(page, request) {
   const deadline = deadlineAfter(request.timeoutMs ?? SNAPSHOT_TIMEOUT_MS);
+  const { baselineEpoch, processId, claimWindow } = request;
   const snapshot = await readBeforeDeadline(deadline, 'Timed out confirming the native care frame', () =>
-    page.evaluate(readSettledCare, { baselineEpoch: request.baselineEpoch, processId: request.processId }));
-  if (!snapshot || snapshot.frame.epoch !== request.epoch || snapshot.frame.sequence !== request.sequence)
+    page.evaluate(readSettledCare, { baselineEpoch, processId, claimWindow }));
+  if (!snapshot || typeof request.claimLocalTime !== 'string' || snapshot.activeClaim?.localTime !== request.claimLocalTime ||
+      snapshot.frame.epoch !== request.epoch || snapshot.frame.sequence !== request.sequence)
     throw Error('The native care frame changed or began exiting during raster verification');
   return snapshot;
 }
@@ -107,9 +120,10 @@ function readCareSnapshot(page, timeoutMs = SNAPSHOT_TIMEOUT_MS) {
 // Await each read here; the same monotonic deadline also bounds a hung native invoke.
 async function captureSettledCare(page, request) {
   const deadline = deadlineAfter(request.timeoutMs);
+  const { baselineEpoch, processId, claimWindow } = request;
   for (;;) {
     const snapshot = await readBeforeDeadline(deadline, 'Timed out waiting for a fresh accepted native care frame', () =>
-      page.evaluate(readSettledCare, { baselineEpoch: request.baselineEpoch, processId: request.processId }));
+      page.evaluate(readSettledCare, { baselineEpoch, processId, claimWindow }));
     if (snapshot !== false) {
       if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot))
         throw Error('Invalid native terminal evidence');

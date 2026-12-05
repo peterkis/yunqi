@@ -13,11 +13,20 @@ function Plan([string]$now,[AllowNull()][string]$enabledHour='2026-12-04T10',[bo
 }
 $beforeEligibility=Plan '2026-12-04T13:00:00+08:00'
 Check ($beforeEligibility.status -eq 'RUN') 'an initial sample starts before the process can claim this shichen'
+$eleven=Plan '2026-12-04T11:01:00+08:00'
+$claimStart=[DateTimeOffset]::Parse('2026-12-04T11:02:00+08:00').ToUnixTimeMilliseconds()
+$claimEnd=[DateTimeOffset]::Parse('2026-12-04T11:08:00+08:00').ToUnixTimeMilliseconds()
+Check ($eleven.status -eq 'RUN' -and $eleven.claimWindow.slotId -eq '2026-12-04T11' -and
+ $eleven.claimWindow.startsAtMs -eq $claimStart -and $eleven.claimWindow.endsBeforeMs -eq $claimEnd) 'the plan sends the exact Beijing claim interval with an inclusive start and exclusive end'
+$fixtureTiming=Get-NotchCareHour ([DateTimeOffset]::Parse('2026-12-04T11:03:00+08:00'))
+Check ($fixtureTiming.claimWindow.slotId -eq '2026-12-04T11' -and $fixtureTiming.claimWindow.startsAtMs -eq $claimStart -and
+ $fixtureTiming.claimWindow.endsBeforeMs -eq $claimEnd) 'the deterministic acceptance uses the same window for its simulated clock'
 $repeatAfterSuccess=Plan '2026-12-04T13:04:00+08:00' '2026-12-04T12' $true
 Check ($repeatAfterSuccess.status -eq 'NOT_RUN' -and $repeatAfterSuccess.timeoutMs -eq 0) 'rerunning the same process after a successful 13:02 offer cannot wait for an already claimed slot'
 $repeatAfterRollback=Plan '2026-12-04T13:01:00+08:00' '2026-12-04T12' $true
 Check ($repeatAfterRollback.status -eq 'NOT_RUN' -and $repeatAfterRollback.timeoutMs -eq 0 -and
  $repeatAfterRollback.slotClaimed -eq $true -and $repeatAfterRollback.nextRunAt.StartsWith('2026-12-04T15:00:00')) 'a 13:03 claim survives a rollback to 12:59 and blocks admission at 13:01'
+Check ($null -eq $repeatAfterRollback.claimWindow) 'NOT_RUN carries no terminal acceptance window'
 foreach($unconfirmed in @($null,@{id='2026-12-03T13'; claimed=$false},@{id='2026-12-04T12'; claimed=$false},
  @{id='2026-12-04T13'; claimed='false'},@{id=@('2026-12-04T13'); claimed=$false})){
  $unconfirmedPlan=Get-NotchCareWallClockPlan -Now ([DateTimeOffset]::Parse('2026-12-04T13:01:00+08:00')) `
