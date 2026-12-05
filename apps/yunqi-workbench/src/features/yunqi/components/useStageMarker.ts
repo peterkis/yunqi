@@ -19,9 +19,20 @@ export function useStageMarker(currentStepIndex: number) {
       target.dataset.marked = 'true';
       return;
     }
-    const bounds = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting && entry.boundingClientRect.height > 0 && entry.rootBounds && entry.boundingClientRect.top >= entry.rootBounds.bottom) {
-        delete target.dataset.marked;
+    let active = true;
+    let latestCrossing = -Infinity;
+    function mark(entry: IntersectionObserverEntry, drawn: boolean) {
+      if (!active || !target || entry.boundingClientRect.height <= 0 || entry.time < latestCrossing) return;
+      // The two observer queues can arrive separately; geometry time owns the ink.
+      latestCrossing = entry.time;
+      if (drawn) target.dataset.marked = 'true';
+      else delete target.dataset.marked;
+    }
+    const bounds = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting && entry.rootBounds && entry.boundingClientRect.top >= entry.rootBounds.bottom) {
+          mark(entry, false);
+        }
       }
     }, { root });
     bounds.observe(target);
@@ -29,17 +40,21 @@ export function useStageMarker(currentStepIndex: number) {
     let entrance: IntersectionObserver | undefined;
     let height = -1;
     function observeReadingLine() {
-      if (!root || !target) return;
+      if (!active || !root || !target) return;
       const coveredTop = parseFloat(getComputedStyle(root).scrollPaddingTop) || 0;
       const readingHeight = root.clientHeight - coveredTop;
       if (height === readingHeight) return;
       height = readingHeight;
       entrance?.disconnect();
       // Percentage rootMargins are relative to width, even on the vertical axis.
-      entrance = new IntersectionObserver(([entry]) => {
-        if (entry.isIntersecting && entry.boundingClientRect.height > 0) target.dataset.marked = 'true';
+      const observer = new IntersectionObserver(entries => {
+        if (entrance !== observer) return;
+        for (const entry of entries) {
+          if (entry.isIntersecting) mark(entry, true);
+        }
       }, { root, rootMargin: `0px 0px -${height * 0.2}px 0px` });
-      entrance.observe(target);
+      entrance = observer;
+      observer.observe(target);
     }
     observeReadingLine();
     const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(observeReadingLine);
@@ -47,6 +62,7 @@ export function useStageMarker(currentStepIndex: number) {
     const tabs = new MutationObserver(observeReadingLine);
     if (root.parentElement) tabs.observe(root.parentElement, { attributes: true, attributeFilter: ['data-tabs-hidden'] });
     return () => {
+      active = false;
       bounds.disconnect();
       entrance?.disconnect();
       resize?.disconnect();

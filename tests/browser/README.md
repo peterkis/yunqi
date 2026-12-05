@@ -91,10 +91,10 @@ the installed-browser run separately. CI keeps its default bundled Chromium.
 | Invalid year | Malformed/unsupported years send no business query; a valid selection recovers |
 | Specified time | Submit-only; required input; explicit POST and minute/second normalization; pending/duplicate prevention; dirty-result hiding; sanitized error/retry and real unsupported-year recovery |
 | Birth | Segmented numeric date/optional styled known time; no native date/radio inputs; submitted summary, edit/year focus and clear/expand; single-candidate metadata and all boundary candidates with canonical intervals; symmetric annual/period readings; edits hide old results; shell primary switches from 查看对照 to 同时测评体质 |
-| Constitution | Male/female questionnaire entry cards and three expandable entry notes; merged current/birth context and nine-dimension progress, shared-item counts and all current memberships; inline sex-change confirmation/count, cancel/Esc focus restore and direct zero-answer change in both themes; no native date/radio inputs; one question per screen, 26 applicable answers, keys 1–5, focus-only arrows, previous question, reduced motion; accent question header and degree dots; automatic scoring after the last answer and manual retry on a scoring error; nine dimensions and parallel context; sex-change/end clearing |
+| Constitution | Male/female questionnaire entry cards and two expandable entry notes; merged current/birth context and nine-dimension progress, shared-item counts and all current memberships; inline sex-change confirmation/count, cancel/Esc focus restore and direct zero-answer change in both themes; no native date/radio inputs; one question per screen, 26 applicable answers, keys 1–5, focus-only arrows, previous question, reduced motion; sampled magnetic backdrop travel and vertical question entry, staggered hover pulses, 300ms confirmation and physical pointer movement after question changes; automatic scoring after the last answer and manual retry on a scoring error; nine dimensions and parallel context; sex-change/end clearing |
 | Same-page assessment | Lazy single questionnaire, no nested forms/current re-query, response snapshot, shared answer controls with standalone assessment, end/reopen/reset and stale response isolation |
 | Answer controls | Previous and End share a 44px row beneath the choices. At 400px light and 320px dark, opening and cancelling confirmation preserves the geometry of the row, choices and notes. Checks cover Escape, focus restoration, keyboard confirmation and all three motion modes. |
-| Result/actions (D3/F5) | Real scoring responses for 1/2/6/7 biased matches in standalone and birth sessions at 400×640; one-line 30px title without ellipsis, scored mixed-type chips, tied maxima emphasized together, expandable scoring criteria, programmatic title focus without an outline, right-aligned tendency chips; descending score order, 52px / track / 36px rows with 8px bars and 30/40 ticks; three full-width context rows with separately labelled Dahan candidates; no sex-change eyebrow, one readonly version disclosure, original API explanation/boundary; pinned actions and content → actions → footer order, axe scans |
+| Result/actions (D3/F5) | Real scoring responses for 1/2/6/7 biased matches in standalone and birth sessions at 400×640; one-line 30px title without ellipsis, scored mixed-type chips, tied maxima emphasized together, expandable scoring criteria, programmatic title focus without an outline, right-aligned tendency chips; descending score order, 52px / track / 36px rows with 8px bars and 30/40 ticks, and left-aligned balanced note; aligned context columns and inline dots with separately labelled Dahan candidates; no sex-change eyebrow, snapshot disclosure; pinned actions and content → actions → footer order, axe scans |
 | Navigation | Three segments with `aria-current`; deterministic drill-down return; no-query inquiry and not-found; skip link and keyboard scrolling; collapse/expand focus, draft/scroll retention, no summary fetch |
 | Foundations and oracles | Common-font requests, on-demand complete local fonts and rendered common/rare glyphs in both families; token measurements in both themes; type-scale rejection cases; root `pnpm test` runs four synthetic layout-fixture regressions |
 | Craft (D5) | Tabular API times, date fields, year selector, answer progress and scores; narrow display separators with original book-title dots retained; quote-start trimming when supported; mouse/Tab theme focus in both themes; 140ms ease-out motion and zero reduced-motion transitions; DEV host background (production CSS exclusion runs with the Workbench build) |
@@ -197,7 +197,7 @@ F4's `constitution-questions` and birth-linked `birth-assessment` capture questi
 with five retained answers in every panel project, including 400×860,
 1366×768 and 1920×1080. They check the merged two-column context, nine progress
 cells, 48px options with five 7px degree dots, the question-only accent header
-and ≥4.5:1 header contrast. Two theme flows exercise the 160ms digit advance:
+and ≥4.5:1 header contrast. Two theme flows exercise the 300ms digit advance:
 the new question receives focus with no outline, while Tab to an option keeps
 its 2px ring. Calculation/version details follow the form beside the source
 disclosure; the keyboard traversal assertions follow this new order.
@@ -281,17 +281,26 @@ return and browser Back/Forward, checks session-only scope restoration, and
 clicks the edges of the 40px clear/replace confirmations. `outgoing-action`
 compares the actual fixed-action pixels during slide returns and ordinary tab
 switches. `theme-reversal` verifies both directions and repeated changes from
-the currently visible circle; unchanged far-field pixels must not flash the
-already committed palette. `retained-visual` observes actual clone operations
+the currently visible circle. It compares actual pixels inside and outside a
+running dark expansion and checks that rapid reversals preserve untouched
+paint. `retained-visual` observes actual clone operations
 to reject copying hidden session bodies, while checking that the live retained
 input and answer state remains intact. These controlled-frame comparisons are
 separate from unpaused performance measurements.
 
-Every axe call uses `scanAccessibility`, which waits for fonts and observes
-`document.getAnimations()` until every remaining effect is finished (or none
-remain), with a 5-second timeout. It does not finish, cancel or disable effects;
-non-converging motion fails the wait. The same WCAG tags and scan assertions run
-after convergence in all motion modes and visual projects.
+Accessibility scans wait for fonts and use the shared animation gate before
+running axe. The gate observes `document.getAnimations()` with the existing
+5-second timeout. Finite effects must finish; only approved infinite
+`CSSAnimation` loops on their exact targets are excluded from that completion wait.
+These are the marked Current page loops and the 3.4-second SVG wave in a visible,
+standard-motion return-to-top button. The return-to-top flow checks the wave,
+water position, hover and input interruption directly.
+`expectFusionLoops` independently checks their approved names, durations,
+tokens, mode ownership and running/paused lifecycle state; forced colors must
+remove those decorative animations. Unmarked, unknown or non-converging finite
+effects still fail. The gate never finishes, cancels or disables effects.
+The same WCAG tags and scan assertions run after finite effects converge in
+all motion modes and visual projects.
 
 M1-b adds four shared motion flows (also run with the transition API removed):
 indicator/button alignment within 1px after selection and a 360px resize; mouse
@@ -413,3 +422,9 @@ handles without changing the production shadow mode. The paused boundary /
 pixel oracles are functional diagnostics. They do not measure unpaused native
 frame cost or establish a performance improvement. The new files add no retries
 or accessibility exclusions.
+
+### 当下运气黄金融合（2026-12-03）
+
+current-atmosphere.flows.spec.mjs 覆盖固定 1.0× 幅度、全年和当步数据、双环进度、真实时辰天光、悬停胶囊、键盘速读、关联卡片及休眠。业务数据使用真实 Service 响应。比例边界注入和合成焦点事件记录各自验证范围。
+
+waitForAnimations 等待有限动画完成。fusion-motion-helpers.mjs 独立校验当下页 CSS 循环的名称、所有权、无限迭代、令牌和播放状态。微轨与进度点按 120s 和 2.8s 校验，年度卡四层弥散场按 10s、12.6s、9.4s 和 10s 校验。未知无限或暂停动画仍失败。

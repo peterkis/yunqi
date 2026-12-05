@@ -60,10 +60,12 @@ Rust 历法依赖固定为 `tyme4rs 1.5.1`，原实现使用同一作者的 `tym
 | --- | --- |
 | 核心运气与教学规则 | [YQ-MVP-RULES-1.1.0](rules/PHASE1_IMPLEMENTATION_RULES_V1_1.md) · [YQ-LEARNING-RULES-1.3.0](rules/LEARNING_RULES_V1_3.md) |
 | 体质与经典阅读 | [YQ-CONSTITUTION-1.0.0](rules/CONSTITUTION-GBT46939-2025.md) · [YQ-CLASSICAL-READING-1.1.0](rules/CLASSICAL_READING_V1_1.md) |
-| 业务 API | [YQ-API-CONTRACT-1.5.0](docs/contracts/YQ-API-CONTRACT-1.5.0.md)，OpenAPI 文档 1.7.0 / 规范 3.1.0 |
-| TypeScript 工程包 | Domain 1.5.0、Service 2.5.0、Contracts / Client 1.5.0 |
+| 业务 API | [YQ-API-CONTRACT-1.6.0](docs/contracts/YQ-API-CONTRACT-1.6.0.md)，OpenAPI 文档 1.8.0 / 规范 3.1.0 |
+| TypeScript 工程包 | `@yunqi/domain@2.0.0`、`@yunqi/service@3.0.0`、`@yunqi/contracts@2.0.0`、`@yunqi/client@2.0.0` |
 
-十项公开业务 API 保留原路径、请求与响应结构。学习与量表的七个端点使用 `Cache-Control: no-store`。桌面和浏览器工作台均由 `@yunqi/client` 使用公开 DTO 搭配相应传输方式，展示组件不自行拼装 API、重算历法或定义 DTO。[契约与请求格式](packages/yunqi-service/README.md) · [客户端边界](docs/agents/api-contracts.md) · [工作台约束](docs/agents/workbench.md)
+契约 1.6.0 移除了 `POST /api/v1/constitution/assess` 成功响应中的 `data.boundaryNote`。1.5.0 的响应 schema 将该字段列为必填，会拒绝新版成功响应。升级时需同步更新 DTO 类型和运行时校验 schema，并移除对该字段的读取。[1.6.0 迁移说明](docs/contracts/YQ-API-CONTRACT-1.6.0.md)
+
+学习与量表的七个端点使用 `Cache-Control: no-store`。桌面和浏览器工作台均由 `@yunqi/client` 使用公开 DTO 搭配相应传输方式，展示组件不自行拼装 API、重算历法或定义 DTO。[契约与请求格式](packages/yunqi-service/README.md) · [客户端边界](docs/agents/api-contracts.md) · [工作台约束](docs/agents/workbench.md)
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |

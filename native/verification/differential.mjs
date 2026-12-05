@@ -10,7 +10,7 @@ import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { runCases, FIXED_NOW } from './cases.mjs';
-import { withYearElapsedRatio } from './annual-progress-oracle.mjs';
+import { currentContractBody } from './current-contract-oracle.mjs';
 
 const [, , original, program, ...flags] = process.argv;
 if (!original || !program) throw new Error('Expected original-worktree and yunqi-probe or --capture <new-file>');
@@ -34,7 +34,7 @@ if (contract.openapi !== '3.1.0' || contract['x-yunqi-contract-id'] !== 'YQ-API-
   throw new Error('Unexpected OpenAPI contract');
 }
 const currentContract = parse(await readFile(new URL('../../packages/yunqi-service/openapi/yunqi-service.openapi.yaml', import.meta.url), 'utf8'));
-if (currentContract['x-yunqi-contract-id'] !== 'YQ-API-CONTRACT-1.5.0') throw new Error('Unexpected current contract');
+if (currentContract['x-yunqi-contract-id'] !== 'YQ-API-CONTRACT-1.6.0') throw new Error('Unexpected current contract');
 function makeSchemaValidator(contract) {
   const schemaRoot = 'https://yunqi.local/rust-parity-contract.json';
   const ajv = new Ajv2020({ strict: false, allErrors: true });
@@ -119,7 +119,8 @@ async function check(label, request, golden) {
     const schemaError = validateNative(request, actual);
     rustSchemaChecks++;
     if (schemaError) rustSchemaFailures++;
-    const diff = firstDifference(withYearElapsedRatio(expected), actual) ?? (schemaError && { path: 'schema', actual: schemaError });
+    const upgraded = { ...expected, body: currentContractBody(request.path, expected.body) };
+    const diff = firstDifference(upgraded, actual) ?? (schemaError && { path: 'schema', actual: schemaError });
     if (diff) {
       count.mismatches++;
       mismatches++;

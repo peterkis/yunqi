@@ -32,7 +32,7 @@ export const ConstitutionAssessmentDtoSchema = Type.Object({
     label: Type.String(),
   }, Closed), { minItems: 9, maxItems: 9 }),
   matchedTypes: Type.Array(Type.String()), tendencyTypes: Type.Array(Type.String()),
-  summary: Type.String(), boundaryNote: Type.String(),
+  summary: Type.String(),
 }, { ...Closed, $id: 'ConstitutionAssessmentDto' });
 
 export const QuestionnaireSuccessSchema = Type.Object({

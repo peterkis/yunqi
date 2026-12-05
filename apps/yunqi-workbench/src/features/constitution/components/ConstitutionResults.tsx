@@ -1,9 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Info } from 'lucide-react';
+import { Info, Scale } from 'lucide-react';
 import { useSessionVisible } from '../../../components/layout/SessionVisibility';
 import { RelationChip } from '../../../components/design/RelationChip';
 import { InlineText } from '../../../components/design/InlineText';
-import { MoreRowSummary } from '../../../components/design/MoreRow';
 import { ElementDot } from '../../../components/design/ElementDot';
 import { SegmentedText } from '../../../components/design/SegmentedText';
 import type { ConstitutionAssessmentViewModel, ConstitutionContextViewModel } from '../presentation/map-constitution';
@@ -75,11 +74,32 @@ export function ConstitutionResults({ assessment, context, children, reveal = fa
             </div>;
           })}
         </div> : null}
-        <div id={standardsId} data-disclosure-panel="" hidden={!standardsOpen} inert={!standardsOpen}>
-          <div className="constitution-standards constitution-meta num">
-            <p>转化分 = 100 ×（原始分 − 条目数）÷（4 × 条目数）</p>
-            <p>偏颇质：转化分 ≥40 为“是”，≥30 且 &lt;40 为“倾向是”。</p>
-            <p>平和质本类须 ≥60。在此前提下，其余均 &lt;30 为“是”；其余均 &lt;40 且未达前项为“基本是”。</p>
+        <div id={standardsId} className="constitution-standards-panel" data-disclosure-panel="" hidden={!standardsOpen} inert={!standardsOpen}>
+          <div className="constitution-standards">
+            <div>
+              <h5>偏颇质判定阈值</h5>
+              <dl className="constitution-standards__bands">
+                <div><dt className="num">&lt;30</dt><dd>未达标</dd></div>
+                <div data-band="tendency"><dt className="num">≥30 且 &lt;40</dt><dd>倾向是</dd></div>
+                <div data-band="match"><dt className="num">≥40</dt><dd>判为是</dd></div>
+              </dl>
+            </div>
+            <div className="constitution-standards__row">
+              <Scale className="constitution-standards__mark" aria-hidden="true" />
+              <div>
+                <h5>平和质标准</h5>
+                <p>本类 ≥60 时，其余八项均 &lt;30 为“是”，均 &lt;40 且未达前项为“基本是”。</p>
+              </div>
+            </div>
+            <div className="constitution-standards__row">
+              <span className="constitution-standards__mark constitution-standards__formula-mark" aria-hidden="true">ƒx</span>
+              <div>
+                <h5>转化分公式</h5>
+                <p className="constitution-standards__formula num">
+                  <span>100 × (原始分 − 条目数)</span>{' '}<span>÷ (4 × 条目数)</span>
+                </p>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -124,10 +144,7 @@ export function ConstitutionResults({ assessment, context, children, reveal = fa
         </dl>
         <p className="constitution-meta">体质、先天、当下三者并列供医师综合判断，系统不自动辨证、不给方药。</p>
       </section>
-      <div className="constitution-notes">
-        <details className="constitution-disclosure"><MoreRowSummary>判定说明与边界</MoreRowSummary><p>{assessment.summary}</p><p>{assessment.boundaryNote}</p><p>九项分别判定，可同时符合多质或倾向。兼夹标签分值取整，分数条保留一位小数，判定采用未取整分数。</p></details>
-        {children}
-      </div>
+      {children && <div className="constitution-notes">{children}</div>}
     </section>
   );
 }

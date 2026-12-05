@@ -91,7 +91,7 @@ for (const state of cases) {
         await expect(watermark).toHaveCSS('stroke-width', '2px');
       }
       const notes = page.locator('.constitution-notes > details > summary');
-      await expect(notes).toHaveCount(3);
+      await expect(notes).toHaveText(['量表来源与适用说明', '本次对照快照与候选区间']);
       const layout = await page.locator('.constitution-session[data-entry]').evaluate(session => {
         const main = session.closest('main');
         const cards = session.querySelector('.constitution-sex [role="radiogroup"]').getBoundingClientRect();
@@ -307,7 +307,8 @@ for (const state of cases) {
       const scrolled = await expectPanelLayout(page);
       expect(scrolled.header).toEqual(panelLayout.header);
       expect(scrolled.navigation).toEqual(panelLayout.navigation);
-      expect(scrolled.footer).toEqual(panelLayout.footer);
+      expect(scrolled.footerHidden).toBe(true);
+      expect(scrolled.main.bottom).toBe(scrolled.panel.bottom);
       await screenshot(page, testInfo, 'current-min-height-scrolled');
       await main.evaluate(content => { content.scrollTop = 0; });
     }
@@ -321,7 +322,9 @@ for (const state of cases) {
       await expect(destroy).toHaveCount(state.questionnaire ? 1 : 0);
       if (state.questionnaire) await expect(destroy).toHaveClass(/ds-button--secondary/);
       await expect(page.locator('footer.constitution-session-footer')).toHaveCount(state.questionnaire ? 0 : 1);
-      await expectConstitutionDisclosures(page, testInfo, Boolean(state.constitutionResult));
+      await expectConstitutionDisclosures(page, testInfo, {
+        result: Boolean(state.constitutionResult), snapshot: 'present', birthCandidates: state.birthAssessment ? 1 : 0,
+      });
     }
     if (state.name.startsWith('birth') || state.name.startsWith('constitution')) {
       for (const primary of await page.locator('.ds-button--primary').all()) {
@@ -334,8 +337,13 @@ for (const state of cases) {
         const main = page.getByRole('main');
         const scrollTop = await main.evaluate(content => content.scrollTop);
         await main.evaluate(content => { content.scrollTop = content.scrollHeight; });
-        expect(await actions.boundingBox()).toEqual(bounds);
         await expect(actions).toBeInViewport({ ratio: 1 });
+        expect(await actions.boundingBox()).toMatchObject({ x: bounds.x, width: bounds.width, height: bounds.height });
+        await expect.poll(() => actions.evaluate(element => {
+          const footer = element.nextElementSibling;
+          const footerSpace = footer.hasAttribute('inert') ? 0 : footer.getBoundingClientRect().height;
+          return element.parentElement.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom - footerSpace;
+        })).toBeCloseTo(0, 0);
         await main.evaluate((content, top) => { content.scrollTop = top; }, scrollTop);
         expect(await actions.evaluate(element => element.previousElementSibling.matches('.panel-shell__content') && element.nextElementSibling.matches('.panel-shell__footer'))).toBe(true);
       }

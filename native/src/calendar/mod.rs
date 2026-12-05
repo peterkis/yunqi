@@ -149,6 +149,11 @@ pub fn format_time(time: YunQiCalendarTime) -> Value {
            "offset":"+08:00","calendarTimeStandard":"BeijingStandardTime+08:00"})
 }
 
+/// Read the canonical Beijing clock without performing a YunQi calculation.
+pub fn clock_local_time(epoch_ms: i64) -> String {
+    YunQiCalendarTime::from_clock_epoch(epoch_ms).iso()
+}
+
 fn digits(input: &[u8]) -> Option<u32> {
     input.iter().try_fold(0_u32, |n, &c| {
         c.is_ascii_digit().then(|| n * 10 + u32::from(c - b'0'))

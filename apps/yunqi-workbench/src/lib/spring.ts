@@ -1,6 +1,8 @@
 export interface SpringAxis { value: number; velocity: number }
 
-export function stepSpring(axis: SpringAxis, target: number, stiffness: number, damping: number, elapsed: number) {
+const pixelRest = { distance: 0.05, speed: 0.5 };
+
+export function stepSpring(axis: SpringAxis, target: number, stiffness: number, damping: number, elapsed: number, rest = pixelRest) {
   // Integrate elapsed wall time in stable substeps (at most 60). A suspended
   // WebView should resume at the endpoint instead of replaying stale movement.
   if (elapsed > 0.25) {
@@ -15,9 +17,8 @@ export function stepSpring(axis: SpringAxis, target: number, stiffness: number, 
     axis.velocity += ((target - axis.value) * stiffness - axis.velocity * damping) * step;
     axis.value += axis.velocity * step;
   }
-  // Once both the remaining distance and velocity are subpixel, paint the exact
-  // endpoint. A long, invisible spring tail would keep scheduling frames.
-  if (Math.abs(axis.value - target) >= 0.05 || Math.abs(axis.velocity) >= 0.5) return false;
+  // Paint the exact endpoint after distance and speed fall below their useful precision.
+  if (Math.abs(axis.value - target) >= rest.distance || Math.abs(axis.velocity) >= rest.speed) return false;
   axis.value = target;
   axis.velocity = 0;
   return true;

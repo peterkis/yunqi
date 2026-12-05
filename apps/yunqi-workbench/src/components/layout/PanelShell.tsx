@@ -3,7 +3,6 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Moon, Sun } from 'lucide-react';
 import { getPanelRoute, navigationItems } from '../../app/routes';
 import { PanelNavigation } from '../../app/PanelNavigation';
-import { BackToTop } from './BackToTop';
 import { attachScrollHeader } from '../../lib/scroll-header';
 import { attachScrollTabs } from '../../lib/scroll-tabs';
 import { attachDisclosureScroll } from '../../lib/disclosure-scroll';
@@ -14,12 +13,15 @@ import { motionMilliseconds } from '../../lib/motion';
 import { Button } from '../design/Button';
 import type { SetNotchFrame } from '../../lib/notch-geometry';
 import { NotchIsland } from './NotchIsland';
+import type { DesktopNotchCare } from './useNotchCare';
 import { PanelHeader } from '../design/PanelHeader';
 import { SegmentedNav } from '../design/SegmentedNav';
 import { PanelSummaryContext } from './PanelSummary';
 import { PanelViewContext, type PanelViewOptions } from './PanelView';
+import { PanelExpanded } from './SessionVisibility';
 import { WindowPinButton, type WindowPin } from './WindowPinButton';
 import { DesktopUpdateNotice, type DesktopUpdates } from './DesktopUpdateNotice';
+import { BackToTop } from './BackToTop';
 
 export interface PanelHostMotionHooks {
   readonly pin?: WindowPin;
@@ -27,6 +29,7 @@ export interface PanelHostMotionHooks {
   readonly onBeforeCollapse?: () => void | Promise<void>;
   readonly onAfterExpand?: () => void | Promise<void>;
   readonly onNotchFrame?: SetNotchFrame;
+  readonly notchCare?: DesktopNotchCare;
   readonly onTitleDrag?: () => void;
   readonly onResizeHeight?: (step?: -1 | 1) => Promise<void>;
 }
@@ -40,8 +43,8 @@ export function PanelShell(props: PanelShellProps) {
   return <PanelNavigation><PanelFrame {...props} /></PanelNavigation>;
 }
 
-function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotchFrame, onTitleDrag, onResizeHeight, pin, updates }: PanelShellProps) {
-  const { pathname, state } = useLocation();
+function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotchFrame, notchCare, onTitleDrag, onResizeHeight, pin, updates }: PanelShellProps) {
+  const { key, pathname, state } = useLocation();
   const navigate = useNavigate();
   const route = getPanelRoute(pathname, state);
   const { theme, toggleTheme } = useTheme();
@@ -52,7 +55,7 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
   const shellRef = useRef<HTMLDivElement>(null);
   const [summary, setSummary] = useState<PanelSummaryViewModel>();
   const [view, setView] = useState<PanelViewOptions>();
-  const title = view?.drilldown?.title ?? route.title;
+  const title = view?.title ?? view?.drilldown?.title ?? route.title;
   const viewActions = view?.actions ?? actions;
   const mainRef = useRef<HTMLElement>(null);
   const navigationRef = useRef<HTMLDivElement>(null);
@@ -143,7 +146,7 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
       <div className={`panel-viewport${collapsed ? ' panel-viewport--collapsed' : ''}`} data-panel-phase={phase}>
         {hostError && !collapsed && <span role="alert">窗口调整失败，请重试</span>}
         {collapsed && <NotchIsland summary={summary} buttonRef={expandRef} onRestore={expand}
-          onFrame={onNotchFrame} restoring={phase === 'notch-exit'} restoreFailed={hostError} />}
+          onFrame={onNotchFrame} notchCare={notchCare} restoring={phase === 'notch-exit'} restoreFailed={hostError} />}
         {/* Keep the route mounted so collapsing cannot destroy local form state. */}
         <div className="panel-shell jade-surface" id="yunqi-panel" data-route={route.id} ref={shellRef} hidden={collapsed}>
           <a className="panel-shell__skip-link" href="#workbench-content" onClick={() => mainRef.current?.focus()}>跳至主要内容</a>
@@ -166,8 +169,8 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
                 </div>
               : secondaryHeader}
           </div>
-          <main className="panel-shell__content" id="workbench-content" ref={mainRef} tabIndex={0} aria-label={title}>{children}</main>
-          {viewActions && <div className="panel-shell__actions">{viewActions}</div>}
+          <main className="panel-shell__content" id="workbench-content" ref={mainRef} tabIndex={0} aria-label={title}><PanelExpanded.Provider value={phase === 'expanded'}>{children}</PanelExpanded.Provider></main>
+          {viewActions && <div className="panel-shell__actions"><PanelExpanded.Provider value={phase === 'expanded'}>{viewActions}</PanelExpanded.Provider></div>}
           {updates && <DesktopUpdateNotice updates={updates} />}
           <footer className="panel-shell__footer">
             <span className="panel-shell__byline">
@@ -175,8 +178,8 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
               <span>联合研发</span>
             </span>
             <span className="num">© 2026-2027</span>
-            {phase === 'expanded' && <BackToTop key={pathname} contentRef={mainRef} />}
           </footer>
+          {phase === 'expanded' && <BackToTop key={key} contentRef={mainRef} />}
           {onResizeHeight && phase === 'expanded' && <button className="panel-height-grip" type="button"
             aria-label="调整窗口高度" title="拖动底边调高，或使用上下方向键"
             onPointerDown={event => {

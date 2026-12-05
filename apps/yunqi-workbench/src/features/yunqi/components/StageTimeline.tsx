@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { memo, useEffect, useId, useState, type Ref } from 'react';
 import { Button } from '../../../components/design/Button';
 import type { MovementViewModel } from '../presentation/map-learning';
 import type { CurrentSixQiStageTuple } from '../presentation/view-model';
@@ -10,9 +10,19 @@ export type StageTimelineProps = { readonly currentStepIndex: number } & (
   | { readonly kind: 'movement'; readonly steps: readonly MovementViewModel[] }
 );
 
-export function StageTimeline({ currentStepIndex, steps, kind }: StageTimelineProps) {
-  const marker = useStageMarker(currentStepIndex);
-  const timelineId = `${kind === 'qi' ? 'sixqi' : 'movement'}-timeline-${useId()}`;
+export function StageTimeline(props: StageTimelineProps) {
+  const marker = useStageMarker(props.currentStepIndex);
+  const timelineId = `${props.kind === 'qi' ? 'sixqi' : 'movement'}-timeline-${useId()}`;
+  // The marker observes visibility; unchanged rows retain their reading state.
+  return <StageTimelineBody {...props} marker={marker} timelineId={timelineId} />;
+}
+
+type StageTimelineBodyProps = StageTimelineProps & {
+  readonly marker: Ref<HTMLHeadingElement>;
+  readonly timelineId: string;
+};
+
+const StageTimelineBody = memo(function StageTimelineBody({ currentStepIndex, steps, kind, marker, timelineId }: StageTimelineBodyProps) {
   const rootId = (index: number) => `${timelineId}-step-${index}`;
   const [expandedSteps, setExpandedSteps] = useState<
     ReadonlySet<number>
@@ -77,4 +87,4 @@ export function StageTimeline({ currentStepIndex, steps, kind }: StageTimelinePr
       </footer>}
     </section>
   );
-}
+});

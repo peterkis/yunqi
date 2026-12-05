@@ -1,5 +1,6 @@
 import { test, expect, loadCurrent, waitForAnimations } from './fixtures.mjs';
 import { fillBirthDate } from './birth-helpers.mjs';
+import { ambientLoopRules, expectFusionLoops } from './fusion-motion-helpers.mjs';
 
 // Geometry and state use the real page immediately before capture. Pixels use
 // the production fallback and optimized pictures in this same browser run.
@@ -79,6 +80,24 @@ async function installPaintProbe(page, mode) {
     });
     const probe = window.outgoingLayoutProbe = { held: null, armTime: null, frames: [], source: null,
       mode, nativeSupportsHidden, supportChecks };
+    const controlledDecorations = new Set();
+    probe.holdDecorations = () => {
+      const nodes = document.querySelectorAll('.panel-back-to-top__wave, .fusion-annual-aura > .fusion-loop');
+      for (const node of nodes) {
+        for (const animation of node.getAnimations()) {
+          if (!(animation instanceof CSSAnimation) || animation.effect.getTiming().iterations !== Infinity) continue;
+          if (animation.playState !== 'running' && !controlledDecorations.has(animation)) continue;
+          animation.pause();
+          animation.currentTime = Number(animation.effect.getTiming().duration) / 4;
+          controlledDecorations.add(animation);
+        }
+      }
+      return controlledDecorations.size > 0;
+    };
+    probe.releaseDecorations = () => {
+      for (const animation of controlledDecorations) if (animation.playState === 'paused') animation.play();
+      controlledDecorations.clear();
+    };
     probe.liveControls = () => {
       const root = document.querySelector('.theme-root');
       const controls = [...root.querySelectorAll('input, textarea, select, details, canvas')]
@@ -167,6 +186,7 @@ async function installPaintProbe(page, mode) {
       Element.prototype.attachShadow = attach;
       CSS.supports = supports;
       if (probe.held?.animation.playState === 'paused') probe.held.animation.play();
+      probe.releaseDecorations();
     };
   }, mode);
   if (mode !== 'immediate') {
@@ -213,9 +233,95 @@ async function expectLiveControlsUnchanged(page, testInfo, label, before) {
   expect(after, 'Decorative capture preserves all real live control state').toEqual(before);
 }
 
-async function expectCompleteOldPaint(page, motionMode, testInfo, name, comparison) {
+async function settlePartialDisclosureScrollPaint(page, testInfo, comparison, timeline, native, time, opening) {
+  const nativeFrame = () => Promise.all([...native].sort((a, b) => a.name.localeCompare(b.name)).map(async animation => ({
+    name: animation.name,
+    currentTime: (await timeline.send('Animation.getCurrentTime', { id: animation.id })).currentTime,
+  })));
+  const inspect = finish => {
+    const main = document.querySelector('main');
+    const shell = main?.parentElement;
+    const backToTop = shell?.querySelector(':scope > .panel-back-to-top');
+    const footer = shell?.querySelector(':scope > .panel-shell__footer');
+    const details = main?.querySelector('.current-all-stages');
+    const chevron = details?.querySelector(':scope > summary .current-more__chevron');
+    if (!main || !shell || !backToTop || !footer || !details || !chevron) {
+      throw new Error('The partial-disclosure paint precondition requires its real scroll controls');
+    }
+    const box = node => {
+      const value = node.getBoundingClientRect();
+      return { x: value.x, y: value.y, width: value.width, height: value.height };
+    };
+    const detailStyle = getComputedStyle(details, '::details-content');
+    const chevronStyle = getComputedStyle(chevron);
+    const state = {
+      controller: {
+        visible: backToTop.hasAttribute('data-visible'), inert: backToTop.hasAttribute('inert'),
+        highWater: backToTop.hasAttribute('data-high-water'), returning: backToTop.hasAttribute('data-returning'),
+        waterOffset: backToTop.style.getPropertyValue('--water-offset'),
+        footerHidden: shell.hasAttribute('data-footer-hidden'), footerInert: footer.hasAttribute('inert'),
+        headerGlass: shell.hasAttribute('data-header-glass'), clearance: main.hasAttribute('data-back-to-top-clearance'),
+        scrollTop: main.scrollTop, scrollHeight: main.scrollHeight, clientHeight: main.clientHeight,
+      },
+      disclosure: { height: parseFloat(detailStyle.blockSize), opacity: parseFloat(detailStyle.opacity),
+        actualHeight: details.getBoundingClientRect().height },
+      chevron: { transform: chevronStyle.transform, opacity: chevronStyle.opacity, color: chevronStyle.color, box: box(chevron) },
+    };
+    const transitions = document.getAnimations().filter(animation => animation instanceof CSSTransition &&
+      animation.effect?.target instanceof Element &&
+      (backToTop.contains(animation.effect.target) || animation.effect.target === footer));
+    const describe = animation => ({
+      target: animation.effect.target === footer ? 'footer' : animation.effect.target.getAttribute('class'),
+      property: animation.transitionProperty, currentTime: animation.currentTime,
+      endTime: animation.effect.getComputedTiming().endTime, playState: animation.playState,
+    });
+    const before = transitions.map(describe);
+    const pending = transitions.filter(animation => animation.playState !== 'finished');
+    if (finish) {
+      if (pending.some(animation => !Number.isFinite(animation.effect.getComputedTiming().endTime))) {
+        throw new Error('A scroll-decoration transition has no finite completion time');
+      }
+      // Settle only scroll decorations; the native disclosure and its chevron stay at the sampled frame.
+      for (const animation of pending) animation.finish();
+    }
+    return { ...state, transitions: before, completed: finish ? pending.map(describe) : [] };
+  };
+  // Scroll and focus can enqueue controller work independently of the paused document timeline.
+  await twoFrames(page);
+  const nativeBefore = await nativeFrame();
+  const before = await page.evaluate(inspect, true);
+  await twoFrames(page);
+  const after = await page.evaluate(inspect, false);
+  const nativeAfter = await nativeFrame();
+  await testInfo.attach(comparison.mode + '-opening-disclosure-scroll-paint', {
+    body: JSON.stringify({ requestedTime: time, nativeBefore, nativeAfter, before, after }, null, 2),
+    contentType: 'application/json',
+  });
+  expect(before.controller.visible).toBe(true);
+  expect(before.controller.footerHidden).toBe(true);
+  expect(after.transitions.filter(animation => animation.playState !== 'finished'),
+    'No new or unfinished scroll-decoration transition remains after the precondition').toEqual([]);
+  for (const animation of before.completed) {
+    expect(animation.playState).toBe('finished');
+    expect(animation.currentTime).toBeCloseTo(animation.endTime, 6);
+  }
+  expect(after.controller, 'Settling paint does not change the final scroll controller state').toEqual(before.controller);
+  expect(before.disclosure).toEqual(opening);
+  expect(after.disclosure).toEqual(before.disclosure);
+  expect(after.chevron).toEqual(before.chevron);
+  expect(nativeAfter, 'The native disclosure stays at the original partial frame').toEqual(nativeBefore);
+  for (const animation of nativeAfter) expect(animation.currentTime).toBeCloseTo(time, 6);
+  const key = 'opening-disclosure-scroll-controller';
+  if (comparison.mode === 'fallback') comparison.references.set(key, after.controller);
+  else expect(after.controller, 'Both capture paths have identical final controller inputs').toEqual(comparison.references.get(key));
+}
+
+async function expectCompleteOldPaint(page, motionMode, testInfo, name, comparison, prepareCapture) {
   const label = `${comparison.mode}-${name}`;
   await focusThemeWithoutScrolling(page);
+  // Sample the same phase of the live decorations in both pixel-exact captures.
+  if (await page.evaluate(() => window.outgoingLayoutProbe.holdDecorations())) await twoFrames(page);
+  if (prepareCapture) await prepareCapture();
   const { source, liveControlsBefore } = await page.evaluate(() => ({
     source: window.outgoingLayoutProbe.capture(),
     liveControlsBefore: window.outgoingLayoutProbe.liveControls(),
@@ -244,6 +350,7 @@ async function expectCompleteOldPaint(page, motionMode, testInfo, name, comparis
     nativeSupportsHidden: window.outgoingLayoutProbe.nativeSupportsHidden, checks: window.outgoingLayoutProbe.supportChecks }));
   await testInfo.attach(`${label}-frames`, { body: JSON.stringify({ source, frames, capability }, null, 2), contentType: 'application/json' });
   const outgoing = await page.screenshot({ clip: source.clip, scale: 'css', animations: 'allow' });
+  await page.evaluate(() => window.outgoingLayoutProbe.releaseDecorations());
   await testInfo.attach(`${label}-outgoing`, { body: outgoing, contentType: 'image/png' });
   await expectLiveControlsUnchanged(page, testInfo, label, liveControlsBefore);
   expect(capability.checks.length, 'The production capability gate was exercised').toBeGreaterThan(0);
@@ -336,6 +443,7 @@ async function expectReversalPixels(page, testInfo, comparison) {
     return { clip: { x: source.x, y, width: source.width, height: source.y + source.height - y }, radius };
   });
   expect(region.clip.height, 'Reversal oracle includes a substantial real text region').toBeGreaterThan(120);
+  if (await page.evaluate(() => window.outgoingLayoutProbe.holdDecorations())) await twoFrames(page);
   const before = await page.screenshot({ clip: region.clip, scale: 'css', animations: 'allow' });
   const { geometry, liveControlsBefore } = await page.evaluate(() => ({
     geometry: window.outgoingLayoutProbe.frame(),
@@ -346,6 +454,7 @@ async function expectReversalPixels(page, testInfo, comparison) {
   await page.waitForFunction(() => window.outgoingLayoutProbe.held);
   await twoFrames(page);
   const after = await page.screenshot({ clip: region.clip, scale: 'css', animations: 'allow' });
+  await page.evaluate(() => window.outgoingLayoutProbe.releaseDecorations());
   const reversed = await page.evaluate(() => window.outgoingLayoutProbe.frame());
   await testInfo.attach(`${comparison.mode}-reversal-visible-before`, { body: before, contentType: 'image/png' });
   await testInfo.attach(`${comparison.mode}-reversal-visible-after`, { body: after, contentType: 'image/png' });
@@ -383,7 +492,14 @@ for (const viewport of [{ width: 400, height: 640 }, { width: 1366, height: 900 
       // Scrolling can make a stage visible and start its marker transition
       // after the earlier idle wait. Finish that real paint before pairing.
       await waitForAnimations(page);
-      const settledPaint = await page.evaluate(() => {
+      await expectFusionLoops(page, testInfo, mode + '-deep-main-ambient-loops');
+      const settledPaint = await page.evaluate(({ loopRules }) => {
+        // Same strict identity gate as waitForAnimations; unknown paused or
+        // infinite effects remain part of the unfinished-paint assertion.
+        const approvedLoop = animation => animation instanceof CSSAnimation &&
+          animation.effect?.target instanceof Element && !animation.effect.pseudoElement &&
+          Object.hasOwn(loopRules, animation.animationName) && animation.effect.target.matches(loopRules[animation.animationName].selector) &&
+          animation.effect.getTiming().iterations === Infinity && animation.effect.getTiming().duration === loopRules[animation.animationName].duration;
         const properties = ['background-color', 'background-image', 'background-size', 'background-position',
           'background-blend-mode', 'opacity', 'filter', 'backdrop-filter', 'transform',
           'color', 'font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing'];
@@ -401,11 +517,11 @@ for (const viewport of [{ width: 400, height: 640 }, { width: 1366, height: 900 
           }),
           markers: [...document.querySelectorAll('.current-stage-marker[data-marked]')].map(node =>
             ({ text: node.textContent, ...describe(node) })),
-          unfinishedAnimations: document.getAnimations().filter(animation => animation.playState !== 'finished')
+          unfinishedAnimations: document.getAnimations().filter(animation => animation.playState !== 'finished' && !approvedLoop(animation))
             .map(animation => ({ name: animation.animationName ?? null,
               property: animation.transitionProperty ?? null, state: animation.playState })),
         } };
-      });
+      }, { loopRules: ambientLoopRules });
       await testInfo.attach(`${mode}-deep-main-settled-paint`, {
         body: JSON.stringify(settledPaint, null, 2), contentType: 'application/json',
       });
@@ -478,6 +594,7 @@ test('a theme picture freezes a real disclosure at its partially expanded painte
     const timeline = motionMode === 'full' ? await page.context().newCDPSession(page) : null;
     const started = [];
     let originalRate = 1;
+    let prepareCapture;
     try {
       if (timeline) {
         timeline.on('Animation.animationStarted', ({ animation }) => started.push(animation));
@@ -527,9 +644,10 @@ test('a theme picture freezes a real disclosure at its partially expanded painte
         expect(opening.height).toBeGreaterThan(0);
         expect(opening.opacity).toBeGreaterThan(0);
         expect(opening.opacity).toBeLessThan(1);
+        prepareCapture = () => settlePartialDisclosureScrollPaint(page, testInfo, comparison, timeline, native, time, opening);
       } else await waitForAnimations(page);
       await twoFrames(page);
-      await expectCompleteOldPaint(page, motionMode, testInfo, 'opening-disclosure', comparison);
+      await expectCompleteOldPaint(page, motionMode, testInfo, 'opening-disclosure', comparison, prepareCapture);
     } finally {
       if (timeline) {
         await timeline.send('Animation.setPlaybackRate', { playbackRate: originalRate });

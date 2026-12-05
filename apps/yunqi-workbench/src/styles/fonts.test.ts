@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { shichenForLocalTime } from '../features/yunqi/presentation/shichen';
 
 const approvedFonts = {
-  Sans: '3ec07a86c7edaa9ecfdcc784c562eebbecd33237ebecc2c886dbf6d587cc623c',
-  Serif: '9d0c72e474723a570d6e69195e96e9f84f91dc7e99e50a29dab5b8f656f8ecfa',
+  Sans: 'b1a2e0c7418769aec336d917945a09c6d40891549ab1964d0e4929a8d8337c23',
+  Serif: '80ae69a75d2aeb79cd7365bc2dacdd729a53f723861a5f5443c8ed8d6497b4eb',
 };
 
 function ranges(face: string): [number, number][] {
@@ -60,6 +61,8 @@ describe('local design assets and stylesheet entry', () => {
       }
       expect(characters).toEqual(repertoire);
       expect(characters.has('甲'.codePointAt(0)!)).toBe(true);
+      expect(characters.has('阈'.codePointAt(0)!)).toBe(true);
+      expect(characters.has('ƒ'.codePointAt(0)!)).toBe(true);
       expect(characters.has('龘'.codePointAt(0)!)).toBe(false);
       let next = 0;
       for (const [start, end] of [...common, ...fallback].sort(([a], [b]) => a - b)) {
@@ -69,6 +72,17 @@ describe('local design assets and stylesheet entry', () => {
       }
       expect(next).toBe(0x110000);
     }
+  });
+
+  it('covers all twelve live shichen messages in the UI repertoire', () => {
+    const text = readFileSync('scripts/ui-font-characters.txt', 'utf8');
+    const repertoire = new Set([...text, ...Array.from({ length: 95 }, (_, index) => String.fromCodePoint(index + 0x20))]);
+    const shichen = Array.from({ length: 12 }, (_, index) =>
+      shichenForLocalTime(`2024-01-01T${String(index * 2).padStart(2, '0')}:00:00`)!,
+    );
+    const copy = shichen.flatMap(item => [item.label, item.timeRange, item.message]);
+    const missing = [...new Set(copy.join(''))].filter(character => !repertoire.has(character));
+    expect(missing, 'Normal atmosphere copy must not load a complete fallback font').toEqual([]);
   });
 
   it('preloads only the same-origin UI sans font', () => {

@@ -1,34 +1,143 @@
-/* M1-c: all content is visible without motion support. Only entry styles or
-   optional decorative keyframes supply a starting appearance. */
-[data-motion="full"] .constitution-actions::before { transition: clip-path var(--motion-base) var(--ease-standard); }
+/* Without spring motion the confirmation uses the existing short fade. */
 :is([data-motion="full"], [data-motion="reduced"]) .constitution-actions .ds-button { transition: background-color var(--motion-fast) var(--ease-standard); }
-:is([data-motion="full"], [data-motion="reduced"]) .constitution-actions__state { transition: opacity var(--motion-fast) var(--ease-linear); }
+:is([data-motion="full"], [data-motion="reduced"]) .constitution-actions:not([data-destroy-fluid]) .constitution-actions__state { transition: opacity var(--motion-fast) var(--ease-linear); }
 @starting-style {
-  :is([data-motion="full"], [data-motion="reduced"]) .constitution-actions__state { opacity: 0; }
+  :is([data-motion="full"], [data-motion="reduced"]) .constitution-actions:not([data-destroy-fluid]) .constitution-actions__state { opacity: 0; }
 }
+
+/* The action row keeps its layout. Only the right-anchored pill and its
+   inner face change size; the two button states keep their own hit areas. */
+.constitution-actions[data-destroy-fluid] {
+  --destroy-spring: 0;
+  --destroy-trigger-width: 0px;
+  --destroy-phase: clamp(0, var(--destroy-spring), 1);
+  --destroy-core-fill: clamp(0, (var(--destroy-phase) - .05) / .67, 1);
+  --destroy-prompt-reveal: clamp(0, (var(--destroy-phase) - .38) / .54, 1);
+  --destroy-cancel-reveal: clamp(0, (var(--destroy-phase) - .46) / .5, 1);
+}
+.constitution-actions[data-destroy-fluid][data-confirming] { --destroy-spring: 1; }
+.constitution-actions[data-destroy-fluid]::before {
+  inset: 50% 0 auto auto;
+  width: max(var(--destroy-trigger-width), var(--destroy-trigger-width) + (100% - var(--destroy-trigger-width)) * var(--destroy-spring));
+  max-width: calc(100% + var(--space-4));
+  height: calc(var(--input-height) + var(--space-2) * var(--destroy-phase));
+  transform: translateY(-50%);
+  background: color-mix(in srgb, var(--destroy-trigger-bg), var(--destroy-surface) calc(100% * var(--destroy-phase)));
+  pointer-events: none;
+}
+.constitution-actions[data-destroy-fluid][data-destroy-moving]::before { opacity: 1; }
+.constitution-actions[data-destroy-fluid] .constitution-actions__state--confirm { position: absolute; inset: 0; pointer-events: none; }
+.constitution-actions[data-destroy-fluid]:not([data-destroy-moving]) .constitution-actions__state[inert] { visibility: hidden; }
+.constitution-actions[data-destroy-fluid]:not([data-destroy-revealing]) .constitution-actions__state--confirm .ds-button { pointer-events: auto; }
+.constitution-actions[data-destroy-fluid] .constitution-actions__state:not(.constitution-actions__state--confirm) > :not([data-request-destroy]) {
+  opacity: calc(var(--constitution-action-opacity, 1) * max(0, 1 - 2.5 * var(--destroy-phase)));
+  translate: calc(-1 * var(--space-3_5) * var(--destroy-phase)) 0;
+  filter: blur(calc(1.2 * var(--space-0_5) * var(--destroy-phase)));
+}
+.constitution-actions[data-destroy-fluid]:is([data-destroy-moving], [data-confirming]) [data-request-destroy] { background: transparent; }
+.constitution-actions__trigger-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  opacity: max(0, 1 - 2.8 * var(--destroy-phase));
+  translate: calc(-1 * var(--space-2) * var(--destroy-phase)) 0;
+}
+.constitution-actions[data-destroy-fluid] .constitution-actions__prompt {
+  opacity: var(--destroy-prompt-reveal);
+  translate: calc(var(--space-3) * (1 - var(--destroy-prompt-reveal))) 0;
+}
+.constitution-actions[data-destroy-fluid] .constitution-actions__state--confirm .ds-button--text {
+  opacity: var(--destroy-cancel-reveal);
+  translate: calc(var(--space-2) * (1 - var(--destroy-cancel-reveal))) 0;
+}
+.constitution-actions[data-destroy-fluid] [data-confirm-destroy] {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+  --destroy-core-color: var(--destroy-emphasis);
+}
+.constitution-actions[data-destroy-fluid] [data-confirm-destroy]:hover:not(:disabled) {
+  --destroy-core-color: var(--destroy-ink);
+  background: transparent;
+}
+.constitution-actions[data-destroy-fluid] [data-confirm-destroy]::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset-block-start: 50%;
+  inset-inline-end: calc(var(--space-1) * (var(--destroy-phase) - 1));
+  width: calc(var(--destroy-trigger-width) + (100% - var(--destroy-trigger-width)) * var(--destroy-phase));
+  height: calc(100% - var(--space-0_5) * var(--destroy-phase));
+  border-radius: inherit;
+  transform: translateY(-50%);
+  background: color-mix(in srgb, var(--destroy-core-color) calc(100% * var(--destroy-core-fill)), transparent);
+  pointer-events: none;
+}
+.constitution-actions[data-destroy-fluid] [data-confirm-destroy] > span {
+  opacity: clamp(0, (var(--destroy-phase) - .34) / .52, 1);
+  translate: calc(var(--space-2) * clamp(0, (1 - var(--destroy-phase)) / .7, 1)) 0;
+}
+@media (prefers-contrast: no-preference) {
+  .constitution-actions[data-destroy-fluid]::before {
+    box-shadow: 0 calc(var(--space-2_5) * var(--destroy-phase)) calc(var(--space-3_5) * 2 * var(--destroy-phase)) calc(-1 * var(--space-2))
+        color-mix(in srgb, var(--destroy-emphasis) calc(15% * var(--destroy-phase)), transparent),
+      0 var(--space-0_5) var(--space-1_5) color-mix(in srgb, var(--destroy-emphasis) calc(5% * var(--destroy-phase)), transparent);
+  }
+  .constitution-actions[data-destroy-fluid] [data-confirm-destroy]::before {
+    box-shadow: 0 var(--space-1_5) var(--space-3_5) calc(-1 * var(--space-1))
+      color-mix(in srgb, var(--destroy-emphasis) calc(36% * var(--destroy-core-fill)), transparent);
+  }
+}
+
 .retained-session:not([hidden]) { display: contents; }
-[data-motion="full"] .constitution-question-screen { --question-offset: var(--motion-distance); }
-[data-motion="full"] .constitution-question-screen[data-direction="backward"] { --question-offset: calc(-1 * var(--motion-distance)); }
-[data-motion="full"] .constitution-question-screen .constitution-question-title {
-  transition: opacity var(--motion-base) var(--ease-linear), transform var(--motion-base) var(--ease-standard);
-}
-[data-motion="reduced"] .constitution-question-screen .constitution-question-title {
-  transition: opacity var(--motion-fast) var(--ease-linear);
-}
+[data-motion="full"] .constitution-dimensions-panel[data-disclosure-panel] { transition-property: block-size, opacity, visibility; }
+/* Automatic fit takes effect before framing the question. */
+[data-motion] .constitution-dimensions-panel[data-automatic-disclosure] { transition: none; }
 @starting-style {
-  :is([data-motion="full"], [data-motion="reduced"]) .constitution-question-screen .constitution-question-title { opacity: 0; }
-  [data-motion="full"] .constitution-question-screen .constitution-question-title { transform: translateX(var(--question-offset)); }
+  [data-motion] .constitution-dimensions-panel[data-disclosure-panel]:not([hidden]) { block-size: auto; opacity: 1; }
 }
-/* Selection colors commit in the input task, including while a pointer is
-   down. Press scaling remains optional and never delays the selected state. */
-.theme-root[data-motion] .constitution-question-screen .ds-scale-option { transition: none; }
+.theme-root[data-motion] .constitution-question-screen .ds-scale-option { transition: none; transform: none; }
 .theme-root[data-motion] .constitution-question-screen .ds-scale-option__key { transition: none; }
-.theme-root[data-motion="full"] .constitution-question-screen .ds-scale-option { transition: transform var(--motion-fast) var(--ease-standard); }
-.theme-root[data-motion] .constitution-question-screen .ds-scale-option[aria-checked="true"]:active { background: var(--accent); }
-[data-motion="full"] .constitution-question-screen .ds-scale-option[aria-checked="true"] .ds-scale-option__degree > [data-filled="true"] {
-  animation: constitution-dot-fill var(--motion-fast) var(--ease-linear) calc(var(--constitution-dot-index) * var(--motion-stagger)) backwards;
+.theme-root[data-motion] .constitution-question-screen .ds-scale-option[aria-checked="true"]:active { background: transparent; }
+[data-motion="full"] .constitution-answer-options {
+  --constitution-answer-color-motion: calc(var(--motion-base) * var(--constitution-answer-time-scale));
+  --constitution-answer-face-motion: calc(var(--constitution-answer-face-duration) * var(--constitution-answer-time-scale));
+  --constitution-answer-backdrop-motion: calc(var(--motion-slow) * var(--constitution-answer-time-scale));
+  --constitution-answer-dot-motion: calc(var(--motion-emphasis) * var(--constitution-answer-time-scale));
+  --constitution-answer-dot-delay-step: calc(var(--constitution-answer-dot-stagger) * var(--constitution-answer-time-scale));
 }
-@keyframes constitution-dot-fill { from { background-color: transparent; } to { background-color: var(--accent-on); } }
+[data-motion="full"] .constitution-answer-backdrop {
+  transition: transform var(--constitution-answer-backdrop-motion) var(--constitution-answer-ease),
+    height var(--constitution-answer-backdrop-motion) var(--constitution-answer-ease),
+    opacity var(--constitution-answer-color-motion) ease;
+}
+[data-motion="full"] .constitution-answer-options .ds-scale-option__face {
+  transition: transform var(--constitution-answer-face-motion) var(--constitution-answer-ease),
+    opacity var(--constitution-answer-face-motion) var(--constitution-answer-ease),
+    background-color var(--constitution-answer-color-motion) ease,
+    border-color var(--constitution-answer-color-motion) ease,
+    box-shadow var(--constitution-answer-face-motion) var(--constitution-answer-ease);
+}
+[data-motion="full"] .constitution-answer-options .ds-scale-option[data-pointer-hovered] .ds-scale-option__face {
+  transform: translateY(calc(-1 * var(--constitution-answer-hover-lift)));
+}
+[data-motion="full"] .constitution-answer-options[aria-disabled="true"] .ds-scale-option[aria-checked="true"] .ds-scale-option__face {
+  transform: scale(var(--constitution-answer-confirm-scale));
+}
+.theme-root[data-motion="full"] .constitution-answer-options .ds-scale-option__key {
+  transition: background-color var(--constitution-answer-color-motion) ease, color var(--constitution-answer-color-motion) ease;
+}
+[data-motion="full"] .constitution-answer-options :is(.ds-scale-option__label, .ds-scale-option__description) {
+  transition: color var(--constitution-answer-color-motion) ease;
+}
+[data-motion="full"] .constitution-answer-options .ds-scale-option__degree > span {
+  transition: background-color var(--constitution-answer-color-motion) ease, border-color var(--constitution-answer-color-motion) ease;
+}
+[data-motion="full"] .constitution-answer-options .ds-scale-option[data-pointer-hovered] .ds-scale-option__degree > [data-filled="true"] {
+  animation: constitution-dot-hover var(--constitution-answer-dot-motion) var(--constitution-answer-ease)
+    calc(var(--constitution-dot-index) * var(--constitution-answer-dot-delay-step)) both;
+}
+@keyframes constitution-dot-hover { from, to { transform: scale(1); } 45% { transform: scale(1.18); } }
 
 :is([data-motion="full"], [data-motion="reduced"]) .constitution-dimension-name { transition: color var(--motion-fast) var(--ease-linear); }
 [data-motion="full"] .constitution-dimension-track > span { transition: width var(--motion-base) var(--ease-standard); }
@@ -39,8 +148,7 @@
   :is([data-motion="full"], [data-motion="reduced"]) .constitution-dimension-check { opacity: 0; }
 }
 
-/* Nine entries span a 160ms stagger window: 60 + 8×20 + 180 = 400ms.
-   The shared 24ms stagger still governs the five decorative answer dots. */
+/* Nine entries span a 160ms stagger window: 60 + 8×20 + 180 = 400ms. */
 [data-motion="full"] .constitution-result-view[data-reveal="true"] .constitution-decision {
   animation: constitution-decision-in var(--motion-base) var(--ease-standard) backwards;
 }

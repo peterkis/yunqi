@@ -1,7 +1,7 @@
 //! Install the outline that WebView2 is about to paint. The HWND and its client
 //! surface stay fixed throughout the motion; GDI supplies only a binary clip.
 use super::Screen;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{cell::Cell, mem, ptr::null_mut};
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
@@ -31,7 +31,7 @@ pub(super) fn canvas_bounds(screen: &Screen) -> RECT {
     }
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Shape {
     width: f64,
     height: f64,
@@ -69,7 +69,7 @@ impl Shape {
     }
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Frame {
     epoch: u64,
     sequence: u64,
@@ -238,6 +238,43 @@ mod tests {
                 [0.0, height - 16.0],
                 [0.0, ear],
             ],
+        }
+    }
+
+    #[test]
+    fn care_regions_grow_horizontally_and_release_the_widened_hit_area() {
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let width = (CANVAS_WIDTH as f64 * scale) as i32;
+            let height = (CANVAS_HEIGHT as f64 * scale) as i32;
+            let compact = sample(187.6, 36.0, 7.0);
+            let mut frame = Frame {
+                epoch: 3,
+                sequence: 1,
+                commit: true,
+                settled_compact: false,
+                shape: sample(372.0, 36.0, 7.0),
+                previous: None,
+                earlier: None,
+                shadow_alpha: 0.0,
+            };
+            let care = frame.region(width, height, scale).unwrap();
+            let side = width / 2 + (140.0 * scale).round() as i32;
+            let row = (18.0 * scale).round() as i32;
+            let bottom = (36.0 * scale).round() as i32;
+            assert!(!frame.is_idle_compact());
+            assert_ne!(unsafe { PtInRegion(care.0, side, row) }, 0);
+            assert_eq!(unsafe { PtInRegion(care.0, width / 2, bottom + FRINGE) }, 0);
+
+            frame.previous = Some(frame.shape);
+            frame.shape = compact;
+            frame.commit = false;
+            let overlap = frame.region(width, height, scale).unwrap();
+            assert_ne!(unsafe { PtInRegion(overlap.0, side, row) }, 0);
+            frame.commit = true;
+            frame.settled_compact = true;
+            let settled = frame.region(width, height, scale).unwrap();
+            assert_eq!(unsafe { PtInRegion(settled.0, side, row) }, 0);
+            assert!(frame.is_idle_compact());
         }
     }
 

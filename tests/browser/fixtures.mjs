@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { test as base, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { ambientLoopRules, expectFusionLoops, readFusionLoopSnapshot } from './fusion-motion-helpers.mjs';
 
 const notchType = JSON.parse(readFileSync(new URL('../../docs/design/notch/tokens.json', import.meta.url), 'utf8')).tokens.type;
 
@@ -105,9 +106,10 @@ export async function settle(page) {
 
 export async function waitForAnimations(page, { timeout = 5_000 } = {}) {
   await page.evaluate(() => document.fonts.ready);
-  // Observe natural completion, including @starting-style transitions. A
-  // paused or looping effect must time out rather than silently skip the scan.
-  await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState === 'finished'), undefined, { polling: 'raf', timeout });
+  // Only the approved, explicitly marked ambient CSS loops can stay alive.
+  // Every unrelated paused or infinite effect must still time out.
+  await page.waitForFunction(readFusionLoopSnapshot, { rules: ambientLoopRules, settledOnly: true }, { polling: 'raf', timeout });
+  await expectFusionLoops(page);
 }
 
 export async function scanAccessibility(page) {
@@ -234,7 +236,7 @@ export async function expectCompactTimes(page, { birthTime } = {}) {
     await expect(page.getByRole('group', { name: '出生资料摘要' })).toContainText(birthTime);
   }
   const snapshot = await page.getByRole('main').evaluate((main, birthTime) => {
-    const technical = element => element.closest('.current-technical, .birth-technical, .drilldown-technical, .constitution-time-details');
+    const technical = element => element.closest('.current-technical, .birth-technical, .drilldown-technical');
     const text = [];
     const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
@@ -284,6 +286,7 @@ export async function expectPanelLayout(page) {
     layout = await page.evaluate(() => {
       const panel = document.querySelector('.panel-shell');
       const main = panel.querySelector(':scope > main');
+      const footer = panel.querySelector(':scope > footer');
       const rect = element => {
         const { x, y, width, height, right, bottom } = element.getBoundingClientRect();
         return { x, y, width, height, right, bottom };
@@ -293,7 +296,8 @@ export async function expectPanelLayout(page) {
         panel: rect(panel), header: rect(panel.querySelector(':scope > header')),
         navigation: rect(panel.querySelector(':scope > .panel-shell__navigation')),
         underHeader: panel.hasAttribute('data-header-glass'),
-        main: rect(main), footer: rect(panel.querySelector(':scope > footer')),
+        main: rect(main), footer: rect(footer), footerHidden: footer.hasAttribute('inert'),
+        footerOpacity: Number(getComputedStyle(footer).opacity),
         actions: panel.querySelector(':scope > .panel-shell__actions') ? rect(panel.querySelector(':scope > .panel-shell__actions')) : null,
         mainClientWidth: main.clientWidth, mainScrollWidth: main.scrollWidth,
         overflowY: getComputedStyle(main).overflowY,
@@ -307,15 +311,20 @@ export async function expectPanelLayout(page) {
     expect(layout.panel.height).toBe(Math.max(640, layout.viewport.height));
     expect(layout.header.height).toBe(52);
     expect(layout.footer.height).toBe(36);
-    expect(layout.footer.bottom).toBe(layout.panel.bottom);
+    if (layout.footerHidden) {
+      expect(layout.footer.y >= layout.panel.bottom || layout.footerOpacity === 0).toBe(true);
+    } else {
+      expect(layout.footer.bottom).toBe(layout.panel.bottom);
+    }
+    const bottom = layout.footerHidden ? layout.panel.bottom : layout.footer.y;
     expect(layout.main.y).toBe(layout.underHeader ? layout.header.y : layout.navigation.bottom);
     if (layout.actions) {
       // 1-layout.md: optional action area = 40 button + 12 above and below, fixed between content and footer.
       expect(layout.main.bottom).toBe(layout.actions.y);
       expect(layout.actions.height, 'Action area is 40 + 2 × 12').toBe(64);
-      expect(layout.actions.bottom).toBe(layout.footer.y);
+      expect(layout.actions.bottom).toBe(bottom);
     } else {
-      expect(layout.main.bottom).toBe(layout.footer.y);
+      expect(layout.main.bottom).toBe(bottom);
     }
     expect(layout.overflowY).toBe('auto');
     expect(layout.mainScrollWidth, 'Content does not scroll horizontally').toBeLessThanOrEqual(layout.mainClientWidth + 1);

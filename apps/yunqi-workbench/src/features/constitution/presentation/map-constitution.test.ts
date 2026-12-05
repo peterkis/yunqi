@@ -61,7 +61,6 @@ describe('constitution presentation', () => {
     expect(view.results.at(-1)?.fillWidth).toBe('1%');
     expect(view.results.at(-1)?.chartLabel).toBe('气虚质，转化分 1.0 分（满分100），判定是；参考刻度30与40；原始分3，3个条目。');
     expect(view.summary).toBe(dto.summary);
-    expect(view.boundaryNote).toBe(dto.boundaryNote);
   });
 
   it.each([

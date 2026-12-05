@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { AsyncState } from '../../../components/feedback/AsyncState';
 import { useLearningCurrentQuery } from '../hooks/useLearningQueries';
 import { mapLearning } from '../presentation/map-learning';
@@ -7,6 +7,13 @@ import { CurrentLoadingState } from './CurrentLoadingState';
 
 export function CurrentYunQiView() {
   const query = useLearningCurrentQuery();
+  // Visibility and refresh status can change without a new service snapshot.
+  // Keep its facts stable while context consumers still pause or resume locally.
+  const page = useMemo(() => {
+    if (!query.data) return null;
+    const learning = mapLearning(query.data);
+    return <CurrentYunQiPage viewModel={learning.facts} learning={learning} />;
+  }, [query.data]);
   useEffect(() => {
     // The loading wheel contains no text. Start its local title font with the
     // request so the first Ganzhi and stage labels use their final metrics.
@@ -22,10 +29,7 @@ export function CurrentYunQiView() {
       onRetry={() => {
         void query.refetch();
       }}
-      renderData={(data) => {
-        const learning = mapLearning(data);
-        return <CurrentYunQiPage viewModel={learning.facts} learning={learning} />;
-      }}
+      renderData={() => page}
     />
   );
 }

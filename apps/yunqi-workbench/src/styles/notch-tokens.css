@@ -12,6 +12,10 @@
   --notch-strip-bg: rgba(255, 255, 255, 0.065);
   --notch-progress-ink: #34d399;
   --notch-control-hover: #28282b;
+  --notch-care-morning: #8ac6ad;
+  --notch-care-noon: #e8b473;
+  --notch-care-afternoon: #e2a58a;
+  --notch-care-night: #a4bddf;
 
   --notch-wood: #34d399;
   --notch-wood-bg: rgba(52, 211, 153, 0.16);
@@ -72,6 +76,9 @@
   --notch-preview-width: 372px;
   --notch-preview-height: 168px;
   --notch-compact-radius: 18px;
+  --notch-care-width: 372px;
+  --notch-care-height: 36px;
+  --notch-care-radius: 18px;
   --notch-preview-radius: 40px;
 
   --notch-content-enter: 320ms;

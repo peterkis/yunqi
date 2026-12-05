@@ -6,6 +6,34 @@ const animations = Object.getOwnPropertyDescriptor(document, 'getAnimations');
 let source: HTMLDivElement;
 let shadow: ShadowRoot;
 
+type ScrollWrite = { id: string; axis: 'scrollTop' | 'scrollLeft'; value: number; connected: boolean };
+
+// Intercept only this fixture's fresh copy, before preparation can touch it.
+function observeCopiedScroll(initial = { scrollTop: 0, scrollLeft: 0 }) {
+  const writes: ScrollWrite[] = [];
+  const positions = new Map<string, { scrollTop: number; scrollLeft: number }>();
+  const clone = source.cloneNode.bind(source);
+  vi.spyOn(source, 'cloneNode').mockImplementation(deep => {
+    const copy = clone(deep) as HTMLElement;
+    for (const node of copy.querySelectorAll<HTMLElement>('main, [data-panel-scroll], .birth-entry--sheet, textarea, select')) {
+      const position = { ...initial };
+      positions.set(node.id, position);
+      for (const axis of ['scrollTop', 'scrollLeft'] as const) {
+        Object.defineProperty(node, axis, {
+          configurable: true,
+          get() { throw new Error('Decorative scroll offset was read'); },
+          set(value: number) {
+            position[axis] = value;
+            writes.push({ id: node.id, axis, value, connected: node.isConnected });
+          },
+        });
+      }
+    }
+    return copy;
+  });
+  return { writes, positions };
+}
+
 beforeEach(() => {
   source = document.createElement('div');
   source.className = 'theme-root';
@@ -149,6 +177,76 @@ describe('paint-only outgoing copy', () => {
     expect(shadow.querySelector('select')!.value).toBe('b');
     expect(shadow.querySelector('main')!.scrollTop).toBe(321);
     expect(shadow.querySelector<HTMLElement>('[data-panel-scroll]')!.scrollTop).toBe(87);
+  });
+
+  it.each(['theme', 'navigation', 'slide-fade'])('does not write zero scroll axes on fresh ordinary %s copies', scope => {
+    source.innerHTML = '<main id="main" class="panel-shell__content"><section id="reader" data-panel-scroll>Reading</section><section id="sheet" class="birth-entry--sheet">Entry</section></main>';
+    const { writes, positions } = observeCopiedScroll();
+    const visual = createOutgoingVisual(scope);
+    expect([...positions.keys()]).toEqual(['main', 'reader', 'sheet']);
+    expect(writes).toEqual([]);
+
+    visual.mount();
+
+    expect(visual.host.isConnected).toBe(true);
+    expect(writes).toEqual([]);
+    expect([...positions.values()]).toEqual([
+      { scrollTop: 0, scrollLeft: 0 }, { scrollTop: 0, scrollLeft: 0 }, { scrollTop: 0, scrollLeft: 0 },
+    ]);
+  });
+
+  it('restores nonzero scroll axes only after attachment without rounding signed fractional offsets', () => {
+    source.innerHTML = '<main id="main" class="panel-shell__content"><section id="reader" data-panel-scroll>Reading</section><section id="sheet" class="birth-entry--sheet">Entry</section></main>';
+    for (const [id, top, left] of [['main', 12.75, 0], ['reader', 0, -6.5], ['sheet', -3.25, 4.5]] as const) {
+      Object.defineProperties(source.querySelector('#' + id)!, {
+        scrollTop: { configurable: true, value: top }, scrollLeft: { configurable: true, value: left },
+      });
+    }
+    const { writes, positions } = observeCopiedScroll();
+    const visual = createOutgoingVisual('theme');
+    expect(writes).toEqual([]);
+
+    visual.mount();
+
+    expect(writes).toEqual([
+      { id: 'main', axis: 'scrollTop', value: 12.75, connected: true },
+      { id: 'reader', axis: 'scrollLeft', value: -6.5, connected: true },
+      { id: 'sheet', axis: 'scrollTop', value: -3.25, connected: true },
+      { id: 'sheet', axis: 'scrollLeft', value: 4.5, connected: true },
+    ]);
+    expect([...positions.values()]).toEqual([
+      { scrollTop: 12.75, scrollLeft: 0 }, { scrollTop: 0, scrollLeft: -6.5 }, { scrollTop: -3.25, scrollLeft: 4.5 },
+    ]);
+  });
+
+  it('restores both zero axes of native controls after value setup even when they also match ordinary scrollers', () => {
+    source.innerHTML = '<textarea id="notes" data-panel-scroll class="birth-entry--sheet">draft</textarea><select id="choice" data-panel-scroll class="birth-entry--sheet" size="3"><option>a</option><option>b</option></select>';
+    source.querySelector('textarea')!.value = 'edited notes';
+    source.querySelector('select')!.value = 'b';
+    for (const node of source.querySelectorAll('textarea, select')) {
+      Object.defineProperties(node, {
+        scrollTop: { configurable: true, value: 0 }, scrollLeft: { configurable: true, value: 0 },
+      });
+    }
+    // Model a native copy scrolled by its value/selected-option setup.
+    const { writes, positions } = observeCopiedScroll({ scrollTop: 63.5, scrollLeft: 9.25 });
+    const visual = createOutgoingVisual('theme');
+    expect(shadow.querySelector('textarea')!.value).toBe('edited notes');
+    expect(shadow.querySelector('select')!.value).toBe('b');
+    expect([...positions.values()]).toEqual([
+      { scrollTop: 63.5, scrollLeft: 9.25 }, { scrollTop: 63.5, scrollLeft: 9.25 },
+    ]);
+    expect(writes).toEqual([]);
+
+    visual.mount();
+
+    expect(writes).toEqual([
+      { id: 'notes', axis: 'scrollTop', value: 0, connected: true },
+      { id: 'notes', axis: 'scrollLeft', value: 0, connected: true },
+      { id: 'choice', axis: 'scrollTop', value: 0, connected: true },
+      { id: 'choice', axis: 'scrollLeft', value: 0, connected: true },
+    ]);
+    expect([...positions.values()]).toEqual([{ scrollTop: 0, scrollLeft: 0 }, { scrollTop: 0, scrollLeft: 0 }]);
   });
 
   it('preserves the focused control ring without moving focus into the decorative copy', () => {

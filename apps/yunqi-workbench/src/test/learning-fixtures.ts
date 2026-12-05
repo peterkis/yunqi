@@ -106,7 +106,6 @@ export function createAssessmentDto(): ConstitutionAssessmentDto {
     matchedTypes: ['balanced'],
     tendencyTypes: [],
     summary: '符合平和质判定条件',
-    boundaryNote: '量表结果供医生参考，不作为疾病诊断。',
   };
 }
 

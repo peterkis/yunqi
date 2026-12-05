@@ -28,6 +28,7 @@ export interface MovementViewModel {
   readonly hostElement: ElementKind | undefined;
   readonly guestElement: ElementKind | undefined;
   readonly relation: Pick<LearningRelationViewModel, 'label' | 'tone' | 'explanation'>;
+  readonly rangeLabel: string;
   readonly boundaryMethod: string;
   readonly explanation: string;
 }
@@ -141,6 +142,7 @@ function mapMovement(value: MovementStepDto, currentIndex: number): MovementView
     guestValue: `${value.guest.element}运${value.guest.state}`,
     hostElement: mapMovementElement(value.host.element), guestElement: mapMovementElement(value.guest.element),
     relation: mapMovementRelation(value),
+    rangeLabel: value.startLabel + ' → ' + value.endLabel,
     boundaryMethod: value.boundaryMethod, explanation: value.explanation };
 }
 
@@ -173,7 +175,10 @@ export function mapLearning(value: YunQiLearningDto, periodScopeLabel: '当前�
       label: `年轮：外环六步气，当前第${facts.currentStep.index}步${facts.currentStep.name}，${facts.currentStepProgress.elapsedLabel}；内环五步运，当前第${value.currentMovement.index}运${value.currentMovement.name}，${currentMovementProgress.elapsedLabel}`,
       ganzhi: facts.summary.stemBranch.ganzhi,
       annualLabel: `${facts.summary.suiYun.element}运${facts.summary.suiYun.state}之年`,
-      qi: facts.timeline.map((step) => ({ index: step.index, tickLabel: step.tickLabel, status: step.status.code })),
+      qi: facts.timeline.map((step, index) => {
+        const { startTerm, endTerm } = value.facts.sixQi.steps[index]!;
+        return { index: step.index, tickLabel: step.tickLabel, status: step.status.code, rangeLabel: startTerm + ' → ' + endTerm };
+      }),
       movements: movements.map(step => ({ index: step.index, status: step.status.code })),
     },
     annualPassages: value.annualPassages.map((passage) => mapPassage(passage, periodScopeLabel)),

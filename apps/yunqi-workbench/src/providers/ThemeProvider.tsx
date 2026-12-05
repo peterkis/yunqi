@@ -28,23 +28,29 @@ interface ThemeProviderProps {
   readonly children: ReactNode;
 }
 
-// The old light picture needs a growing circular hole to reveal the live dark
-// page below it. Two matching SVG arcs keep the clip interpolable at radius zero.
+// Keep four Bézier segments even at radius zero. The compositor can drop
+// zero-radius SVG arcs, turning the expanding cutout into a discrete jump.
 function outsideCircle(x: number, y: number, radius: number) {
   const viewport = `M0 0 H${innerWidth} V${innerHeight} H0 Z`;
-  const arc = `a${radius} ${radius} 0 1 0`;
-  const hole = `M${x - radius} ${y} ${arc} ${2 * radius} 0 ${arc} ${-2 * radius} 0 Z`;
+  const control = radius * 4 * (Math.SQRT2 - 1) / 3;
+  const left = x - radius, right = x + radius;
+  const top = y - radius, bottom = y + radius;
+  const hole = [
+    `M${left} ${y}`,
+    `C${left} ${y - control} ${x - control} ${top} ${x} ${top}`,
+    `C${x + control} ${top} ${right} ${y - control} ${right} ${y}`,
+    `C${right} ${y + control} ${x + control} ${bottom} ${x} ${bottom}`,
+    `C${x - control} ${bottom} ${left} ${y + control} ${left} ${y} Z`,
+  ].join(' ');
   return `path(evenodd, "${viewport} ${hole}")`;
 }
 
 function revealedRadius(clip: string | undefined): number | undefined {
-  // The browser interpolates our two-arc path/circle. Read that actual painted
-  // radius, including the CSS easing, rather than restarting from the palette
-  // that React has already committed beneath the decorative picture.
-  const value = clip?.startsWith('circle(')
-    ? clip.match(/^circle\(([-.\d]+)px/)
-    : clip?.match(/[Aa]\s*([-.\d]+)/);
-  const radius = value ? Number(value[1]) : NaN;
+  // The first move gives the hole's center y; the first curve ends at its top.
+  // Both values already include the browser's easing at the interruption.
+  const circle = clip?.match(/^circle\((\S+)px at /);
+  const hole = clip?.match(/Z M \S+ (\S+) C (?:\S+ ){5}(\S+) /);
+  const radius = circle ? Number(circle[1]) : hole ? Number(hole[1]) - Number(hole[2]) : NaN;
   return Number.isFinite(radius) && radius >= 0 ? radius : undefined;
 }
 
@@ -123,6 +129,11 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
         const from = currentRadius ?? (next === 'dark' ? 0 : radius);
         const to = next === 'dark' ? radius : 0;
         const duration = REVEAL_DURATION_MS * Math.min(1, Math.abs(to - from) / radius);
+        if (!duration) {
+          stopReveal();
+          commit();
+          return;
+        }
         const html = document.documentElement;
         const circle = (size: number) => `circle(${size}px at ${x}px ${y}px)`;
         // Join the next interval before the helper finishes the old one, so
@@ -134,8 +145,10 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
             html.dataset.viewTransition = 'theme';
             html.dataset.themeReveal = next;
           }), { scope: 'theme', retargetControl: button, variables: {
-            '--theme-circle-from': next === 'dark' ? outsideCircle(x, y, from) : circle(from),
-            '--theme-circle-to': next === 'dark' ? outsideCircle(x, y, to) : circle(to),
+            // Replay the contraction's easing backwards for the growing cutout.
+            '--theme-circle-direction': next === 'dark' ? 'reverse' : 'normal',
+            '--theme-circle-from': next === 'dark' ? outsideCircle(x, y, to) : circle(from),
+            '--theme-circle-to': next === 'dark' ? outsideCircle(x, y, from) : circle(to),
             '--theme-circle-duration': `${duration}ms`,
           } });
           observeTransitionPlayback(transition, probe);

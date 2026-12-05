@@ -157,7 +157,7 @@ test('annual entry, real year query, six-stage keyboard selection, history, relo
   const trace = page.getByRole('region', { name: '追溯信息', exact: true });
   await page.locator('.drilldown-technical > summary').click();
   await expect(trace.getByText(nextYear.ruleVersion, { exact: true })).toBeVisible();
-  await expect(trace.getByText('YQ-API-CONTRACT-1.5.0', { exact: true })).toBeVisible();
+  await expect(trace.getByText('YQ-API-CONTRACT-1.6.0', { exact: true })).toBeVisible();
   await screenshot(page, testInfo, 'annual-upgraded-guest-generates-host');
   await expect(page).toHaveURL(/\/yunqi\/year\/2025(?:\?motion=off)?$/);
   await expect(page.getByRole('heading', { name: '年度详情', exact: true })).toBeVisible();
@@ -311,7 +311,7 @@ test('supported annual boundary years load directly from the real API', async ({
     await expect(calculation).toHaveAttribute('open');
     const trace = calculation.getByRole('region', { name: '追溯信息', exact: true });
     await expect(trace.getByText(data.ruleVersion, { exact: true })).toBeVisible();
-    await expect(trace.getByText('YQ-API-CONTRACT-1.5.0', { exact: true })).toBeVisible();
+    await expect(trace.getByText('YQ-API-CONTRACT-1.6.0', { exact: true })).toBeVisible();
     await screenshot(page, testInfo, `annual-boundary-${year}`);
   }
   expect(diagnostics.requests).toHaveLength(2);
@@ -590,9 +590,8 @@ test('constitution keyboard loop answers one question at a time and destroys the
   const request = JSON.parse(diagnostics.requests.find(item => item.url.endsWith('/constitution/assess')).body);
   expect(Object.keys(request.answers)).toHaveLength(26);
   expect(Object.values(request.answers).every(value => [1, 2, 3, 4, 5].includes(value))).toBe(true);
-  await result.getByText('判定说明与边界', { exact: true }).click();
-  await expect(result.getByText(data.summary, { exact: true })).toBeVisible();
-  await result.getByText('判定说明与边界', { exact: true }).click();
+  await expect(result.getByText('判定说明与边界', { exact: true })).toHaveCount(0);
+  await expect(result.getByText(data.summary, { exact: true })).toHaveCount(0);
   await result.locator('.constitution-decision h4').focus();
   await screenshot(page, testInfo, 'constitution-keyboard-result');
   // Content disclosures precede the shell actions; the footer follows them in DOM.
@@ -604,18 +603,9 @@ test('constitution keyboard loop answers one question at a time and destroys the
   await expect(standards).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('Space');
   await expect(standards).toHaveAttribute('aria-expanded', 'false');
-  await page.keyboard.press('Tab');
-  await expect(page.getByText('判定说明与边界', { exact: true })).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(page.getByText('量表来源与适用说明', { exact: true })).toBeFocused();
-  await page.keyboard.press('Enter');
-  const citation = page.locator('.constitution-source > span.learning-source');
-  await expect(citation).toHaveText('GB/T 46939-2025');
-  await expect(citation).toHaveAttribute('title', /中医体质分类与判定量表/);
-  await expect(citation).toHaveCSS('border-radius', '999px');
-  await expect(page.locator('.constitution-source').getByRole('link')).toHaveCount(0);
-  await page.keyboard.press('Tab');
-  await expect(page.getByText('精确时刻', { exact: true })).toBeFocused();
+  await expect(result.getByText(/^采用2025版国家标准/)).toHaveCount(0);
+  await expect(result.getByText('GB/T 46939-2025', { exact: true })).toHaveCount(0);
+  await expect(result.locator('.constitution-time-details')).toHaveCount(0);
   await page.keyboard.press('Tab');
   await expect(result.getByText('本次对照快照与候选区间', { exact: true })).toBeFocused();
   await expect(page.locator('summary').filter({ hasText: /^本次量表版本$/ })).toHaveCount(0);

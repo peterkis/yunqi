@@ -35,7 +35,8 @@ test('annual absolute descriptions remain inside the scrolling content without g
   expect(before.documentHeight).toBe(900);
   expect(after.documentHeight).toBe(900);
   expect(after.header).toEqual(before.header);
-  expect(after.footer).toEqual(before.footer);
+  expect(after.footerHidden).toBe(true);
+  expect(after.main.bottom).toBe(after.panel.bottom);
   await testInfo.attach('annual-scroll-containment', { body: JSON.stringify({ descriptions, before, after }, null, 2), contentType: 'application/json' });
   await screenshot(page, testInfo, 'annual-contained-descriptions');
 });
@@ -108,16 +109,18 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 400, height: 860 
           throw new Error('Footer must remain one meta line at 400px');
         }
       });
-      // Scroll the content itself; header, navigation and footer remain stationary.
-      const scrollTop = await page.getByRole('main').evaluate(main => {
+      // Scroll the content itself and let the footer release its space.
+      const main = page.getByRole('main');
+      await main.evaluate(main => {
         main.scrollTop = main.scrollHeight;
-        return main.scrollTop;
       });
-      expect(scrollTop).toBeGreaterThan(0);
       const scrolled = await expectPanelLayout(page);
+      const scrollTop = await main.evaluate(element => element.scrollTop);
+      expect(scrollTop).toBeGreaterThan(0);
       expect(scrolled.header).toEqual(before.header);
       expect(scrolled.navigation).toEqual(before.navigation);
-      expect(scrolled.footer).toEqual(before.footer);
+      expect(scrolled.footerHidden).toBe(true);
+      expect(scrolled.main.bottom).toBe(scrolled.panel.bottom);
       await screenshot(page, testInfo, 'panel-fixed-regions');
       const url = page.url();
       const storageBefore = await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } }));
@@ -129,6 +132,7 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 400, height: 860 
       const expand = page.getByRole('button', { name: /^展开运气通/ });
       await expect(compact).toBeFocused();
       await expectNotchGeometry(page, 'compact');
+      expect(diagnostics.requests, 'Collapsing suspends current-page refreshes').toHaveLength(requestCount);
       await compact.press('Enter');
       await expect(expand).toBeFocused();
       await expectNotchGeometry(page, 'preview');
@@ -143,14 +147,22 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 400, height: 860 
       const scan = await scanAccessibility(page);
       await testInfo.attach('notch-axe-results', { body: JSON.stringify(scan, null, 2), contentType: 'application/json' });
       expect(scan.violations).toEqual([]);
+      expect(diagnostics.requests, 'The compact preview remains asleep').toHaveLength(requestCount);
+      const wakeResponsePromise = page.waitForResponse(response =>
+        response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/v1/yunqi/learning/current');
       await page.keyboard.press('Space');
       await page.setViewportSize(viewport);
+      const wakeResponse = await wakeResponsePromise;
+      expect(wakeResponse.status()).toBe(200);
       await expect(collapse).toBeFocused();
       await expect(collapse).toHaveCSS('outline-width', '2px');
       await expect(collapse).toHaveCSS('outline-offset', '2px');
       expect(await page.getByRole('main').evaluate(main => main.scrollTop)).toBe(scrollTop);
       await settle(page);
-      expect(diagnostics.requests).toHaveLength(requestCount);
+      expect(diagnostics.requests).toHaveLength(requestCount + 1);
+      expect(diagnostics.requests.slice(requestCount)).toEqual([
+        { method: 'GET', url: wakeResponse.url(), body: null },
+      ]);
       expect(page.url()).toBe(url);
       expect(await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } }))).toEqual(storageBefore);
       await collapse.click();
@@ -167,7 +179,7 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 400, height: 860 
   }
 }
 
-test('segments move focus to content and collapse preserves a birth draft without fetching a summary', async ({ page, diagnostics }) => {
+test('segments move focus and preserve a birth draft with one reference-clock refresh on wake', async ({ page, diagnostics }) => {
   await loadCurrent(page);
   await page.getByRole('link', { name: '先天对照', exact: true }).click();
   await expect(page.getByRole('textbox', { name: '年龄' })).toBeFocused();
@@ -178,16 +190,63 @@ test('segments move focus to content and collapse preserves a birth draft withou
   const count = diagnostics.requests.length;
   await page.getByRole('button', { name: '收起为贴顶刘海' }).click();
   const expand = page.getByRole('button', { name: /^展开运气通/ });
+  await expectNotchGeometry(page, 'compact');
+  expect(diagnostics.requests, 'Folding does not load a missing birth summary').toHaveLength(count);
   await page.getByRole('button', { name: /^速览运气通/ }).press('Enter');
+  await expectNotchGeometry(page, 'preview');
   await expect(page.locator('.yqt-notch')).toContainText('本视图暂无运气摘要');
+  expect(diagnostics.requests, 'The preview keeps the birth reference clock asleep').toHaveLength(count);
+  const wakeResponsePromise = page.waitForResponse(response => response.request().method() === 'GET'
+    && new URL(response.url()).pathname === '/api/v1/yunqi/current');
   await expand.press('Enter');
-  await settle(page);
-  expect(diagnostics.requests).toHaveLength(count);
+  const wakeResponse = await wakeResponsePromise;
+  expect(wakeResponse.status()).toBe(200);
   await expectBirthDate(page, '1990-05-12');
+  await settle(page);
+  expect(diagnostics.requests.slice(count), 'Only the shared reference clock catches up after waking').toEqual([
+    { method: 'GET', url: wakeResponse.url(), body: null },
+  ]);
   await nav.getByRole('link', { name: '体质量表', exact: true }).click();
   await expect(page.getByRole('main')).toBeFocused();
   await expect(nav.locator('[aria-current="page"]')).toHaveText('体质量表');
   await expect(page).toHaveTitle('体质量表 · 运气通');
+});
+
+test('a folded birth form stays query-free across offline and online, then refreshes its clock once on wake', async ({ page, context, diagnostics }) => {
+  await page.clock.install();
+  const firstClock = page.waitForResponse(response => response.url().endsWith('/api/v1/yunqi/current'));
+  await page.goto('/yunqi/birth');
+  expect((await firstClock).status()).toBe(200);
+  await page.getByRole('textbox', { name: '年龄', exact: true }).fill('25');
+  await settle(page);
+  const count = diagnostics.requests.length;
+  await page.getByRole('button', { name: '收起为贴顶刘海' }).click();
+  await expectNotchGeometry(page, 'compact');
+  await page.clock.fastForward(120_000);
+  expect(diagnostics.requests).toHaveLength(count);
+  try {
+    await context.setOffline(true);
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+    await context.setOffline(false);
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
+    await settle(page);
+    expect(diagnostics.requests, 'The actual retained form cannot refetch through its own reconnect observer').toHaveLength(count);
+    await page.getByRole('button', { name: /^速览运气通/ }).press('Enter');
+    await expectNotchGeometry(page, 'preview');
+    expect(diagnostics.requests).toHaveLength(count);
+    const wakeResponsePromise = page.waitForResponse(response => response.request().method() === 'GET'
+      && new URL(response.url()).pathname === '/api/v1/yunqi/current');
+    await page.getByRole('button', { name: /^展开运气通/ }).press('Enter');
+    const wakeResponse = await wakeResponsePromise;
+    expect(wakeResponse.status()).toBe(200);
+    await expect(page.getByRole('textbox', { name: '年龄', exact: true })).toHaveValue('25');
+    await settle(page);
+    expect(diagnostics.requests.slice(count)).toEqual([
+      { method: 'GET', url: wakeResponse.url(), body: null },
+    ]);
+  } finally {
+    await context.setOffline(false);
+  }
 });
 
 for (const [path, title] of [

@@ -1,7 +1,7 @@
 import { test, expect, loadCurrent, expectTypeScale, scanAccessibility, waitForAnimations } from './fixtures.mjs';
 import { fillBirthDate, expectBirthComparison } from './birth-helpers.mjs';
-import { answerConstitution, expectConstitutionResults, constitutionResultValues, confirmConstitutionDestruction } from './constitution-helpers.mjs';
-import { expectedMotionLevel, expectMotionCopy, expectMotionDurations, expectImmediateFocusRing, expectIndicatorAligned, observeViewTransitions, observeOffAction } from './motion-helpers.mjs';
+import { answerConstitution, expectConstitutionResults, constitutionResultValues, confirmConstitutionDestruction, openConstitutionAnswerEdit } from './constitution-helpers.mjs';
+import { expectedMotionLevel, expectMotionCopy, expectMotionDurations, expectImmediateFocusRing, expectIndicatorAligned, observeViewTransitions, observeOffAction, themeClipGeometry } from './motion-helpers.mjs';
 
 test('accessibility animation gate observes completion and times out on paused motion', async ({ page }) => {
   await page.setContent('<p>动画收敛辅助回归</p>');
@@ -22,67 +22,119 @@ test('focus-ring helper accepts idle defaults and rejects transition outline 120
   await expect(expectImmediateFocusRing(page, target)).rejects.toThrow(/Focus outline transitions must have zero duration/);
 });
 
-// The same oracle runs in all three flow projects and with the real API removed.
-// Text, focus and posted/scored data expectations never branch on motion mode.
-test('back to top follows the panel and the active classics reader', async ({ page, motionMode }) => {
+test('the footer disappears completely while the panel or a classics reader scrolls', async ({ page, motionMode }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await loadCurrent(page);
   const main = page.getByRole('main');
-  const back = page.getByRole('button', { name: '返回顶部' });
+  const footer = page.locator('.panel-shell__footer');
+  const back = page.getByRole('button', { name: '返回顶部', exact: true });
   const offset = node => node.scrollTop;
-  await expect(back).toHaveCount(0);
-  await main.evaluate(node => { node.scrollTop = 180; });
-  await expect(back).toHaveCount(0);
-  await main.evaluate(node => { node.scrollTop = 320; });
-  await expect(back).toBeInViewport({ ratio: 1 });
-  await expect(back).toHaveText('返回顶部');
-  await expect(back.locator('svg')).toHaveCount(0);
-  await expect(back).toHaveCSS('box-shadow', 'none');
-  const copyright = await page.getByText('© 2026-2027', { exact: true }).boundingBox();
-  expect(copyright.x + copyright.width).toBeLessThan((await back.boundingBox()).x);
-  const mainTrace = await main.evaluateHandle(node => {
-    const start = node.scrollTop;
-    const sample = { intermediate: false };
-    function record() {
-      if (node.scrollTop > 0 && node.scrollTop < start) sample.intermediate = true;
-      if (node.scrollTop === 0) node.removeEventListener('scroll', record);
-    }
-    node.addEventListener('scroll', record);
-    return sample;
-  });
-  await back.press('Enter');
-  await expect.poll(() => main.evaluate(offset)).toBe(0);
-  expect(await mainTrace.evaluate(sample => sample.intermediate)).toBe(motionMode !== 'off');
-  await mainTrace.dispose();
-  await expect(main).toBeFocused();
-  await expect(back).toHaveCount(0);
+  const scrollAndReturn = async scroller => {
+    await expect(footer).toBeInViewport({ ratio: 1 });
+    await scroller.focus();
+    await scroller.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    await expect.poll(() => scroller.evaluate(offset)).toBeGreaterThan(240);
+    await expect(footer).toHaveAttribute('inert', '');
+    if (expectedMotionLevel(motionMode) === 'reduced') await expect(footer).toHaveCSS('opacity', '0');
+    else await expect(footer).not.toBeInViewport();
+    await expect(back).toBeInViewport({ ratio: 1 });
+    await expect(footer.getByRole('button', { includeHidden: true })).toHaveCount(0);
+
+    await back.press('Enter');
+    await expect.poll(() => scroller.evaluate(offset)).toBe(0);
+    await expect(scroller).toBeFocused();
+    await expect(back).toHaveCount(0);
+    await expect(footer).not.toHaveAttribute('inert');
+    await expect(footer).toHaveCSS('opacity', '1');
+    await expect(footer).toBeInViewport({ ratio: 1 });
+  };
+  await scrollAndReturn(main);
 
   await page.getByRole('link', { name: '原文与释义' }).click();
   await page.getByRole('button', { name: '全年', exact: true }).click();
   const reader = page.getByRole('region', { name: '全年原文', exact: true });
-  await reader.evaluate(node => { node.scrollTop = node.scrollHeight; });
-  await expect(back).toBeVisible();
+  await scrollAndReturn(reader);
   expect(await main.evaluate(offset)).toBe(0);
-  const offsets = await back.evaluate(async button => {
-    const pane = document.querySelector('[data-panel-scroll]');
-    const values = [pane.scrollTop];
-    button.click();
-    values.push(pane.scrollTop);
-    while (pane.scrollTop > 0 && values.length < 90) {
-      await new Promise(requestAnimationFrame);
-      values.push(pane.scrollTop);
-    }
-    return values;
-  });
-  if (motionMode === 'off') expect(offsets[1]).toBe(0);
-  else {
-    expect(offsets.some(y => y > 0 && y < offsets[0]), 'Return scroll paints intermediate positions').toBe(true);
-    expect(offsets).toEqual([...offsets].sort((a, b) => b - a));
-  }
-  expect(offsets.at(-1)).toBe(0);
-  await expect.poll(() => reader.evaluate(offset)).toBe(0);
-  await expect(reader).toBeFocused();
+});
+
+test('ink-water back to top follows scroll, fills on hover and lets wheel and touch interrupt', async ({ page, motionMode }, testInfo) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await loadCurrent(page);
+  const main = page.getByRole('main');
+  const anchor = page.locator('.panel-back-to-top');
+  const back = page.getByRole('button', { name: '返回顶部', exact: true });
+  const liquid = anchor.locator('.panel-back-to-top__liquid');
+  const wave = anchor.locator('.panel-back-to-top__wave');
+  const top = () => main.evaluate(element => element.scrollTop);
+  const bottom = () => main.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  const settleWater = async () => {
+    await expect.poll(async () => {
+      const expected = await main.evaluate(element => 86 - 78 * element.scrollTop / (element.scrollHeight - element.clientHeight));
+      const actual = await anchor.evaluate(element => parseFloat(getComputedStyle(element).getPropertyValue('--water-offset')));
+      return Math.abs(actual - expected);
+    }).toBeLessThan(0.06);
+  };
+  await main.evaluate(element => { element.scrollTop = 240; });
+  await expect.poll(top).toBe(240);
   await expect(back).toHaveCount(0);
+  await main.evaluate(element => { element.scrollTop = 241; });
+  await expect(back).toBeVisible();
+  await settleWater();
+  await bottom();
+  await expect(anchor).toHaveAttribute('data-high-water', '');
+  await expect(anchor).toHaveCSS('--water-offset', /^8(?:\.0+)?%$/);
+  await waitForAnimations(page);
+  const dock = await back.boundingBox();
+  expect(dock).toMatchObject({ width: 48, height: 48 });
+  expect((await main.boundingBox()).y + (await main.boundingBox()).height - dock.y - dock.height).toBeCloseTo(22, 0);
+
+  if (expectedMotionLevel(motionMode) !== 'full') {
+    await expect(wave).toHaveCSS('animation-name', 'none');
+    await back.press('Enter');
+    await expect(anchor).not.toHaveAttribute('data-returning');
+    expect(await top()).toBe(0);
+    return;
+  }
+
+  await expect(wave).toHaveCSS('animation-name', 'back-to-top-wave');
+  await expect(wave).toHaveCSS('animation-duration', '3.4s');
+  await back.hover();
+  await expect.poll(() => liquid.evaluate(element => {
+    const matrix = new DOMMatrixReadOnly(getComputedStyle(element).transform);
+    return matrix.f / element.offsetHeight;
+  })).toBeCloseTo(-0.06, 2);
+  await page.mouse.move(170, 360);
+  await expectMotionDurations(page, testInfo, 'back-to-top-motion');
+
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 200));
+  try {
+    const start = await top();
+    await back.press('Enter');
+    await expect(anchor).toHaveAttribute('data-returning', '');
+    await page.clock.runFor(96);
+    const inFlight = await top();
+    // The last paint may be one frame behind the controlled wall time.
+    expect(inFlight).toBeGreaterThanOrEqual(Math.floor(start * (1 - 96 / 780) ** 5));
+    expect(inFlight).toBeLessThanOrEqual(Math.ceil(start * (1 - 80 / 780) ** 5));
+    await page.mouse.wheel(0, 20);
+    await expect(anchor).not.toHaveAttribute('data-returning');
+    await page.clock.runFor(800);
+    expect(await top()).toBeGreaterThan(0);
+
+    await bottom();
+    await page.clock.runFor(32);
+    await back.press('Enter');
+    await page.clock.runFor(96);
+    await main.dispatchEvent('touchstart');
+    await expect(anchor).not.toHaveAttribute('data-returning');
+    const interrupted = await top();
+    await page.clock.runFor(800);
+    expect(await top()).toBe(interrupted);
+    await testInfo.attach('back-to-top-positions', { body: JSON.stringify({ start, inFlight, interrupted }), contentType: 'application/json' });
+  } finally {
+    await page.clock.resume();
+  }
 });
 
 test('motion matrix preserves current, drilldown, birth, scoring, edit, destruction and notch focus', async ({ page, motionMode, diagnostics }, testInfo) => {
@@ -121,9 +173,10 @@ test('motion matrix preserves current, drilldown, birth, scoring, edit, destruct
   await expectTypeScale(page, testInfo, 'motion-result');
   const scan = await scanAccessibility(page);
   expect(scan.violations).toEqual([]);
-  await page.getByRole('button', { name: '返回', exact: true }).press('Enter');
+  await openConstitutionAnswerEdit(page, 26, true);
   await expect(session.locator('.constitution-question-title')).toBeFocused();
-  await page.keyboard.press(String(constitutionResultValues[25]));
+  await page.keyboard.press(String(constitutionResultValues[25] % 5 + 1));
+  await actions.getByRole('button', { name: '保存并重新计分', exact: true }).press('Enter');
   await expect(session.locator('.constitution-decision h4')).toBeFocused();
   await actions.getByRole('button', { name: '结束并销毁', exact: true }).press('Enter');
   await confirmConstitutionDestruction(page, true);
@@ -578,6 +631,7 @@ test('theme colors commit together, suppress element transitions and reveal the 
   await observeViewTransitions(page);
   const direct = [];
   const toggle = page.locator('[data-theme-toggle]');
+  const midpoints = new Map();
   if (motionMode === 'full') await page.evaluate(() => {
     window.observeThemeReveal = () => new Promise(resolve => {
       const observer = new MutationObserver(() => {
@@ -588,14 +642,17 @@ test('theme colors commit together, suppress element transitions and reveal the 
         if (!effect) return;
         observer.disconnect();
         const picture = effect.effect.target;
-        const frames = effect.effect.getKeyframes();
         // Freeze a real intermediate frame so the evidence shows both palettes.
         effect.pause();
+        const drawn = [0, 240, 360, 600].map(time => {
+          effect.currentTime = time;
+          return getComputedStyle(picture).clipPath;
+        });
         effect.currentTime = 240;
         window.themeRevealAnimation = effect;
-        resolve({ direction, active: picture.hasAttribute('data-motion-picture'), clips: frames.map(frame => frame.clipPath),
+        resolve({ direction, active: picture.hasAttribute('data-motion-picture'), drawn,
           duration: effect.effect.getTiming().duration, easing: getComputedStyle(picture).animationTimingFunction,
-          blend: getComputedStyle(picture).mixBlendMode });
+          playback: getComputedStyle(picture).animationDirection, blend: getComputedStyle(picture).mixBlendMode });
       });
       observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion-phase'], childList: true, subtree: true });
     });
@@ -621,20 +678,19 @@ test('theme colors commit together, suppress element transitions and reveal the 
       const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
       const { width, height } = page.viewportSize();
       const radius = Math.hypot(Math.max(x, width - x), Math.max(y, height - y));
-      const clips = sample.clips.map(clip => {
-        if (theme === 'light') return [...clip.matchAll(/(-?[\d.]+)px/g)].map(match => Number(match[1]));
-        // The old light picture has a circular cutout. Chromium serializes its
-        // two semicircles as absolute SVG arc commands.
-        const [, left, cy, r] = clip.match(/Z M ([-.\d]+) ([-.\d]+) A ([.\d]+) /);
-        return [Number(r), Number(left) + Number(r), Number(cy)];
-      });
+      if (theme === 'dark') {
+        // A zero-radius keyframe must keep the same segment types for compositor interpolation.
+        for (const clip of sample.drawn) expect(clip.match(/ C /g)).toHaveLength(4);
+      }
+      const clips = [sample.drawn[0], sample.drawn.at(-1)].map(themeClipGeometry);
       const expected = theme === 'dark' ? [0, radius] : [radius, 0];
-      for (const [index, [size, cx, cy]] of clips.entries()) {
+      for (const [index, { radius: size, x: cx, y: cy }] of clips.entries()) {
         expect(size).toBeCloseTo(expected[index], 2);
         expect(cx).toBeCloseTo(x, 2); expect(cy).toBeCloseTo(y, 2);
       }
+      midpoints.set(theme, sample.drawn.slice(1, 3).map(clip => themeClipGeometry(clip).radius));
       expect(sample).toMatchObject({ direction: theme, active: true,
-        duration: 600, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', blend: 'normal' });
+        duration: 600, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', playback: theme === 'dark' ? 'reverse' : 'normal', blend: 'normal' });
       const path = testInfo.outputPath(`theme-circle-${theme}-240ms.png`);
       await page.screenshot({ path });
       await testInfo.attach(`theme-circle-${theme}-240ms`, { path, contentType: 'image/png' });
@@ -647,6 +703,11 @@ test('theme colors commit together, suppress element transitions and reveal the 
   }
   const transitions = await page.evaluate(() => window.motionTransitions);
   if (motionMode === 'full') {
+    const growing = midpoints.get('dark');
+    const shrinking = midpoints.get('light');
+    expect(growing[0]).toBeLessThan(growing[1]);
+    expect(growing[0]).toBeCloseTo(shrinking[1], 2);
+    expect(growing[1]).toBeCloseTo(shrinking[0], 2);
     expect(transitions.map(sample => sample.theme)).toEqual(['dark', 'light']);
     for (const sample of transitions) {
       expect(sample.scope).toBe('theme');

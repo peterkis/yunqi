@@ -314,7 +314,6 @@ export interface components {
             readonly work: string;
         };
         readonly ConstitutionAssessmentDto: {
-            readonly boundaryNote: string;
             readonly matchedTypes: readonly string[];
             readonly questionnaireId: string;
             readonly results: readonly {

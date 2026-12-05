@@ -3,8 +3,9 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { expectPanelLayout, expectNoPersonalDataInUrl } from './browser/fixtures.mjs';
-import { expectNoOutlineTransition } from './browser/motion-helpers.mjs';
+import { expectPanelLayout, expectNoPersonalDataInUrl, waitForAnimations } from './browser/fixtures.mjs';
+import { expectMotionDurations, expectNoOutlineTransition } from './browser/motion-helpers.mjs';
+import { expectFusionLoops } from './browser/fusion-motion-helpers.mjs';
 
 // Reuse the Workbench's existing test dependency; add no runtime dependency.
 const { JSDOM } = createRequire(new URL('../apps/yunqi-workbench/package.json', import.meta.url))('jsdom');
@@ -74,10 +75,11 @@ function panelPage(context, { footerHeight = 36, headerHeight = 52 } = {}) {
   ]) for (const [property, value] of Object.entries(values)) Object.defineProperty(element, property, { value });
   Object.defineProperty(document, 'fonts', { value: { ready: Promise.resolve() } });
   document.getAnimations = () => [];
-  const evaluate = async callback => runInNewContext(`(${callback.toString()})()`, {
-    document, innerWidth: 400, innerHeight: 860, getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+  const evaluate = async (callback, argument) => runInNewContext(`(${callback.toString()})(argument)`, {
+    document, argument, innerWidth: 400, innerHeight: 860, getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+    matchMedia: () => ({ matches: false }),
   });
-  const page = { evaluate, waitForFunction: async callback => assert.equal(await evaluate(callback), true) };
+  const page = { evaluate, waitForFunction: async (callback, argument) => assert.equal(await evaluate(callback, argument), true) };
   return { page, document };
 }
 
@@ -90,11 +92,11 @@ test('layout fixture measures the shell footer when a card footer comes first', 
 });
 
 test('layout fixture still rejects a shell footer whose height is 34', async (context) => {
-  await assert.rejects(expectPanelLayout(panelPage(context, { footerHeight: 34 }).page));
+  await assert.rejects(expectPanelLayout(panelPage(context, { footerHeight: 34 }).page), /Expected:[^\n]*36\s*\nReceived:[^\n]*34/);
 });
 
 test('layout fixture still rejects a shell header whose height is 50', async (context) => {
-  await assert.rejects(expectPanelLayout(panelPage(context, { headerHeight: 50 }).page));
+  await assert.rejects(expectPanelLayout(panelPage(context, { headerHeight: 50 }).page), /Expected:[^\n]*52\s*\nReceived:[^\n]*50/);
 });
 
 // Synthetic loading sequence only: reproduces an early measurement mismatch,
@@ -102,9 +104,9 @@ test('layout fixture still rejects a shell header whose height is 50', async (co
 test('layout fixture retries the complete measurement until all original expectations hold', async (context) => {
   const { page } = panelPage(context);
   let reads = 0;
-  const loadingPage = { ...page, evaluate: async (callback) => {
-    const layout = await page.evaluate(callback);
-    if (!layout) return layout;
+  const loadingPage = { ...page, evaluate: async (callback, argument) => {
+    const layout = await page.evaluate(callback, argument);
+    if (!layout?.panel) return layout;
     reads += 1;
     if (reads === 1) return { ...layout, panel: { ...layout.panel, width: 384 }, documentHeight: 876 };
     if (reads === 2) return { ...layout, documentHeight: 876 };
@@ -114,4 +116,168 @@ test('layout fixture retries the complete measurement until all original expecta
   assert.ok(reads >= 3);
   assert.equal(layout.panel.width, 400);
   assert.equal(layout.documentHeight, 860);
+});
+
+// Synthetic animation objects test the acceptance oracle, not rendering speed.
+function fusionPage(context, options = {}) {
+  const {
+    name = 'fusion-orbit', level = 'full', awake = true, running = true,
+    playState = running ? 'running' : 'paused', className = 'fusion-orbit fusion-loop',
+    cssAnimation = true, iterations = Infinity, duration = 120000,
+    durationCss = duration / 1000 + 's', forcedColors = false,
+  } = options;
+  const dom = new JSDOM('<div class="theme-root"><div data-current-fusion><span></span></div></div>');
+  context.after(() => dom.window.close());
+  const { document } = dom.window;
+  document.querySelector('.theme-root').dataset.motion = level;
+  const root = document.querySelector('[data-current-fusion]');
+  Object.assign(root.dataset, { fusionAwake: String(awake), fusionRunning: String(running) });
+  const target = root.firstElementChild;
+  target.className = className;
+  Object.defineProperty(document, 'fonts', { value: { ready: Promise.resolve() } });
+  document.hasFocus = () => true;
+  const tokens = {
+    '--fusion-orbit-duration': '120s', '--fusion-pulse-duration': '2.8s',
+  };
+  const idleStyle = {
+    transitionDuration: '0s', transitionProperty: 'none', animationName: 'none',
+    animationDuration: '0s', animationDelay: '0s', animationIterationCount: '1', animationPlayState: 'running',
+    getPropertyValue: key => tokens[key] || '',
+  };
+  const targetStyle = {
+    ...idleStyle, animationName: name, animationDuration: durationCss,
+    animationIterationCount: iterations === Infinity ? 'infinite' : String(iterations),
+    animationPlayState: playState,
+  };
+  class CSSAnimation {
+    constructor() {
+      this.animationName = name;
+      this.playState = playState;
+      this.effect = {
+        target, pseudoElement: null,
+        getTiming: () => ({ duration, delay: 0, iterations }),
+        getComputedTiming: () => ({ endTime: iterations === Infinity ? Infinity : duration * iterations }),
+        getKeyframes: () => [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }],
+      };
+    }
+  }
+  const animation = new CSSAnimation();
+  document.getAnimations = () => [cssAnimation ? animation : { ...animation }];
+  const evaluate = async (callback, argument) => runInNewContext('(' + callback.toString() + ')(argument)', {
+    document, argument, CSSAnimation, Element: dom.window.Element,
+    matchMedia: query => ({ matches: forcedColors && query === '(forced-colors: active)' }),
+    getComputedStyle: (element, pseudo) => element === target && !pseudo ? targetStyle : idleStyle,
+  });
+  const page = {
+    evaluate,
+    waitForFunction: async (callback, argument) => assert.equal(await evaluate(callback, argument), true),
+  };
+  return { page, document, target, targetStyle, tokens };
+}
+
+test('animation waiter admits the intentional current-page orbit without waiting 120 seconds', async context => {
+  await waitForAnimations(fusionPage(context).page);
+});
+
+test('animation waiter admits a known loop paused by the page lifetime boundary', async context => {
+  await waitForAnimations(fusionPage(context, { awake: false, running: false }).page);
+});
+
+for (const [name, changes] of [
+  ['an unrelated infinite CSS animation', { name: 'unrelated-loop' }],
+  ['the retired diffuse glow loop', { name: 'fusion-breathe-primary', duration: 9000 }],
+  ['a matching name on an unrelated target', { className: 'other-target' }],
+  ['a script animation with a matching name', { cssAnimation: false }],
+  ['a finite paused effect with the reserved name', { iterations: 1, playState: 'paused' }],
+]) {
+  test('animation waiter still rejects ' + name, async context => {
+    await assert.rejects(waitForAnimations(fusionPage(context, changes).page));
+  });
+}
+
+for (const [name, duration, targetClass] of [
+  ['fusion-orbit', 120000, 'fusion-orbit'],
+  ['fusion-pulse', 2800, 'fusion-progress-pulse'],
+  ['fusion-pulse', 2800, 'fusion-live-halo'],
+]) {
+  test('ambient duration oracle accepts ' + name + ' on ' + targetClass, async context => {
+    const snapshot = await expectFusionLoops(fusionPage(context, { name, duration, className: targetClass + ' fusion-loop' }).page);
+    assert.equal(snapshot.loops.length, 1);
+    assert.equal(snapshot.loops[0].duration, duration);
+  });
+}
+
+for (const [name, duration, targetClass] of [
+  ['fusion-pulse', 2800, 'fusion-orbit'],
+  ['fusion-orbit', 120000, 'fusion-progress-pulse'],
+  ['fusion-orbit', 120000, 'fusion-live-halo'],
+]) {
+  test('ambient oracle rejects the swapped target ' + name + ' on ' + targetClass, async context => {
+    const { page } = fusionPage(context, { name, duration, className: targetClass + ' fusion-loop' });
+    await assert.rejects(expectFusionLoops(page), /unapproved animation target/);
+    await assert.rejects(waitForAnimations(page));
+  });
+}
+
+for (const [name, changes] of [
+  ['wrong actual duration', { duration: 120001 }],
+  ['wrong CSS duration', { durationCss: '121s' }],
+  ['a paused loop while its owner is running', { playState: 'paused' }],
+  ['a running loop while its owner is asleep', { awake: false, running: false, playState: 'running' }],
+  ['full playback declared in reduced mode', { level: 'reduced' }],
+  ['decorative playback in forced colors', { forcedColors: true }],
+]) {
+  test('ambient duration oracle rejects ' + name, async context => {
+    await assert.rejects(expectFusionLoops(fusionPage(context, changes).page));
+  });
+}
+
+test('ambient oracle rejects changed tokens even if CSS and animation agree with each other', async context => {
+  const { page, tokens } = fusionPage(context, { duration: 121000 });
+  tokens['--fusion-orbit-duration'] = '121s';
+  await assert.rejects(expectFusionLoops(page));
+});
+
+test('the finite-animation budget remains unchanged beside approved loops', async context => {
+  const loop = await expectMotionDurations(fusionPage(context).page);
+  assert.equal(loop.maximum, 0);
+  assert.equal(loop.maximumEnd, 0);
+  assert.equal(loop.fusionLoops.loops[0].duration, 120000);
+
+  const ordinary = { name: 'ordinary-entry', className: 'other-target', iterations: 1, playState: 'finished' };
+  const finite = await expectMotionDurations(fusionPage(context, { ...ordinary, duration: 250 }).page);
+  assert.equal(finite.maximum, 250);
+  assert.equal(finite.maximumEnd, 250);
+  await assert.rejects(expectMotionDurations(fusionPage(context, { ...ordinary, duration: 321 }).page));
+  await assert.rejects(expectMotionDurations(fusionPage(context, { className: 'other-target' }).page));
+});
+
+test('reduced and off may retain only the explicitly paused ambient loops', async context => {
+  for (const level of ['reduced', 'off']) {
+    const snapshot = await expectMotionDurations(fusionPage(context, { level, running: false }).page);
+    assert.equal(snapshot.maximum, 0);
+    assert.equal(snapshot.fusionLoops.loops[0].playState, 'paused');
+  }
+});
+
+test('forced colors removes loops while leaving their marked static elements readable', async context => {
+  const { page, document, targetStyle } = fusionPage(context, { level: 'off', running: false, forcedColors: true });
+  document.getAnimations = () => [];
+  targetStyle.animationName = 'none';
+  targetStyle.animationDuration = '0s';
+  const snapshot = await expectFusionLoops(page);
+  assert.equal(snapshot.loops.length, 0);
+  assert.equal(snapshot.declarations.length, 1);
+});
+
+test('animation waiter does not accept a reserved loop outside its owning scope', async context => {
+  const { page, target } = fusionPage(context);
+  target.parentElement.removeAttribute('data-current-fusion');
+  await assert.rejects(waitForAnimations(page));
+});
+
+test('ambient oracle requires a real CSSAnimation for an awake declaration', async context => {
+  const { page, document } = fusionPage(context);
+  document.getAnimations = () => [];
+  await assert.rejects(expectFusionLoops(page));
 });

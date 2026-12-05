@@ -15,8 +15,6 @@
 @keyframes workbench-slide-out { to { opacity: 0; translate: calc(-1 * var(--slide-distance)) 0; } }
 @keyframes workbench-slide-in { from { opacity: 0; translate: var(--slide-distance) 0; } }
 
-/* The first prompt is already part of the page entrance and must be legible on its first frame. */
-[data-motion] .constitution-question-screen[data-edition-entry] .constitution-question-title { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   [data-motion-outgoing="slide-fade"] > [data-motion-picture],
   :root[data-view-transition="slide-fade"][data-motion-phase="playing"] .theme-root[data-motion="full"] .panel-shell__content { animation: none; }

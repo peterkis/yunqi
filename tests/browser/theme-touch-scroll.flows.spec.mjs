@@ -1,4 +1,5 @@
 import { test, expect, loadCurrent, waitForAnimations } from './fixtures.mjs';
+import { themeClipGeometry } from './motion-helpers.mjs';
 
 test.use({ hasTouch: true });
 
@@ -110,7 +111,6 @@ test('a touch tap reverses the theme from its visible boundary', async ({ page, 
   await page.setViewportSize({ width: 400, height: 640 });
   await loadCurrent(page); await waitForAnimations(page);
   await holdAndObserveTheme(page);
-  const radius = clip => Number(clip.startsWith('circle(') ? clip.match(/circle\(([-.\d]+)px/)[1] : clip.match(/[Aa]\s*([-.\d]+)/)[1]);
   try {
     const button = page.locator('[data-theme-toggle]');
     await button.tap();
@@ -126,7 +126,7 @@ test('a touch tap reverses the theme from its visible boundary', async ({ page, 
     }));
     await testInfo.attach('theme-touch-reversal', { body: JSON.stringify({ before, ...after }, null, 2), contentType: 'application/json' });
     expect(after.theme).toBe('light');
-    expect(radius(after.clip)).toBeCloseTo(radius(before), 2);
+    expect(themeClipGeometry(after.clip).radius).toBeCloseTo(themeClipGeometry(before).radius, 2);
     expect(after.events.filter(event => event.type === 'click' && event.trusted)).toHaveLength(2);
   } finally {
     await page.evaluate(() => window.__themeTouch?.restore());

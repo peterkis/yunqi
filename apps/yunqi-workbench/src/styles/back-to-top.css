@@ -1,0 +1,133 @@
+.panel-shell { --back-to-top-size: calc(2 * var(--space-6)); }
+
+/* Leave enough scroll travel to reach content behind the floating button. */
+.panel-shell :is(.panel-shell__content, [data-panel-scroll])[data-back-to-top-clearance]::after {
+  content: '';
+  position: static;
+  display: block;
+  block-size: calc(var(--back-to-top-size) + var(--space-4));
+  inline-size: var(--panel-hairline);
+  pointer-events: none;
+}
+
+.panel-back-to-top {
+  --back-to-top-water-light: color-mix(in srgb, var(--accent) 92%, var(--surface-card));
+  --back-to-top-water: var(--accent);
+  --back-to-top-water-deep: var(--accent-hover);
+  --back-to-top-filled-ink: var(--accent-on);
+  --back-to-top-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --back-to-top-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  inset-inline-end: calc(var(--space-4) + var(--space-1) + var(--panel-scrollbar-gutter, 0px));
+  inset-block-end: calc(var(--panel-content-bottom-space, 0px) + var(--space-4_5) + var(--space-1));
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+[data-theme="dark"] .panel-back-to-top {
+  --back-to-top-water-light: color-mix(in srgb, var(--accent) 44%, var(--surface-page));
+  --back-to-top-water: color-mix(in srgb, var(--accent) 34%, var(--surface-page));
+  --back-to-top-water-deep: color-mix(in srgb, var(--accent) 24%, var(--surface-page));
+  --back-to-top-filled-ink: var(--ink-primary);
+}
+/* Visible controls still honor a hidden snapshot ancestor. */
+.panel-back-to-top[data-visible] { visibility: inherit; opacity: 1; }
+.panel-back-to-top[data-visible]:not([data-returning]) > .ds-button { pointer-events: auto; }
+.panel-back-to-top > .ds-button {
+  position: relative;
+  width: var(--back-to-top-size);
+  height: var(--back-to-top-size);
+  overflow: hidden;
+  padding: 0;
+  border: var(--panel-hairline) solid color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius: var(--radius-full);
+  background-color: var(--surface-card);
+  color: var(--accent);
+  --control-interaction-surface: var(--surface-card);
+  box-shadow: 0 var(--space-2_5) var(--space-6) calc(-1 * var(--space-1_5)) color-mix(in srgb, var(--accent) 20%, transparent),
+    inset 0 var(--panel-hairline) var(--space-0_5) color-mix(in srgb, var(--surface-card) 90%, transparent);
+}
+@supports (backdrop-filter: blur(12px)) {
+  @media (forced-colors: none) and (prefers-contrast: no-preference) and (not (prefers-reduced-transparency: reduce)) {
+    .panel-back-to-top > .ds-button {
+      background-color: color-mix(in srgb, var(--surface-card) 86%, transparent);
+      backdrop-filter: blur(var(--space-3));
+    }
+  }
+}
+.panel-back-to-top__liquid {
+  position: absolute;
+  inset: 0;
+  /* Clip horizontal wave travel while preserving its vertical crest. */
+  overflow-x: clip;
+  pointer-events: none;
+  transform: translateY(var(--water-offset, 86%));
+}
+.panel-back-to-top__wave {
+  position: absolute;
+  inset-block-start: calc(-1 * var(--space-2));
+  inset-inline-start: 0;
+  width: 200%;
+  height: var(--space-3_5);
+  fill: var(--back-to-top-water-light);
+}
+.panel-back-to-top__liquid::after {
+  content: '';
+  position: absolute;
+  inset: calc(var(--space-1) + var(--panel-hairline)) 0 calc(-1 * var(--space-2_5));
+  background: linear-gradient(var(--back-to-top-water-light), var(--back-to-top-water) 65%, var(--back-to-top-water-deep));
+}
+.panel-back-to-top__arrow {
+  position: relative;
+  pointer-events: none;
+  filter: drop-shadow(0 0 var(--panel-hairline) var(--back-to-top-arrow-edge, var(--surface-card)));
+}
+.panel-back-to-top[data-high-water] .panel-back-to-top__arrow {
+  --back-to-top-arrow-edge: var(--back-to-top-water-deep);
+  color: var(--back-to-top-filled-ink);
+}
+@media (hover: hover) {
+  .panel-back-to-top > .ds-button:hover {
+    border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+    box-shadow: 0 var(--space-3_5) calc(2 * var(--space-3_5)) calc(-1 * var(--space-1_5)) color-mix(in srgb, var(--accent) 32%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion="full"] .panel-back-to-top {
+    transform: translateY(var(--space-4_5)) scale(.84);
+    transition: opacity 260ms var(--back-to-top-ease), transform 380ms var(--back-to-top-spring), visibility 0s 380ms;
+  }
+  [data-motion="full"] .panel-back-to-top[data-visible] { transform: none; transition-delay: 0s; }
+  [data-motion="full"] .panel-back-to-top > .ds-button {
+    transition: transform 280ms var(--back-to-top-spring), box-shadow 260ms ease, border-color 220ms ease;
+  }
+  [data-motion="full"] .panel-back-to-top__liquid { transition: transform 340ms var(--back-to-top-ease); }
+  [data-motion="full"] .panel-back-to-top__arrow { transition: color 240ms ease, transform 280ms var(--back-to-top-spring); }
+  [data-motion="full"] .panel-back-to-top[data-visible] .panel-back-to-top__wave {
+    animation: back-to-top-wave 3.4s linear infinite;
+  }
+  @media (hover: hover) {
+    [data-motion="full"] .panel-back-to-top > .ds-button:hover { transform: translateY(calc(-1.5 * var(--space-0_5))); }
+    [data-motion="full"] .panel-back-to-top > .ds-button:hover .panel-back-to-top__liquid {
+      transform: translateY(-6%);
+      transition-duration: 420ms;
+    }
+    [data-motion="full"] .panel-back-to-top > .ds-button:hover .panel-back-to-top__arrow {
+      --back-to-top-arrow-edge: var(--back-to-top-water-deep);
+      color: var(--back-to-top-filled-ink);
+      transform: translateY(calc(-1 * var(--space-0_5)));
+    }
+  }
+  [data-motion="full"] .panel-back-to-top > .ds-button:active { transform: scale(.93); }
+}
+@keyframes back-to-top-wave { to { transform: translateX(-50%); } }
+
+@media (forced-colors: active) {
+  .panel-back-to-top > .ds-button { color: ButtonText; background-color: ButtonFace; border-color: ButtonText; box-shadow: none; }
+  .panel-back-to-top__liquid { display: none; }
+  .panel-back-to-top__arrow { filter: none; }
+  .panel-back-to-top[data-high-water] .panel-back-to-top__arrow { color: ButtonText; }
+}

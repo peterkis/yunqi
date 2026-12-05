@@ -23,9 +23,9 @@ describe('OpenAPI contract', () => {
     const document = app.swagger() as Record<string, any>;
 
     expect(document.openapi).toBe('3.1.0');
-    expect(document.info.version).toBe('1.7.0');
+    expect(document.info.version).toBe('1.8.0');
     expect(document['x-yunqi-contract-id']).toBe(
-      'YQ-API-CONTRACT-1.5.0',
+      'YQ-API-CONTRACT-1.6.0',
     );
     expect(Object.keys(document.paths ?? {})).toEqual(
       expect.arrayContaining([
@@ -191,9 +191,9 @@ describe('OpenAPI contract', () => {
     const document = parse(source);
 
     expect(document.openapi).toBe('3.1.0');
-    expect(document.info.version).toBe('1.7.0');
+    expect(document.info.version).toBe('1.8.0');
     expect(document['x-yunqi-contract-id']).toBe(
-      'YQ-API-CONTRACT-1.5.0',
+      'YQ-API-CONTRACT-1.6.0',
     );
     expect(document.paths).toHaveProperty('/api/v1/yunqi/calculate');
     expect(document.components.schemas).toHaveProperty('YunQiTimeDto');

@@ -13,6 +13,7 @@ use tauri::{
 };
 
 struct EdgeMenu(CheckMenuItem<tauri::Wry>);
+struct NotchCareMenu(CheckMenuItem<tauri::Wry>);
 
 fn change_mode(window: &WebviewWindow, mode: dock::ModeAction) -> Result<(), &'static str> {
     let menu = window.try_state::<EdgeMenu>().ok_or("窗口菜单尚未就绪")?;
@@ -59,6 +60,42 @@ async fn set_notch_frame(window: WebviewWindow, frame: dock::NotchFrame) -> Resu
         })
         .map_err(|_| "窗口无法响应")?;
     rx.await.map_err(|_| "窗口已关闭")?
+}
+
+#[tauri::command]
+async fn claim_notch_care(window: WebviewWindow) -> Result<Option<dock::NotchCareOffer>, &'static str> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let target = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let result = target
+                .hwnd()
+                .map_err(|_| "无法读取窗口")
+                .map(|hwnd| dock::claim_notch_care(hwnd.0));
+            let _ = tx.send(result);
+        })
+        .map_err(|_| "窗口无法响应")?;
+    rx.await.map_err(|_| "窗口已关闭")?
+}
+
+#[tauri::command]
+async fn notch_care_snapshot(window: WebviewWindow) -> Result<dock::NotchCareSnapshot, &'static str> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    window
+        .run_on_main_thread(move || {
+            let _ = tx.send(dock::notch_care_snapshot());
+        })
+        .map_err(|_| "窗口无法响应")?;
+    rx.await.map_err(|_| "窗口已关闭")
+}
+
+fn toggle_notch_care(window: &WebviewWindow) -> Result<(), &'static str> {
+    let menu = window.try_state::<NotchCareMenu>().ok_or("窗口菜单尚未就绪")?;
+    dock::set_notch_care_enabled(
+        window.hwnd().map_err(|_| "无法读取窗口")?.0,
+        !dock::notch_care_enabled(),
+        |enabled| menu.0.set_checked(enabled).map_err(|_| "无法更新时辰关怀设置"),
+    )
 }
 
 #[tauri::command]
@@ -163,6 +200,8 @@ fn main() {
             service::calculate,
             set_collapsed,
             set_notch_frame,
+            claim_notch_care,
+            notch_care_snapshot,
             window_pin,
             resize_panel_height,
             drag_window,
@@ -173,7 +212,8 @@ fn main() {
         ])
         .setup(|app| {
             let window = app.get_webview_window("main").ok_or("侧栏窗口未创建")?;
-            let edge_enabled = dock::install(window.hwnd()?.0, app.path().app_config_dir()?)?;
+            let hwnd = window.hwnd()?.0;
+            let edge_enabled = dock::install(hwnd, app.path().app_config_dir()?)?;
             webview_memory::install(&window);
             app.manage(service::Service::new());
             let mode = CheckMenuItem::with_id(
@@ -184,9 +224,19 @@ fn main() {
                 edge_enabled,
                 None::<&str>,
             )?;
+            let care = CheckMenuItem::with_id(
+                app,
+                "notch-care",
+                "时辰微关怀",
+                true,
+                dock::notch_care_enabled(),
+                None::<&str>,
+            )?;
             let quit = MenuItem::with_id(app, "quit", "退出运气通", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&mode, &quit])?;
+            let menu = Menu::with_items(app, &[&mode, &care, &quit])?;
             app.manage(EdgeMenu(mode));
+            let care_status = care.clone();
+            app.manage(NotchCareMenu(care));
             TrayIconBuilder::new()
                 .tooltip("运气通 · 离线侧栏")
                 .icon(app.default_window_icon().ok_or("缺少程序图标")?.clone())
@@ -207,6 +257,14 @@ fn main() {
                             });
                         }
                     }
+                    "notch-care" => {
+                        if let Some(w) = app.get_webview_window("main") {
+                            let target = w.clone();
+                            let _ = w.run_on_main_thread(move || {
+                                let _ = toggle_notch_care(&target);
+                            });
+                        }
+                    }
                     "quit" => {
                         if let Some(w) = app.get_webview_window("main") {
                             let _ = w.close();
@@ -215,6 +273,21 @@ fn main() {
                     _ => {}
                 })
                 .build(app)?;
+            let care_window = window.clone();
+            dock::start_notch_care(
+                hwnd,
+                move |signal| {
+                    let _ = care_window.emit_to("main", "notch-care", signal);
+                },
+                move |ready| {
+                    let label = if dock::notch_care_enabled() && !ready {
+                        "时辰微关怀（正在重试）"
+                    } else {
+                        "时辰微关怀"
+                    };
+                    let _ = care_status.set_text(label);
+                },
+            );
             if !update::start(&window) {
                 window.show()?;
             }

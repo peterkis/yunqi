@@ -178,9 +178,14 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
         slideFade(commit, level, slideDirection, { onStart: observeInFlight });
         return;
       }
-      document.documentElement.dataset.navigationDirection = direction;
-      document.documentElement.dataset.viewTransition = level === 'full' && typeof document.startViewTransition === 'function' ? 'navigation' : 'navigation-fallback';
-      updateWithViewTransition(commit, level, {
+      updateWithViewTransition(() => {
+        if (attempt !== request.current) return;
+        // Capture the old surface before changing inherited navigation styles.
+        document.documentElement.dataset.navigationDirection = direction;
+        document.documentElement.dataset.viewTransition = level === 'full' && typeof document.startViewTransition === 'function' ? 'navigation' : 'navigation-fallback';
+        commit();
+      }, level, {
+        scope: 'navigation',
         onStart: observeInFlight,
       });
     }

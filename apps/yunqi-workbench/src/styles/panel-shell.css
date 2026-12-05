@@ -21,9 +21,9 @@
 
 .panel-viewport {
   display: flex;
-  /* A live page may enter from beyond the window edge. Clip its horizontal
-     paint without creating a second scrollport or clipping top-layer dialogs. */
-  overflow-x: clip;
+  /* Clip entering pages and the exiting footer without creating a second
+     scrollport or clipping top-layer dialogs. */
+  overflow: clip;
   justify-content: flex-end;
   align-items: flex-start;
   min-height: 100dvh;
@@ -75,7 +75,6 @@
   pointer-events: none;
   opacity: 0;
   background: var(--jade-canvas);
-  box-shadow: inset 0 -1px var(--border-default);
 }
 .panel-shell[data-header-glass] > .ds-panel-header::before { opacity: 1; }
 @media (prefers-reduced-motion: no-preference) {
@@ -113,6 +112,15 @@
   padding-inline: var(--space-4);
   pointer-events: auto;
 }
+/* Keep review navigation clear of the native scrollbar. The safe padding
+   absorbs the inset so the controls keep their horizontal alignment. */
+.panel-shell[data-route="/yunqi/constitution"][data-header-glass] > .panel-shell__navigation:has(.panel-shell__drilldown) {
+  --review-scrollbar-inset: var(--panel-scrollbar-gutter, var(--space-4));
+  margin-inline-end: var(--review-scrollbar-inset);
+}
+.panel-shell__nav-surface > :is(.panel-shell__tabs, .panel-shell__drilldown) {
+  padding-inline-end: max(0px, calc(var(--space-4) - var(--review-scrollbar-inset, 0px)));
+}
 /* Equal margin/padding preserve the first row, its scroll offset and the
    scroll limit as the native scrollport extends behind the fixed chrome. */
 .panel-shell[data-header-glass] .panel-shell__content {
@@ -130,27 +138,41 @@
 }
 .panel-shell[data-header-glass] :is(.panel-shell__tabs, .panel-shell__nav-surface > .panel-shell__drilldown, .panel-shell__navigation:not(:has(.panel-shell__tabs))) {
   background-color: var(--jade-canvas);
-  background-image: var(--jade-backdrop);
+  background-image: var(--panel-backdrop);
   background-size: 100% max(var(--panel-min-height), 100dvh);
   background-position-y: calc(-1 * var(--header-height));
+}
+/* The track can sample the scroller only after its opaque wrapper is cleared. */
+@supports (backdrop-filter: blur(8px)) and (background-color: color-mix(in srgb, currentColor 46%, transparent)) {
+  @media (forced-colors: none) and (prefers-contrast: no-preference) and (not (prefers-reduced-transparency: reduce)) {
+    .panel-shell[data-header-glass]:not([data-tabs-hidden]) .panel-shell__tabs {
+      background: transparent;
+    }
+    .panel-shell[data-header-glass]:not([data-tabs-hidden]) .panel-shell__tabs > .ds-segmented-nav {
+      --jade-segment-selected: var(--jade-tabs-glass-active);
+      background-color: color-mix(in srgb, var(--jade-canvas) 46%, transparent);
+      backdrop-filter: blur(8px) saturate(150%);
+      box-shadow: inset 0 1px 2px var(--jade-tabs-glass-highlight), inset 0 -1px 2px var(--jade-segment-track), var(--shadow-pill);
+    }
+  }
 }
 .panel-shell[data-tabs-hidden] .panel-shell__nav-surface {
   transform: translateY(calc(-1 * var(--panel-tabs-height)));
 }
 .panel-shell[data-tabs-hidden] .panel-shell__tabs { pointer-events: none; }
-/* A user's OS setting applies to these tabs even if the rest of the panel
-   uses the explicit standard motion preset. The off preset stays immediate. */
-.panel-shell { --tabs-timing: 300ms cubic-bezier(0.2, 0.7, 0.3, 1); }
-[data-motion="full"] .panel-shell { --tabs-effect: slide; }
-[data-motion="reduced"] .panel-shell { --tabs-effect: fade; }
+/* The OS setting applies to the scrolling chrome even in Standard mode.
+   The Off preset stays immediate. */
+.panel-shell { --panel-scroll-timing: 300ms cubic-bezier(0.2, 0.7, 0.3, 1); }
+[data-motion="full"] .panel-shell { --panel-scroll-effect: slide; }
+[data-motion="reduced"] .panel-shell { --panel-scroll-effect: fade; }
 @media (prefers-reduced-motion: reduce) {
-  [data-motion="full"] .panel-shell { --tabs-effect: fade; }
+  [data-motion="full"] .panel-shell { --panel-scroll-effect: fade; }
 }
-@container workbench style(--tabs-effect: slide) {
-  .panel-shell__nav-surface { transition: transform var(--tabs-timing); }
+@container workbench style(--panel-scroll-effect: slide) {
+  .panel-shell__nav-surface { transition: transform var(--panel-scroll-timing); }
 }
-@container workbench style(--tabs-effect: fade) {
-  .panel-shell__nav-surface > .panel-shell__tabs { transition: opacity var(--tabs-timing); }
+@container workbench style(--panel-scroll-effect: fade) {
+  .panel-shell__nav-surface > .panel-shell__tabs { transition: opacity var(--panel-scroll-timing); }
   .panel-shell[data-tabs-hidden] .panel-shell__nav-surface { transform: none; }
   [data-tabs-hidden] .panel-shell__tabs { opacity: 0; }
   [data-tabs-hidden] .panel-shell__nav-surface > .panel-shell__drilldown {
@@ -179,50 +201,61 @@
 }
 
 /* A wheel reaching the edge of a reading pane stays inside that pane. */
-[data-panel-scroll] { overscroll-behavior-y: contain; }
+[data-panel-scroll] { position: relative; overscroll-behavior-y: contain; }
+
+/* Keep one pixel of return travel if the expanded scrollport otherwise fits
+   all its content. A layout clamp must not trigger the top-of-page reveal. */
+.panel-shell[data-footer-hidden] :is(.panel-shell__content, [data-panel-scroll])::after {
+  content: '';
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  block-size: var(--panel-hairline);
+  inline-size: var(--panel-hairline);
+  pointer-events: none;
+}
 
 .panel-shell__footer {
   display: flex;
+  justify-content: center;
   align-items: center;
   gap: var(--space-2);
   height: var(--footer-height);
   padding-inline: var(--space-4);
-  border-top: var(--panel-hairline) solid var(--border-default);
   color: var(--ink-tertiary);
   font-size: var(--ts-small);
   line-height: var(--type-meta-line);
   font-weight: var(--type-meta-weight);
 }
+.panel-shell[data-footer-hidden] > .panel-shell__footer {
+  /* Return the footer's flex space while keeping its own slide origin at the bottom. */
+  margin-block-start: calc(-1 * var(--footer-height));
+  transform: var(--footer-hidden-transform, translateY(100%));
+  opacity: var(--footer-hidden-opacity, 1);
+  pointer-events: none;
+}
+:is([data-motion="full"], [data-motion="reduced"]) .panel-shell__footer {
+  transition: var(--footer-transition-property, transform) var(--panel-scroll-timing);
+}
+[data-motion="reduced"] .panel-shell {
+  --footer-hidden-transform: none;
+  --footer-hidden-opacity: 0;
+  --footer-transition-property: opacity;
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel-shell {
+    --footer-hidden-transform: none;
+    --footer-hidden-opacity: 0;
+    --footer-transition-property: opacity;
+  }
+}
 
 .panel-shell__byline { display: inline-flex; align-items: center; gap: var(--space-0_5); }
 .panel-shell__footer > .num,
 .panel-shell__byline { white-space: nowrap; }
-.panel-shell__footer [data-back-to-top] {
-  flex: none;
-  height: var(--segment-height);
-  margin-inline-start: auto;
-  padding-inline: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: var(--accent);
-  font-size: var(--ts-small);
-  font-weight: var(--type-body-strong-weight);
-  text-underline-offset: var(--space-0_5);
-}
-.panel-shell__footer [data-back-to-top]:is(:hover, :focus-visible):not(:disabled) {
-  color: var(--accent-hover);
-  background: transparent;
-  text-decoration: underline;
-}
 @container workbench (width < 360px) {
   .panel-shell__footer { padding-inline: var(--space-2); gap: var(--space-1); }
   .panel-shell__footer .panel-shell__credit { padding-inline: var(--space-1); }
-}
-@media (prefers-reduced-motion: no-preference) {
-  [data-native-back-to-top] { scroll-behavior: smooth; }
-}
-@media (forced-colors: active) {
-  .panel-shell__footer [data-back-to-top] { color: LinkText; text-decoration: underline; }
 }
 
 .panel-shell__credit {
@@ -313,7 +346,7 @@
   overflow: hidden;
   pointer-events: none;
 }
-.yqt-notch__compact, .yqt-notch__preview {
+.yqt-notch__compact, .yqt-notch__preview, .yqt-notch__care {
   position: absolute;
   top: 0;
   left: 50%;
@@ -339,6 +372,49 @@
   height: var(--notch-preview-height);
   padding: var(--notch-inset-block) var(--notch-inset-inline);
   opacity: 0;
+}
+.yqt-notch__care {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--notch-gap-md);
+  width: var(--notch-care-width);
+  height: var(--notch-care-height);
+  padding-inline: var(--notch-inset-inline);
+  color: var(--notch-secondary);
+  opacity: 0;
+}
+.yqt-notch__care-line {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  gap: var(--notch-gap-sm);
+  white-space: nowrap;
+}
+.yqt-notch__care-dot {
+  flex: none;
+  inline-size: var(--notch-dot-size);
+  block-size: var(--notch-dot-size);
+  border-radius: var(--notch-radius-pill);
+  background: var(--notch-care-ink, var(--notch-care-morning));
+}
+.yqt-notch__care[data-tint="noon"] { --notch-care-ink: var(--notch-care-noon); }
+.yqt-notch__care[data-tint="afternoon"] { --notch-care-ink: var(--notch-care-afternoon); }
+.yqt-notch__care[data-tint="night"] { --notch-care-ink: var(--notch-care-night); }
+.yqt-notch__care-label, .yqt-notch__care-message {
+  position: relative;
+  top: var(--notch-body-optical-shift);
+}
+.yqt-notch__care-label {
+  flex: none;
+  color: var(--notch-ink);
+  font-weight: var(--notch-strong-weight);
+}
+.yqt-notch__care-message { overflow: hidden; text-overflow: ellipsis; }
+.yqt-notch__care .yqt-notch__hint { visibility: hidden; }
+.yqt-notch:hover .yqt-notch__care .yqt-notch__hint { visibility: visible; }
+@container (width < 340px) {
+  .yqt-notch__care .yqt-notch__hint { display: none; }
 }
 .yqt-notch [data-element="wood"] {
   --notch-accent: var(--notch-wood);
@@ -523,7 +599,9 @@
   white-space: nowrap;
 }
 .yqt-notch:focus-visible:not([data-pointer-input])[data-state="compact"] .yqt-notch__compact > :first-child,
+.yqt-notch:focus-visible:not([data-pointer-input])[data-state="care"]:not([data-notch-content="care"]) .yqt-notch__compact > :first-child,
 .yqt-notch:focus-visible:not([data-pointer-input])[data-state="preview"] .yqt-notch__hint,
+.yqt-notch:focus-visible:not([data-pointer-input])[data-notch-content="care"] .yqt-notch__care-label,
 .yqt-notch:focus-visible:not([data-pointer-input]) .yqt-notch__error {
   outline: var(--notch-focus-width) solid var(--notch-focus);
   outline-offset: var(--notch-border-width);
@@ -556,6 +634,7 @@
   .yqt-notch [data-element] {
     --notch-accent: CanvasText;
   }
+  .yqt-notch .yqt-notch__care-dot { background: Highlight; }
   .yqt-notch .yqt-notch__badge {
     color: HighlightText;
     background: Highlight;

@@ -87,7 +87,12 @@ for (const theme of ['light', 'dark']) {
     await expect(panel).toHaveCSS('background-color', rgb(theme === 'light' ? '#f6f7f3' : '#131815'));
     await expect(panel).toHaveCSS('background-image', /radial-gradient.*radial-gradient.*radial-gradient/);
     await expect(card).toHaveCSS('background-image', 'none');
-    await expect(card).toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
+    // A zero-width border can retain currentColor without painting a stroke.
+    // Inspect every used edge so the borderless surface remains a strict gate.
+    for (const edge of ['top', 'right', 'bottom', 'left']) {
+      await expect(card).toHaveCSS(`border-${edge}-width`, '0px');
+      await expect(card).toHaveCSS(`border-${edge}-style`, 'none');
+    }
     await expect(card).not.toHaveCSS('box-shadow', 'none');
     const main = page.getByRole('main');
     await expect(main).toHaveCSS('background-image', 'none');
