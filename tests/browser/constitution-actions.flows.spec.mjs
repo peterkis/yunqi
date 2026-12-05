@@ -126,10 +126,12 @@ async function expectDecisionDetails(result, testInfo) {
   await expect(standards).toBeVisible();
   await waitForAnimations(page);
   expect(await readTopLayout()).toEqual(closedLayout);
-  const labelBottom = await decision.locator('.constitution-match-chip').last().evaluate(element => element.getBoundingClientRect().bottom);
-  const gap = (await standards.boundingBox()).y - labelBottom;
-  expect(gap).toBeCloseTo(12, 0);
+  const gap = await standards.evaluate(element => {
+    const chips = element.closest('.constitution-decision').querySelectorAll('.constitution-match-chip');
+    return element.getBoundingClientRect().top - chips[chips.length - 1].getBoundingClientRect().bottom;
+  });
   await testInfo.attach('decision-edge-and-spacing', { body: JSON.stringify({ edge, beside, gap }), contentType: 'application/json' });
+  expect(gap).toBeCloseTo(12, 0);
 
   const bands = standards.locator('.constitution-standards__bands > div');
   await expect(bands.locator('dt')).toHaveText(['<30', '≥30 且 <40', '≥40']);

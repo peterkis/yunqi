@@ -187,14 +187,14 @@ enum ClockObservation {
 #[derive(Clone, Copy)]
 struct PendingClockStep {
     before: ClockSample,
-    observed_at: Instant,
+    last_observed_at: Instant,
 }
 
 impl PendingClockStep {
     fn is_recent(&self, clock: &ClockSample, age: Duration) -> bool {
         clock
             .monotonic_read
-            .is_some_and(|(_, end)| end.saturating_duration_since(self.observed_at) < age)
+            .is_some_and(|(_, end)| end.saturating_duration_since(self.last_observed_at) < age)
     }
 }
 
@@ -227,15 +227,16 @@ impl Care {
         self.pending_clock_step = if precise || rolled_back {
             None
         } else {
-            recent.or_else(|| {
-                self.latest_clock
-                    .filter(|previous| clock.rolled_back_since(previous, WALL_CLOCK_RESOLUTION))
-                    .zip(clock.monotonic_read)
-                    .map(|(before, (_, observed_at))| PendingClockStep {
-                        before,
-                        observed_at,
-                    })
-            })
+            // Each new deviation needs its own wait for WM_TIMECHANGE.
+            // Keep the original baseline for comparing that notification.
+            self.latest_clock
+                .filter(|previous| clock.rolled_back_since(previous, WALL_CLOCK_RESOLUTION))
+                .zip(clock.monotonic_read)
+                .map(|(previous, (_, last_observed_at))| PendingClockStep {
+                    before: recent.map_or(previous, |step| step.before),
+                    last_observed_at,
+                })
+                .or(recent)
         };
         if rolled_back {
             self.schedule.enable(local_time);
@@ -310,6 +311,9 @@ thread_local! {
     static CARE: RefCell<Option<Care>> = const { RefCell::new(None) };
     #[cfg(test)]
     static TEST_CLOCK: std::cell::Cell<Option<ClockSample>> = const { std::cell::Cell::new(None) };
+    // The injected clock tests must not depend on the physical desktop's input state.
+    #[cfg(test)]
+    static TEST_IDLE_DESKTOP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     #[cfg(test)]
     static FAIL_NEXT_POLL_TIMER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -499,6 +503,10 @@ fn window_visible(hwnd: HWND) -> bool {
 }
 
 fn idle_notch(hwnd: HWND) -> bool {
+    #[cfg(test)]
+    if TEST_IDLE_DESKTOP.get() {
+        return true;
+    }
     window_visible(hwnd)
         && !super::LAYOUT.get()
         && !super::REFLOW_PENDING.get()
@@ -547,12 +555,16 @@ fn pointer_outside_care(hwnd: HWND) -> bool {
 }
 
 fn can_offer(hwnd: HWND, now: &str) -> bool {
-    CARE.with_borrow_mut(|care| {
-        care.as_mut()
-            .is_some_and(|care| care.active_claim.is_none() && care.schedule.available(now).is_some())
-    }) && desktop_allows_notice()
-        && input_is_idle()
-        && pointer_outside_care(hwnd)
+    let available = CARE.with_borrow_mut(|care| {
+        care.as_mut().is_some_and(|care| {
+            care.active_claim.is_none() && care.schedule.available(now).is_some()
+        })
+    });
+    #[cfg(test)]
+    if TEST_IDLE_DESKTOP.get() {
+        return available;
+    }
+    available && desktop_allows_notice() && input_is_idle() && pointer_outside_care(hwnd)
 }
 
 pub(super) fn tick(hwnd: HWND) {
@@ -731,6 +743,7 @@ mod tests {
             CARE.take();
             super::super::NOTCH.take();
             TEST_CLOCK.set(None);
+            TEST_IDLE_DESKTOP.set(false);
             FAIL_NEXT_POLL_TIMER.set(false);
         }
     }
@@ -950,6 +963,55 @@ mod tests {
             assert!(schedule.claim("2026-12-04T13:02:10+08:00".into()).is_none());
             assert!(schedule.claim("2026-12-04T15:02:00+08:00".into()).is_some());
         });
+    }
+
+    #[test]
+    fn a_second_small_clock_step_defers_claim_until_the_timechange_message() {
+        for recheck_before_claim in [true, false] {
+            let window = NativeSchedule::new("2026-12-04T12:59:00+08:00");
+            TEST_IDLE_DESKTOP.set(true);
+            let poll = Instant::now();
+            window.send_at("2026-12-04T13:01:55+08:00", poll, WM_TIMER, TIMER);
+            window.send_at(
+                "2026-12-04T13:02:09.990+08:00",
+                poll + Duration::from_secs(15),
+                WM_TIMER,
+                TIMER,
+            );
+            // A 25 ms correction follows the ordinary 10 ms lag. The first
+            // wait expires before the posted time-change notification arrives.
+            if recheck_before_claim {
+                window.send_at(
+                    "2026-12-04T13:02:10.065+08:00",
+                    poll + Duration::from_millis(15_100),
+                    WM_TIMER,
+                    CLOCK_RECHECK_TIMER,
+                );
+            }
+            set_clock(
+                "2026-12-04T13:02:10.070+08:00",
+                poll + Duration::from_millis(15_105),
+            );
+            assert!(
+                claim(window.0).is_none(),
+                "claim before WM_TIMECHANGE (recheck already ran: {recheck_before_claim})"
+            );
+            assert!(!snapshot().current_slot.unwrap().claimed);
+
+            window.send_at(
+                "2026-12-04T13:02:10.075+08:00",
+                poll + Duration::from_millis(15_110),
+                WM_TIMECHANGE,
+                0,
+            );
+            assert_eq!(snapshot().enabled_hour.as_deref(), Some("2026-12-04T13"));
+            assert!(claim(window.0).is_none());
+            set_clock(
+                "2026-12-04T15:02:00+08:00",
+                poll + Duration::from_secs(2 * 60 * 60),
+            );
+            assert_eq!(claim(window.0).unwrap().slot_id, "2026-12-04T15");
+        }
     }
 
     #[test]
