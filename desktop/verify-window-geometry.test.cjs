@@ -158,7 +158,7 @@ test('raster confirmation checks the planned window and the originally captured 
 function outputFixture(t, timeoutMs = 1000) {
   const directory = mkdtempSync(join(tmpdir(), 'yunqi-care-terminal-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
-  return { ...request, timeoutMs, resultPath: join(directory, 'terminal.json') };
+  return { ...request, timeoutMs, captureDeadlineMs: Date.now() + timeoutMs, resultPath: join(directory, 'terminal.json') };
 }
 function noTerminal(output) {
   assert.equal(existsSync(output.resultPath), false);
@@ -169,6 +169,52 @@ function deferred() {
   const promise = new Promise(done => { resolve = done; });
   return { promise, resolve };
 }
+
+test('wall-clock capture debits startup time before the first CDP read', async t => {
+  const output = outputFixture(t, 365100);
+  const cutoff = output.captureDeadlineMs;
+  t.mock.method(Date, 'now', () => cutoff);
+  let reads = 0;
+  const page = { evaluate: async () => { reads++; return fixture().snapshot; } };
+  await assert.rejects(captureSettledCare(page, output), /Timed out waiting/);
+  assert.equal(reads, 0);
+  noTerminal(output);
+});
+
+test('a wall-clock read completing at the absolute cutoff cannot publish terminal evidence', async t => {
+  const output = outputFixture(t, 365100);
+  let now = output.captureDeadlineMs - 250;
+  t.mock.method(Date, 'now', () => now);
+  const page = { evaluate: async () => {
+    now = output.captureDeadlineMs;
+    return fixture().snapshot;
+  } };
+  await assert.rejects(captureSettledCare(page, output), /Timed out waiting/);
+  noTerminal(output);
+});
+
+test('a hung first read gets only the time remaining at watcher startup', { timeout: 1500 }, async t => {
+  const output = outputFixture(t, 10000);
+  t.mock.method(Date, 'now', () => output.captureDeadlineMs - 100);
+  const response = deferred();
+  let reads = 0;
+  const page = { evaluate: () => { reads++; return response.promise; } };
+  await assert.rejects(captureSettledCare(page, output), /Timed out waiting/);
+  assert.equal(reads, 1);
+  response.resolve(fixture().snapshot);
+  noTerminal(output);
+});
+
+test('only the wall-clock watcher requires an absolute capture deadline', async t => {
+  const output = outputFixture(t);
+  delete output.captureDeadlineMs;
+  const { snapshot } = fixture();
+  const page = { evaluate: (fn, args) => fn(args) };
+  await assert.rejects(captureSettledCare(page, output), /requires an absolute deadline/);
+  noTerminal(output);
+  snapshot.clockSource = 'file';
+  assert.equal(await captureSettledCare(page, { ...output, clockSource: 'file' }), snapshot);
+});
 
 test('the production capture waits for async false reads and writes only the eventual accepted frame', { timeout: 3000 }, async t => {
   const { snapshot } = fixture();

@@ -69,6 +69,18 @@ if($Phase -eq 'NotchCare'){
  $careProcessId=$careProcess.Id
 }
 if($Phase -eq 'NotchCare' -and $UseWallClock){
+ function WriteCareWallClockPlan($plan,[switch]$RestorePanel,[switch]$Preparation){
+   if($plan.status -eq 'NOT_RUN' -and $RestorePanel -and $plan.clockSource -ceq 'system'){
+     try{InvokeBoundedCareUi expand '' 6000}catch{$plan | Add-Member -NotePropertyName restoreError -NotePropertyValue $_.Exception.Message}
+   }
+   $record=$plan.PSObject.Copy()
+   if($Preparation -and $plan.status -eq 'RUN'){$record.status='PREPARED'}
+   $record | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'care-wall-clock-plan.json')
+   if($plan.status -eq 'NOT_RUN'){
+     $reason=if($plan.readinessError){$plan.readinessError}else{$plan.reason}
+     Write-Output "NOT_RUN NotchCare -UseWallClock: $reason Next run: $($plan.nextRunAt); eligible: $($plan.eligibleAt)"
+   }
+ }
  function SetCareWallClockBudget([switch]$RestorePanel){
    $snapshot=$null; $enabledHour=$null; $currentSlot=$null; $clockSource=$null; $readinessError=$null
    $snapshotPath=Join-Path $out ('care-readiness-'+[guid]::NewGuid().ToString('N')+'.json')
@@ -78,17 +90,11 @@ if($Phase -eq 'NotchCare' -and $UseWallClock){
      $currentSlot=$snapshot.currentSlot
      $clockSource=$snapshot.clockSource
    }catch{$readinessError=$_.Exception.Message}
+   $script:careWallClockStopwatch=[Diagnostics.Stopwatch]::StartNew()
    $plan=Get-NotchCareWallClockPlan -Now ([DateTimeOffset]::Now) -EnabledHour $enabledHour -CurrentSlot $currentSlot -ClockSource $clockSource
    $plan | Add-Member -NotePropertyMembers @{processId=$careProcessId; hostSnapshot=$snapshotPath; readinessError=$readinessError}
-   if($plan.status -eq 'NOT_RUN' -and $RestorePanel -and $clockSource -ceq 'system'){
-     try{InvokeBoundedCareUi expand '' 6000}catch{$plan | Add-Member -NotePropertyName restoreError -NotePropertyValue $_.Exception.Message}
-   }
-   $plan | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'care-wall-clock-plan.json')
-   if($plan.status -eq 'NOT_RUN'){
-     $reason=if($readinessError){$readinessError}else{$plan.reason}
-     Write-Output "NOT_RUN NotchCare -UseWallClock: $reason Next run: $($plan.nextRunAt); eligible: $($plan.eligibleAt)"
-     exit 0
-   }
+   WriteCareWallClockPlan $plan -RestorePanel:$RestorePanel -Preparation
+   if($plan.status -eq 'NOT_RUN'){exit 0}
    $script:careWallClockPlan=$plan
    $script:careWallClockSnapshot=$snapshot
  }
@@ -147,6 +153,11 @@ public static class Probe {
      if(GetWindowRgn(hwnd,region)<=1 || GetRgnBox(region,out bounds)<=1)return new Rect();
      return bounds;
    }finally{DeleteObject(region);}
+ }
+ public struct RegionSample { public Rect Region; public DateTimeOffset SampledAt; }
+ public static RegionSample ReadTimedRegion(IntPtr hwnd){
+   var region=RegionBounds(hwnd);
+   return new RegionSample { Region=region, SampledAt=DateTimeOffset.UtcNow };
  }
  [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a,uint n,out Rect r,uint f);
  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
@@ -457,6 +468,7 @@ if($Phase -eq 'NotchCare'){
    $captures=[Collections.Generic.List[Drawing.Bitmap]]::new()
    $lastWidth=0
    $watcher=$null
+   $firstSamplePlan=$null
    $resultPath=Join-Path $out ('care-native-terminal-'+[guid]::NewGuid().ToString('N')+'.json')
    $requestPath=Join-Path $out 'care-native-request.json'
    $baselinePath=Join-Path $out ('care-native-baseline-'+[guid]::NewGuid().ToString('N')+'.json')
@@ -469,6 +481,8 @@ if($Phase -eq 'NotchCare'){
        $claimWindow=$careWallClockPlan.claimWindow
        $clockSource=$careWallClockPlan.clockSource
        $captureTimeout=$careWallClockPlan.timeoutMs
+       $captureDeadlineMs=$careWallClockPlan.captureDeadlineMs
+       $start=$careWallClockStopwatch
        $baseline | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $baselinePath
      }else{
        $baseline=ReadOwnedCareSnapshot $baselinePath
@@ -478,25 +492,49 @@ if($Phase -eq 'NotchCare'){
      }
      Require ($baseline.processId -eq $proc.Id -and $baseline.clockSource -ceq $clockSource -and !$baseline.claimed -and $null -ne $baseline.frame -and
        $baseline.frame.commit -eq $true -and $baseline.frame.settledCompact -eq $true) 'sampling begins at the owner-confirmed compact frame'
-     @{baselineEpoch=$baseline.frame.epoch; baselineSnapshot=$baselinePath; processId=$proc.Id;
-       claimWindow=$claimWindow; clockSource=$clockSource; timeoutMs=$captureTimeout; resultPath=$resultPath} |
-       ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $requestPath -Encoding UTF8
+     $request=@{baselineEpoch=$baseline.frame.epoch; baselineSnapshot=$baselinePath; processId=$proc.Id;
+       claimWindow=$claimWindow; clockSource=$clockSource; timeoutMs=$captureTimeout; resultPath=$resultPath}
+     if($UseWallClock){
+       $request.captureDeadlineMs=$captureDeadlineMs
+       $remaining=$captureDeadlineMs-[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+       $request.timeoutMs=[Math]::Max(0L,[Math]::Min($captureTimeout-$start.ElapsedMilliseconds,$remaining))
+     }
+     $request | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $requestPath -Encoding UTF8
      $arguments='"{0}" care-native-settled "{1}"' -f (Join-Path $PSScriptRoot 'verify-window-geometry.cjs'),$requestPath
      $watcher=Start-Process -FilePath (Get-Command node.exe -ErrorAction Stop).Source -ArgumentList $arguments -PassThru -WindowStyle Hidden `
        -RedirectStandardOutput (Join-Path $out 'care-native-watcher.log') -RedirectStandardError (Join-Path $out 'care-native-watcher.err.log')
-     $start=[Diagnostics.Stopwatch]::StartNew()
-     if(!$UseWallClock){SetCareClock $time}
-     do {
-       if(Test-Path -LiteralPath $resultPath){break}
-       $frame=[Probe]::RegionBounds($hwnd)
+     if(!$UseWallClock){
+       $start=[Diagnostics.Stopwatch]::StartNew()
+       SetCareClock $time
+     }
+     while($true){
+       # Wall-clock runs must record their first real region even if the
+       # watcher already published or exited while the observer was starting.
+       if(!$UseWallClock -or $frames.Count -gt 0){
+         $published=Test-Path -LiteralPath $resultPath
+         $terminalAtMs=$start.ElapsedMilliseconds
+         if($published -and !$UseWallClock){break}
+         if($terminalAtMs -ge $captureTimeout -or ($UseWallClock -and [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -ge $captureDeadlineMs)){
+           throw 'No accepted native care terminal evidence arrived before the deadline'
+         }
+         if($published){break}
+       }
+       if($UseWallClock -and $frames.Count -eq 0){
+         $first=Read-NotchCareFirstWallClockSample $careWallClockPlan { [Probe]::ReadTimedRegion($hwnd) }
+         $frame=$first.Region
+         $firstSamplePlan=$first.Plan
+         $script:careWallClockPlan=$firstSamplePlan
+       }else{$frame=[Probe]::RegionBounds($hwnd)}
        $sample=[pscustomobject]@{milliseconds=$start.ElapsedMilliseconds; left=$frame.L; right=$frame.R; width=$frame.W; top=$frame.T; height=$frame.H}
+       if($firstSamplePlan -and $frames.Count -eq 0){$sample | Add-Member -NotePropertyName sampledAt -NotePropertyValue $firstSamplePlan.firstSampleAt}
        $frames.Add($sample)
+       if($firstSamplePlan -and $firstSamplePlan.status -eq 'NOT_RUN'){return}
        Assert-NotchCareSample $sample $initial $canvas.W
        $r=Bounds
        if($r.L -ne $canvas.L -or $r.T -ne $canvas.T -or $r.W -ne $canvas.W -or $r.H -ne $canvas.H){
          throw 'The native care canvas moved or resized'
        }
-       if(Test-Path -LiteralPath $resultPath){break}
+       if(Test-Path -LiteralPath $resultPath){continue}
        if($frame.W -ne $lastWidth){
          if($captures.Count -lt 75){
            # Saving PNGs can block past the live notice lifetime.
@@ -505,13 +543,14 @@ if($Phase -eq 'NotchCare'){
          }
          $lastWidth=$frame.W
        }
-       if(Test-Path -LiteralPath $resultPath){break}
-       if($watcher.HasExited){throw 'The native terminal watcher ended without a fresh accepted care commit; see care-native-watcher.err.log'}
+       if($watcher.HasExited){
+         if(Test-Path -LiteralPath $resultPath){continue}
+         throw 'The native terminal watcher ended without a fresh accepted care commit; see care-native-watcher.err.log'
+       }
+       if(Test-Path -LiteralPath $resultPath){continue}
        [Windows.Forms.Application]::DoEvents()
        Start-Sleep -Milliseconds 8
-     }while($start.ElapsedMilliseconds -lt $captureTimeout)
-     if(!(Test-Path -LiteralPath $resultPath)){throw 'No accepted native care terminal evidence arrived before the deadline'}
-     $terminalAtMs=$start.ElapsedMilliseconds
+     }
      $terminal=ReadCareEvidence $resultPath
      Require ((Test-NotchCareTerminal $terminal $proc.Id $baseline.frame.epoch) -and $terminal.clockSource -ceq $clockSource -and
        $terminal.activeClaim.slotId -ceq $claimWindow.slotId -and $terminal.activeClaim.localTime -is [string]) 'the host accepted a fresh terminal care frame'
@@ -545,7 +584,7 @@ if($Phase -eq 'NotchCare'){
      Require $true 'the real native region exactly matches the accepted terminal raster'
    }finally{
      try{
-       $frames | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'care-frames.json')
+       ConvertTo-Json -InputObject $frames -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'care-frames.json')
        for($i=0;$i -lt $captures.Count;$i++){
          $captures[$i].Save((Join-Path $out ('care-frame-{0:D2}.png' -f $i)))
        }
@@ -555,12 +594,14 @@ if($Phase -eq 'NotchCare'){
        $graphics.Dispose();$bmp.Dispose()
        if($watcher){
          try{
-           if(!$watcher.WaitForExit(2000)){
-             $watcher.Kill()
+           $graceMs=if($firstSamplePlan -and $firstSamplePlan.status -eq 'NOT_RUN'){0}else{2000}
+           if(!$watcher.WaitForExit($graceMs)){
+             try{$watcher.Kill()}catch{if(!$watcher.HasExited){throw}}
              if(!$watcher.WaitForExit(2000)){throw 'The owned native terminal watcher did not exit'}
            }
          }finally{$watcher.Dispose()}
        }
+       if($firstSamplePlan){WriteCareWallClockPlan $firstSamplePlan -RestorePanel}
      }
    }
    $widths=@($frames | Select-Object -ExpandProperty width -Unique)
@@ -585,6 +626,7 @@ if($Phase -eq 'NotchCare'){
    $foreground=[Probe]::GetForegroundWindow()
    # NativeCareFrames rechecks readiness after setup, before sampling can begin.
    NativeCareFrames '2026-12-04T11:03:00+08:00'
+   if($UseWallClock -and $careWallClockPlan.status -eq 'NOT_RUN'){exit 0}
    Ui care-settled
    Require ([Probe]::GetForegroundWindow() -eq $foreground) 'automatic care does not activate the notch'
    Require ([Probe]::Hit($center+(Px 140),$canvas.T+(Px 18)) -eq $hwnd) 'the widened black body participates in hit testing'

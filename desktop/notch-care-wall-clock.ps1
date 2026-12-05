@@ -1,4 +1,4 @@
-# Pure admission policy for the ordinary Release wall-clock acceptance.
+# Admission policy for the ordinary Release wall-clock acceptance.
 # EnabledHour is the owner's actual Schedule.enable boundary, never process creation.
 # All civil fields here belong to the test harness, using fixed UTC+08.
 function Test-NotchCareSnapshotOwner($Snapshot,[int]$ProcessId) {
@@ -49,6 +49,7 @@ function Get-NotchCareWallClockPlan {
  $run=$systemClock -and $inWindow -and $enabledEarlier -and $slotKnown -and !$alreadyClaimed
  $next=$hour.AddHours($(if($oddHour){2}else{1}))
  $eligible=$target.eligible
+ $captureDeadlineMs=$target.claimWindow.endsBeforeMs+5000
  $reason=if(!$systemClock){
   'Wall-clock acceptance requires the isolated host to confirm the system clock as its source.'
  }elseif(!$known){
@@ -76,7 +77,25 @@ function Get-NotchCareWallClockPlan {
   nextRunAt=$(if($run){$beijing.ToString('o')}else{$next.ToString('o')})
   # A claim can occur anywhere in the legal window. Allow five more seconds
   # for its committed frame to become visible; the claim timestamp is still checked.
-  timeoutMs=$(if($run){[int]($target.claimWindow.endsBeforeMs-$beijing.ToUnixTimeMilliseconds()+5000)}else{0})
+  captureDeadlineMs=$(if($run){$captureDeadlineMs}else{$null})
+  timeoutMs=$(if($run){[int]($captureDeadlineMs-$beijing.ToUnixTimeMilliseconds())}else{0})
   reason=$reason
  }
+}
+
+function Read-NotchCareFirstWallClockSample($PreparedPlan,[scriptblock]$ReadRegion) {
+ if($PreparedPlan.status -ne 'RUN'){throw 'A native sample requires an admitted preparation plan'}
+ $sample=& $ReadRegion
+ if($null -eq $sample.Region -or $sample.SampledAt -isnot [DateTimeOffset]){throw 'Missing timestamped native region'}
+ $slot=@{id=$PreparedPlan.slotId; claimed=$PreparedPlan.slotClaimed}
+ $plan=Get-NotchCareWallClockPlan -Now $sample.SampledAt -EnabledHour $PreparedPlan.enabledHour -CurrentSlot $slot -ClockSource $PreparedPlan.clockSource
+ $plan | Add-Member -NotePropertyMembers @{
+  preparedAt=$PreparedPlan.now; firstSampleAt=$plan.now; processId=$PreparedPlan.processId
+  hostSnapshot=$PreparedPlan.hostSnapshot; readinessError=$PreparedPlan.readinessError
+ }
+ if($plan.status -eq 'NOT_RUN'){
+  $plan.reason="The first native region sample completed outside the prepared admission window. "+$plan.reason
+  $plan.captureDeadlineMs=$PreparedPlan.captureDeadlineMs
+ }
+ [pscustomobject]@{Region=$sample.Region; Plan=$plan}
 }

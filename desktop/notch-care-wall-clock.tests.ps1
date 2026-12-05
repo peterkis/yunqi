@@ -50,6 +50,40 @@ foreach($unconfirmed in @($null,@{id='2026-12-03T13'; claimed=$false},@{id='2026
 $beforeSetup=Plan '2026-12-04T13:01:59+08:00'
 $afterSetup=Plan '2026-12-04T13:02:00+08:00'
 Check ($beforeSetup.status -eq 'RUN' -and $afterSetup.status -eq 'NOT_RUN') 'setup crossing first eligibility must stop rather than sample a potentially claimed slot'
+$cutoff=[DateTimeOffset]::Parse('2026-12-04T13:08:05+08:00').ToUnixTimeMilliseconds()
+$region=[pscustomobject]@{L=107;R=309;T=0;H=38}
+foreach($case in @(
+ @('13:01:59.900','13:02:00.150','NOT_RUN',0),
+ @('13:01:59.900','13:02:00.000','NOT_RUN',0),
+ @('13:01:59.700','13:01:59.950','RUN',365050),
+ @('13:01:59.900','13:01:59.999','RUN',365001)
+)){
+ $prepared=Plan ("2026-12-04T"+$case[0]+"+08:00")
+ $readAt=[DateTimeOffset]::Parse("2026-12-04T"+$case[1]+"+08:00")
+ $reads=[Collections.Generic.List[int]]::new()
+ $first=Read-NotchCareFirstWallClockSample $prepared {
+   $reads.Add(1)
+   [pscustomobject]@{Region=$region;SampledAt=$readAt}
+ }
+ Check ($reads.Count -eq 1 -and [object]::ReferenceEquals($first.Region,$region)) 'admission uses the region actually sampled and retains it as the first frame'
+ Check ($prepared.status -eq 'RUN' -and $first.Plan.status -eq $case[2] -and
+   $first.Plan.timeoutMs -eq $case[3] -and $first.Plan.firstSampleAt -eq $readAt.ToString('o') -and
+   $first.Plan.preparedAt -eq $prepared.now -and $first.Plan.captureDeadlineMs -eq $cutoff) "the first completed sample determines admission and remaining time: $($case[1])"
+ if($case[2] -eq 'NOT_RUN'){
+   Check ($null -eq $first.Plan.claimWindow -and $first.Plan.nextRunAt.StartsWith('2026-12-04T15:00:00') -and
+     $first.Plan.reason -match 'first native region sample') 'a late first read reports the next opportunity without qualifying a geometry run'
+ }
+}
+$pinned=Plan '2026-12-04T13:01:59.900+08:00'
+$otherSlot=Read-NotchCareFirstWallClockSample $pinned {
+ [pscustomobject]@{Region=$region;SampledAt=[DateTimeOffset]::Parse('2026-12-04T15:01:59+08:00')}
+}
+Check ($otherSlot.Plan.status -eq 'NOT_RUN' -and $otherSlot.Plan.timeoutMs -eq 0) 'an otherwise eligible different hour cannot reuse the prepared claim ledger'
+$utcRead=Read-NotchCareFirstWallClockSample $pinned {
+ [pscustomobject]@{Region=$region;SampledAt=[DateTimeOffset]::Parse('2026-12-04T05:01:59.950Z')}
+}
+Check ($utcRead.Plan.status -eq 'RUN' -and $utcRead.Plan.timeoutMs -eq 365050 -and
+ $utcRead.Plan.firstSampleAt.StartsWith('2026-12-04T13:01:59.950')) 'the UTC native capture instant is recorded in fixed Beijing time'
 $noon=Plan '2026-12-04T12:00:00+08:00'
 Check ($noon.status -eq 'NOT_RUN' -and $noon.timeoutMs -eq 0) '12:00 does not fail a 210-second wait before the next legal slot'
 Check ($noon.nextRunAt.StartsWith('2026-12-04T13:00:00') -and $noon.eligibleAt.StartsWith('2026-12-04T13:02:00')) '12:00 reports the next run and eligible times'

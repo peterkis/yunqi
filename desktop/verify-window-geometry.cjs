@@ -128,11 +128,21 @@ async function assertCarePageOwner(page, expectedProcessId) {
 // waitForFunction treats an async predicate's Promise as truthy before it resolves.
 // Await each read here; the same monotonic deadline also bounds a hung native invoke.
 async function captureSettledCare(page, request) {
-  const deadline = deadlineAfter(request.timeoutMs);
+  let deadline = deadlineAfter(request.timeoutMs);
   const { baselineEpoch, processId, claimWindow, clockSource } = request;
+  const wallClock = clockSource === 'system';
+  const expired = 'Timed out waiting for a fresh accepted native care frame';
+  if (wallClock && !Number.isSafeInteger(request.captureDeadlineMs))
+    throw Error('Wall-clock capture requires an absolute deadline');
   for (;;) {
-    const snapshot = await readBeforeDeadline(deadline, 'Timed out waiting for a fresh accepted native care frame', () =>
+    // CDP connection and page selection precede this loop. Charge their time
+    // to the same absolute cutoff as the native sampler, and never extend a wait.
+    if (wallClock) {
+      deadline = Math.min(deadline, performance.now() + (request.captureDeadlineMs - Date.now()));
+    }
+    const snapshot = await readBeforeDeadline(deadline, expired, () =>
       page.evaluate(readSettledCare, { baselineEpoch, processId, claimWindow, clockSource }));
+    if (wallClock && Date.now() >= request.captureDeadlineMs) throw Error(expired);
     if (snapshot !== false) {
       if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot))
         throw Error('Invalid native terminal evidence');
