@@ -5,6 +5,18 @@ param(
 )
 $ErrorActionPreference='Stop'
 $out=$env:YUNQI_TEST_EVIDENCE
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+$probeSources=@('isolated-test-input.cs','window-geometry-probe.cs','window-click-receipt.cs','window-backdrop-click.cs') |
+ ForEach-Object {Join-Path $PSScriptRoot $_}
+$probeReferences=@('System.Windows.Forms','System.Drawing')
+if($PSVersionTable.PSEdition -eq 'Core'){
+ $windowsDesktop=Split-Path -Parent ([Windows.Forms.Form].Assembly.Location)
+ $probeReferences=@((Get-ChildItem -LiteralPath (Join-Path $PSHOME 'ref') -Filter '*.dll').FullName)+
+   @([Drawing.Bitmap].Assembly.Location)+@((Get-ChildItem -LiteralPath $windowsDesktop -Filter 'System.Windows.Forms*.dll').FullName)+
+   @((Get-ChildItem -LiteralPath $windowsDesktop -Filter 'System.Private.Windows*.dll').FullName)
+}
+Add-Type -Path $probeSources -ReferencedAssemblies $probeReferences
+& (Join-Path $PSScriptRoot 'require-isolated-input.ps1')
 function GetCareOwnerArgument([string]$op){
  if($Phase -ne 'NotchCare' -or $op -in @('care-snapshot','care-confirm')){return}
  if($careProcessId -le 0){throw 'NotchCare has no selected process for a WebView action'}
@@ -77,6 +89,7 @@ function ReadOwnedCareSnapshot([string]$path){
 $exe = if ($env:YUNQI_TEST_EXE) { (Resolve-Path $env:YUNQI_TEST_EXE).Path } else { (Resolve-Path (Join-Path $PSScriptRoot 'src-tauri/target/release/yunqi-sidebar.exe')).Path }
 if($Phase -eq 'NotchCare'){
  . (Join-Path $PSScriptRoot 'notch-care-wall-clock.ps1')
+ . (Join-Path $PSScriptRoot 'notch-care-frames.ps1')
  $careProcesses=@(Get-Process -Name yunqi-sidebar -ErrorAction SilentlyContinue | Where-Object Path -eq $exe)
  if($careProcesses.Count -ne 1){throw 'NotchCare needs exactly one isolated process at YUNQI_TEST_EXE'}
  $careProcess=$careProcesses[0]
@@ -85,15 +98,6 @@ if($Phase -eq 'NotchCare'){
 if($Phase -eq 'NotchCare' -and $UseWallClock){
  $careWallClockRun=@{}
  $carePlanPath=Join-Path $out 'care-wall-clock-plan.json'
- function WriteCareWallClockPlan($plan,[switch]$RestorePanel,[switch]$Preparation){
-   $restore=$null
-   if($RestorePanel){$restore={InvokeCareUi expand '' 6000}}
-   Write-NotchCarePlanRecord $plan $carePlanPath -Preparation:$Preparation -RestorePanel $restore
-   if($plan.status -eq 'NOT_RUN'){
-     $reason=if($plan.readinessError){$plan.readinessError}else{$plan.reason}
-     Write-Output "NOT_RUN NotchCare -UseWallClock: $reason Next run: $($plan.nextRunAt); eligible: $($plan.nextEligibleAt)"
-   }
- }
  function SetCareWallClockBudget([switch]$RestorePanel){
    $snapshotPath=Join-Path $out ('care-readiness-'+[guid]::NewGuid().ToString('N')+'.json')
    Update-NotchCareWallClockPreparation -Run $careWallClockRun -ProcessId $careProcessId -SnapshotPath $snapshotPath -ReadSnapshot {param($path) ReadCareSnapshot $path}
@@ -117,94 +121,6 @@ if($Phase -eq 'NotchCare' -and $UseWallClock){
    exit 0
  }
 }
-Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-$probeSource=@'
-using System;
-using System.Diagnostics;
-using System.Threading;
-using System.Windows.Forms;
-using System.Runtime.InteropServices;
-public sealed class InputBackdrop : Form {
- public int Presses {get; private set;}
- protected override bool ShowWithoutActivation {get{return true;}}
- protected override void OnMouseDown(MouseEventArgs e){
-   if(e.Button==MouseButtons.Left)Presses++;
-   base.OnMouseDown(e);
- }
-}
-public static partial class Probe {
- [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L,T,R,B; public int W{get{return R-L;}}public int H{get{return B-T;}} }
- [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Rect r);
- [DllImport("user32.dll")] static extern int GetWindowRgn(IntPtr h,IntPtr region);
- [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l,int t,int r,int b);
- [DllImport("gdi32.dll")] static extern int GetRgnBox(IntPtr region,out Rect bounds);
- [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr handle);
- [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,uint flags);
- [DllImport("user32.dll", SetLastError=true)] static extern IntPtr SendMessageTimeout(IntPtr h,uint message,UIntPtr w,IntPtr l,uint flags,uint timeout,out UIntPtr result);
- [DllImport("dwmapi.dll")] static extern int DwmFlush();
- public static void PlaceBeneath(IntPtr backdrop,IntPtr main){
-   if(!SetWindowPos(backdrop,main,0,0,0,0,0x13))throw new Exception("Cannot place test backdrop");
-   DwmFlush();
- }
- public static void ActivateNonClient(IntPtr h,int active){
-   UIntPtr result;
-   if(SendMessageTimeout(h,0x86,new UIntPtr((uint)active),IntPtr.Zero,2,2000,out result)==IntPtr.Zero)throw new Exception("Notch did not process WM_NCACTIVATE");
-   DwmFlush();
- }
- public static Rect RegionBounds(IntPtr hwnd){
-   var region=CreateRectRgn(0,0,0,0);
-   if(region==IntPtr.Zero)throw new Exception("Cannot allocate region probe");
-   try{
-     Rect bounds;
-     if(GetWindowRgn(hwnd,region)<=1 || GetRgnBox(region,out bounds)<=1)return new Rect();
-     return bounds;
-   }finally{DeleteObject(region);}
- }
- public struct RegionSample { public Rect Region; public DateTimeOffset SampledAt; }
- public static RegionSample ReadTimedRegion(IntPtr hwnd){
-   var region=RegionBounds(hwnd);
-   return new RegionSample { Region=region, SampledAt=DateTimeOffset.UtcNow };
- }
- [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a,uint n,out Rect r,uint f);
- [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
- [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
- [StructLayout(LayoutKind.Sequential)] public struct Pt { public int X,Y; public Pt(int x,int y){X=x;Y=y;} }
- [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Pt point);
- [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string name,string title);
- [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint process);
- [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
- public static IntPtr Shadow(int expectedProcess){
-   var hwnd=FindWindow("STATIC","YunQi Notch Shadow");
-   uint owner;
-   return hwnd!=IntPtr.Zero && GetWindowThreadProcessId(hwnd,out owner)!=0 && owner==expectedProcess ? hwnd : IntPtr.Zero;
- }
- [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h,uint flags);
- public static IntPtr Hit(int x,int y){return GetAncestor(WindowFromPoint(new Pt(x,y)),2);}
- [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
- [DllImport("user32.dll")] static extern bool GetCursorPos(out Pt point);
- public static Pt Cursor(){Pt p;if(!GetCursorPos(out p))throw new Exception("Cannot read pointer");return p;}
- [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint data,UIntPtr extra);
- [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
- public static Rect Bounds(IntPtr h){Rect r;if(!GetWindowRect(h,out r))throw new Exception("No window");return r;}
- public static Rect Work(){Rect r;if(!SystemParametersInfo(48,0,out r,0))throw new Exception("No work area");return r;}
- public static void Drag(int x,int y,int endX,int endY){
-   SetCursorPos(x,y);Thread.Sleep(120);mouse_event(2,0,0,0,UIntPtr.Zero);
-   try{Thread.Sleep(250);for(int i=1;i<=18;i++){SetCursorPos(x+(endX-x)*i/18,y+(endY-y)*i/18);Thread.Sleep(16);}}finally{mouse_event(4,0,0,0,UIntPtr.Zero);}
-   Thread.Sleep(220);
- }
- public static double Sample(IntPtr hwnd,int outsideX,int outsideY,int strip,bool click){
-   var sw=Stopwatch.StartNew();
-   SetCursorPos(outsideX,outsideY);
-   if(click)mouse_event(2,0,0,0,UIntPtr.Zero);
-   try {
-     while(sw.ElapsedMilliseconds<1600){if(Bounds(hwnd).H==strip)return sw.Elapsed.TotalMilliseconds;Application.DoEvents();Thread.Sleep(1);}
-     throw new Exception("Fold deadline missed");
-   }finally{if(click)mouse_event(4,0,0,0,UIntPtr.Zero);}
- }
-}
-'@
-$clickSource=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'window-backdrop-click.cs'))
-Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing -TypeDefinition ($probeSource+[Environment]::NewLine+$clickSource)
 $null=[Probe]::SetThreadDpiAwarenessContext([IntPtr](-4))
 if($Phase -eq 'NotchCare'){Ui care-ready}
 elseif($Phase -ne 'RestoreEdge'){Ui ready}
@@ -346,7 +262,13 @@ function TestNotchActivationFringe {
  } finally {$back.Close();$back.Dispose()}
 }
 function RequirePassThrough([InputBackdrop]$back,[int]$x,[int]$y,[string]$label) {
- Require ([Probe]::ClickReaches($back,$x,$y)) "$label delivered a physical mouse-down to the known backdrop"
+ try{$passed=[Probe]::ClickReaches($back,$x,$y)}finally{
+   if($back.LastReceipt){
+     $line=[ordered]@{check=$label;receipt=$back.LastReceipt} | ConvertTo-Json -Depth 6 -Compress
+     [IO.File]::AppendAllText((Join-Path $out 'physical-click-receipts.ndjson'),$line+[Environment]::NewLine)
+   }
+ }
+ Require $passed "$label delivered the marked physical down/up pair to the requested point on the backdrop"
 }
 if($Phase -eq 'Notch'){
  $panel=Bounds
@@ -456,156 +378,6 @@ if($Phase -eq 'NotchCare'){
  function SetCareClock([string]$time){
    $epoch=[DateTimeOffset]::Parse($time).ToUnixTimeMilliseconds()
    [IO.File]::WriteAllText($clock,[string]$epoch)
- }
- function NativeCareFrames([string]$time){
-   $initial=[Probe]::RegionBounds($hwnd)
-   $bmp=[Drawing.Bitmap]::new($canvas.W,(Px 46))
-   $graphics=[Drawing.Graphics]::FromImage($bmp)
-   $frames=[Collections.Generic.List[object]]::new()
-   $captures=[Collections.Generic.List[Drawing.Bitmap]]::new()
-   $lastWidth=0
-   $watcher=$null
-   $firstSamplePlan=$null
-   $resultPath=Join-Path $out ('care-native-terminal-'+[guid]::NewGuid().ToString('N')+'.json')
-   $requestPath=Join-Path $out 'care-native-request.json'
-   $baselinePath=Join-Path $out ('care-native-baseline-'+[guid]::NewGuid().ToString('N')+'.json')
-   try {
-     InvokeCareUi care-watch '' 5000
-     # Recheck actual readiness and admission after all interactive preparation.
-     if($UseWallClock){
-       SetCareWallClockBudget -RestorePanel
-       $baseline=$careWallClockRun.snapshot
-       $targetPlan=$careWallClockRun.initialPlan
-       $claimWindow=$targetPlan.claimWindow
-       $clockSource=$careWallClockRun.plan.clockSource
-       # This total budget and stopwatch both start at the initial preparation.
-       $captureTimeout=$targetPlan.timeoutMs
-       $captureDeadlineMs=$targetPlan.captureDeadlineMs
-       $start=$careWallClockRun.stopwatch
-       $baseline | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $baselinePath
-     }else{
-       $baseline=ReadOwnedCareSnapshot $baselinePath
-       $claimWindow=(Get-NotchCareHour ([DateTimeOffset]::Parse($time))).claimWindow
-       $clockSource='file'
-       $captureTimeout=23000
-     }
-     Require ($baseline.processId -eq $proc.Id -and $baseline.clockSource -ceq $clockSource -and !$baseline.claimed -and $null -ne $baseline.frame -and
-       $baseline.frame.commit -eq $true -and $baseline.frame.settledCompact -eq $true) 'sampling begins at the owner-confirmed compact frame'
-     $request=@{baselineEpoch=$baseline.frame.epoch; baselineSnapshot=$baselinePath; processId=$proc.Id;
-       claimWindow=$claimWindow; clockSource=$clockSource; timeoutMs=$captureTimeout; resultPath=$resultPath}
-     if($UseWallClock){
-       $request.captureDeadlineMs=$captureDeadlineMs
-       $remaining=$captureDeadlineMs-[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-       $request.timeoutMs=[Math]::Max(0L,[Math]::Min($captureTimeout-$start.ElapsedMilliseconds,$remaining))
-     }
-     $request | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $requestPath -Encoding UTF8
-     $arguments='"{0}" care-native-settled "{1}"' -f (Join-Path $PSScriptRoot 'verify-window-geometry.cjs'),$requestPath
-     $watcher=Start-Process -FilePath (Get-Command node.exe -ErrorAction Stop).Source -ArgumentList $arguments -PassThru -WindowStyle Hidden `
-       -RedirectStandardOutput (Join-Path $out 'care-native-watcher.log') -RedirectStandardError (Join-Path $out 'care-native-watcher.err.log')
-     if(!$UseWallClock){
-       $start=[Diagnostics.Stopwatch]::StartNew()
-       SetCareClock $time
-     }
-     while($true){
-       # Wall-clock runs must record their first real region even if the
-       # watcher already published or exited while the observer was starting.
-       if(!$UseWallClock -or $frames.Count -gt 0){
-         $published=Test-Path -LiteralPath $resultPath
-         $terminalAtMs=$start.ElapsedMilliseconds
-         if($published -and !$UseWallClock){break}
-         if($terminalAtMs -ge $captureTimeout -or ($UseWallClock -and [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -ge $captureDeadlineMs)){
-           throw 'No accepted native care terminal evidence arrived before the deadline'
-         }
-         if($published){break}
-       }
-       if($UseWallClock -and $frames.Count -eq 0){
-         $first=Read-NotchCareFirstWallClockSample $careWallClockRun.plan { [Probe]::ReadTimedRegion($hwnd) } -Run $careWallClockRun
-         $frame=$first.Region
-         $firstSamplePlan=$first.Plan
-         $careWallClockRun.plan=$firstSamplePlan
-       }else{$frame=[Probe]::RegionBounds($hwnd)}
-       $sample=[pscustomobject]@{milliseconds=$start.ElapsedMilliseconds; left=$frame.L; right=$frame.R; width=$frame.W; top=$frame.T; height=$frame.H}
-       if($firstSamplePlan -and $frames.Count -eq 0){$sample | Add-Member -NotePropertyName sampledAt -NotePropertyValue $firstSamplePlan.firstSampleAt}
-       $frames.Add($sample)
-       if($firstSamplePlan -and $firstSamplePlan.status -eq 'NOT_RUN'){return}
-       Assert-NotchCareSample $sample $initial $canvas.W
-       $r=Bounds
-       if($r.L -ne $canvas.L -or $r.T -ne $canvas.T -or $r.W -ne $canvas.W -or $r.H -ne $canvas.H){
-         throw 'The native care canvas moved or resized'
-       }
-       if(Test-Path -LiteralPath $resultPath){continue}
-       if($frame.W -ne $lastWidth){
-         if($captures.Count -lt 75){
-           # Saving PNGs can block past the live notice lifetime.
-           $graphics.CopyFromScreen($canvas.L,$canvas.T,0,0,$bmp.Size)
-           $captures.Add($bmp.Clone())
-         }
-         $lastWidth=$frame.W
-       }
-       if($watcher.HasExited){
-         if(Test-Path -LiteralPath $resultPath){continue}
-         throw 'The native terminal watcher ended without a fresh accepted care commit; see care-native-watcher.err.log'
-       }
-       if(Test-Path -LiteralPath $resultPath){continue}
-       [Windows.Forms.Application]::DoEvents()
-       Start-Sleep -Milliseconds 8
-     }
-     $terminal=ReadCareEvidence $resultPath
-     Require ((Test-NotchCareTerminal $terminal $proc.Id $baseline.frame.epoch) -and $terminal.clockSource -ceq $clockSource -and
-       $terminal.activeClaim.slotId -ceq $claimWindow.slotId -and $terminal.activeClaim.localTime -is [string]) 'the host accepted a fresh terminal care frame'
-     # Hold this offer before the exact raster check, CDP confirmation and PNG writes.
-     $hoverY=$canvas.T+(Px 18)
-     $hoverRequestedMs=$start.ElapsedMilliseconds
-     MovePointer $center $hoverY
-     $cursor=[Probe]::Cursor()
-     Require ($cursor.X -eq $center -and $cursor.Y -eq $hoverY -and [Probe]::Hit($cursor.X,$cursor.Y) -eq $hwnd) 'real pointer is over the care body'
-     InvokeCareUi care-hovered '' (Get-NotchCareGeometryTimeout $terminalAtMs $start.ElapsedMilliseconds 5000)
-     $coordinates=[double[]]@($terminal.frame.shape.points | ForEach-Object {$_[0]; $_[1]})
-     $raster=[NotchCareRaster]::VerifyWindow($hwnd,$coordinates,$terminal.frame.shape.width)
-     $confirmationPath=Join-Path $out ('care-confirmed-'+[guid]::NewGuid().ToString('N')+'.json')
-     $confirmationRequest=Join-Path $out 'care-confirm-request.json'
-     $snapshotTimeout=Get-NotchCareGeometryTimeout $terminalAtMs $start.ElapsedMilliseconds 2500
-     @{baselineEpoch=$baseline.frame.epoch; processId=$proc.Id; epoch=$terminal.frame.epoch;
-       sequence=$terminal.frame.sequence; claimWindow=$claimWindow; clockSource=$clockSource; claimLocalTime=$terminal.activeClaim.localTime;
-       resultPath=$confirmationPath; timeoutMs=$snapshotTimeout} | ConvertTo-Json -Depth 4 |
-       Set-Content -LiteralPath $confirmationRequest -Encoding UTF8
-     InvokeCareUi care-confirm $confirmationRequest (Get-NotchCareGeometryTimeout $terminalAtMs $start.ElapsedMilliseconds 5000)
-     $confirmed=ReadCareEvidence $confirmationPath
-     Require ((Test-NotchCareTerminal $confirmed $proc.Id $baseline.frame.epoch) -and $confirmed.clockSource -ceq $clockSource -and
-       $confirmed.frame.epoch -eq $terminal.frame.epoch -and $confirmed.frame.sequence -eq $terminal.frame.sequence -and
-       $confirmed.activeClaim.slotId -ceq $claimWindow.slotId -and
-       $confirmed.activeClaim.localTime -ceq $terminal.activeClaim.localTime) 'the same accepted care frame is current after raster verification'
-     $confirmedMs=$start.ElapsedMilliseconds
-     $null=Get-NotchCareGeometryTimeout $terminalAtMs $confirmedMs
-     @{host=$confirmed; signal=$resultPath; confirmation=$confirmationPath; claimWindow=$claimWindow; dpi=$dpi; raster=$raster;
-       terminalAtMs=$terminalAtMs; hoverRequestedMs=$hoverRequestedMs; confirmedMs=$confirmedMs} | ConvertTo-Json -Depth 10 |
-       Set-Content -LiteralPath (Join-Path $out 'care-terminal-geometry.json')
-     Require $true 'the real native region exactly matches the accepted terminal raster'
-   }finally{
-     try{
-       ConvertTo-Json -InputObject $frames -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'care-frames.json')
-       for($i=0;$i -lt $captures.Count;$i++){
-         $captures[$i].Save((Join-Path $out ('care-frame-{0:D2}.png' -f $i)))
-       }
-     }
-     finally{
-       foreach($capture in $captures){$capture.Dispose()}
-       $graphics.Dispose();$bmp.Dispose()
-       if($watcher){
-         try{
-           $graceMs=if($firstSamplePlan -and $firstSamplePlan.status -eq 'NOT_RUN'){0}else{2000}
-           if(!$watcher.WaitForExit($graceMs)){
-             try{$watcher.Kill()}catch{if(!$watcher.HasExited){throw}}
-             if(!$watcher.WaitForExit(2000)){throw 'The owned native terminal watcher did not exit'}
-           }
-         }finally{$watcher.Dispose()}
-       }
-       if($firstSamplePlan){WriteCareWallClockPlan $firstSamplePlan -RestorePanel}
-     }
-   }
-   $widths=@($frames | Select-Object -ExpandProperty width -Unique)
-   Require ($widths.Count -gt 2) 'several intermediate widths reach the desktop'
-   Require $true 'all sampled regions preserve top, height, and center'
  }
  Ui standard-motion
  MovePointer ($center+(Px 230)) ($screen.Top+(Px 110))

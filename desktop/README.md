@@ -54,7 +54,15 @@
 
 原生采样记录每帧区域并核对高度、顶边和中心，原生截图只在宽度变化时留档。采样以宿主实际接受的新 `epoch` 终态 `commit` 结束。首次终态和二次确认均核对宿主在领取时记录的 `slotId` 与北京时间，必须对应计划日期及时辰，并落在第 2 分钟开始至第 8 分钟前。收到终态后，悬停、GDI 栅格比对和二次确认共用单独的 15 秒预算，单次快照与子进程各有超时。脚本按实际轮廓和 DPI 用独立的 25 份像素平移重建期望 GDI 区域，通过 `EqualRgn` 精确核对整块命中区域，再确认提示仍在显示且进程、`epoch/sequence`、领取时间与首次终态一致。当前轮廓在 150%、175%、200% 的实际区域宽度分别为 576、674、770 个物理像素。计划时窗、原始终态快照、二次确认和栅格结果记入 `care-terminal-geometry.json`。时窗回归入口为 `powershell -NoProfile -File desktop/notch-care-wall-clock.tests.ps1`，几何与终态协议回归入口为 `powershell -NoProfile -File desktop/notch-care-geometry.tests.ps1`，两者均进入 Windows CI。
 
-点击穿透检查在移动指针前核对预期背景窗口的 HWND，并在按下前再次核对命中窗口和实际光标坐标。目标被遮挡或坐标漂移时停止发送。发送后仍要求该背景窗口恰好收到一次按下。Windows 回归用受控输入替身验证这三个条件。
+首次 GDI 区域读回即写入采样决定和 `firstSampleAt`，此时 `cleanupStatus=PENDING`。采样器随后保存帧、释放图形资源并回收观察器。清理失败会保留 `cleanupStatus=FAIL` 及 `cleanupError`，并继续在当前 WebView 复核 PID 后尝试恢复。错误 PID 的恢复记为 `NOT_RUN`。清理或已确认归属的恢复失败，进程均非零退出。
+
+### 真实输入与点击回执
+
+涉及全局鼠标或键盘的验收使用为本次测试新建的 **Windows Sandbox**。将测试工具及程序放入该来宾，只在其中运行被测程序与测试窗。启动方应记录沙盒实例 ID，并从该实例的 `HKLM:\SYSTEM\CurrentControlSet\Control` 读取 `ContainerId`。两者是不同的标识。[Windows Sandbox CLI](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-cli)
+
+在该来宾的交互式 PowerShell 中，将 `YUNQI_TEST_INPUT_CONTAINER_ID` 设为本次记录的 `ContainerId`，再运行原验收命令。原生输入入口核对 Windows 提供的容器类型和 ID、虚拟机固件、本地 `WDAGUtilityAccount` 身份及当前线程是否在输入桌面。普通桌面、未选定的来宾或非活动桌面会被拒绝。运行入口在指定的证据目录写 `physical-input-isolation.json`，需要真实输入的命令以非零状态报告 `NOT_RUN`。完成后用创建时记录的实例 ID 停止该沙盒。
+
+点击前核对目标 HWND 和光标坐标，随后用一次 `SendInput` 发送带本次标记的按下、抬起。底窗从实际收到的两条窗口消息分别读取 HWND、标记、消息队列屏幕坐标、消息客户区坐标及输入来源。两条消息按序且与目标逐项匹配才通过。结果追加到 `physical-click-receipts.ndjson`。CI 使用输入替身覆盖误投、同窗坐标漂移、旧标记、缺失或重复事件和定向消息。真实穿透回执来自隔离来宾的系统输入队列。[SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) · [Windows 消息来源](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getcurrentinputmessagesource) · [本轮隔离窗口回执](../docs/pr36-sandbox-click-2026-12-06.json)
 
 ### 使用已核验的 WebView2 离线安装器
 

@@ -153,7 +153,7 @@ Escape, restoration and WCAG 2.1 A/AA. At 100%, 125%, 150% and 200% display scal
 
 Windows checks measure native position
 and input separately from the browser's logical geometry. On an isolated Windows
-test desktop with the installed WebView smoke-test kit, start the tested binary
+test desktop in the [selected Windows Sandbox guest](../../desktop/README.md#真实输入与点击回执) with the installed WebView smoke-test kit, start the tested binary
 with its local CDP endpoint and run `desktop/verify-window-geometry.ps1 -Phase Notch`.
 Set `YUNQI_TEST_EXE` to that executable and `YUNQI_TEST_DEBUG_ENDPOINT` when the
 endpoint differs from `http://127.0.0.1:19382`. The check moves the physical pointer

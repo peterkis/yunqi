@@ -156,28 +156,74 @@ function Update-NotchCareWallClockPreparation {
  $Run.snapshot=$snapshot
 }
 
-function Write-NotchCarePlanRecord($Plan,[string]$Path,[switch]$Preparation,[scriptblock]$RestorePanel) {
- $record=$Plan.PSObject.Copy()
+function Save-NotchCarePlanJson($Record,[string]$Path) {
  $destination=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+ $pending=$destination+'.'+[guid]::NewGuid().ToString('N')+'.partial'
+ try{
+  [IO.File]::WriteAllText($pending,($Record | ConvertTo-Json -Depth 4))
+  if($PSVersionTable.PSEdition -eq 'Desktop'){
+   # .NET Framework lacks File.Move(source, destination, overwrite).
+   if(!('YunQiVerification.PlanFile' -as [type])){
+    Add-Type -Namespace YunQiVerification -Name PlanFile -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+public static extern bool MoveFileEx(string source, string destination, uint flags);
+'@
+   }
+   if(![YunQiVerification.PlanFile]::MoveFileEx($pending,$destination,9)){
+    throw [ComponentModel.Win32Exception]::new([Runtime.InteropServices.Marshal]::GetLastWin32Error())
+   }
+  }else{[IO.File]::Move($pending,$destination,$true)}
+ }finally{[IO.File]::Delete($pending)}
+}
+
+function Write-NotchCareFirstSampleRecord($Plan,[string]$Path) {
+ $record=$Plan.PSObject.Copy()
+ $record | Add-Member -NotePropertyName cleanupStatus -NotePropertyValue 'PENDING'
+ $record | Add-Member -NotePropertyName restoreStatus -NotePropertyValue $(if($record.status -eq 'NOT_RUN'){'PENDING'}else{'NOT_RUN'})
+ Save-NotchCarePlanJson $record $Path
+}
+
+function Write-NotchCarePlanRecord($Plan,[string]$Path,[switch]$Preparation,[scriptblock]$RestorePanel,
+ [scriptblock]$Cleanup,[string]$VerificationError) {
+ $record=$Plan.PSObject.Copy()
  if($Preparation -and $Plan.status -eq 'RUN'){$record.status='PREPARED'}
- $restore=$Plan.status -eq 'NOT_RUN' -and $RestorePanel -and $Plan.clockSource -ceq 'system'
- if($Plan.status -eq 'NOT_RUN'){
+ $failures=[Collections.Generic.List[string]]::new()
+ if($VerificationError){$record | Add-Member -NotePropertyName verificationError -NotePropertyValue $VerificationError}
+ if($Cleanup){
+  # The timestamped decision is already on disk before any native resources are released.
+  try{& $Cleanup; $cleanupStatus='PASS'}catch{
+   $cleanupStatus='FAIL'
+   $record | Add-Member -NotePropertyName cleanupError -NotePropertyValue $_.Exception.Message
+   $failures.Add("cleanup FAIL. $($record.cleanupError)")
+  }
+  $record | Add-Member -NotePropertyName cleanupStatus -NotePropertyValue $cleanupStatus
+ }
+ $needsRestore=$Plan.status -eq 'NOT_RUN' -or $record.cleanupStatus -eq 'FAIL' -or $VerificationError
+ $restore=$needsRestore -and $RestorePanel -and $Plan.clockSource -ceq 'system'
+ if($needsRestore -or $Cleanup){
   $record | Add-Member -NotePropertyName restoreStatus -NotePropertyValue $(if($restore){'PENDING'}else{'NOT_RUN'})
  }
- [IO.File]::WriteAllText($destination,($record | ConvertTo-Json -Depth 4))
+ try{Save-NotchCarePlanJson $record $Path}catch{
+  if(!$Cleanup){throw}
+  $failures.Add("recording cleanup failed. $($_.Exception.Message)")
+  $record | Add-Member -NotePropertyName recordError -NotePropertyValue $_.Exception.Message
+  $restore=$RestorePanel -and $Plan.clockSource -ceq 'system'
+  if($restore){$record.restoreStatus='PENDING'}
+ }
  if($record.status -eq 'FAIL'){throw $record.reason}
- if(!$restore){return}
- try{
-  & $RestorePanel
-  $record.restoreStatus='PASS'
- }catch{
-  $record | Add-Member -NotePropertyName restoreError -NotePropertyValue $_.Exception.Message
-  if($_.Exception.Data['NotchCareUiExitCode'] -eq 86){$record.restoreStatus='NOT_RUN'}else{
-   $record.restoreStatus='FAIL'
-   throw "NotchCare sampling NOT_RUN, panel restoration FAIL. $($record.restoreError)"
+ if($restore){
+  try{& $RestorePanel; $record.restoreStatus='PASS'}catch{
+   $record | Add-Member -NotePropertyName restoreError -NotePropertyValue $_.Exception.Message
+   if($_.Exception.Data['NotchCareUiExitCode'] -eq 86){$record.restoreStatus='NOT_RUN'}else{
+    $record.restoreStatus='FAIL'
+    $failures.Add("panel restoration FAIL. $($record.restoreError)")
+   }
   }
- }finally{
-  [IO.File]::WriteAllText($destination,($record | ConvertTo-Json -Depth 4))
+  try{Save-NotchCarePlanJson $record $Path}catch{$failures.Add("recording restoration failed. $($_.Exception.Message)")}
+ }
+ if($failures.Count){
+  if($VerificationError){$failures.Insert(0,$VerificationError)}
+  throw "NotchCare sampling $($record.status), $($failures -join ' | ')"
  }
 }
 

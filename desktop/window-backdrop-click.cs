@@ -1,28 +1,45 @@
+using System;
+using System.Diagnostics;
+using System.Threading;
+using System.Windows.Forms;
+using YunQiVerification;
+
 public static partial class Probe
 {
     public static bool ClickWindow(IntPtr expected, int x, int y)
     {
+        return ClickWindow(expected, x, y, BackdropClickReceipt.NewTag());
+    }
+
+    private static bool ClickWindow(IntPtr expected, int x, int y, UIntPtr marker)
+    {
+        IsolatedTestInput.Require();
         if (expected == IntPtr.Zero || Hit(x, y) != expected) return false;
-        if (!SetCursorPos(x, y)) throw new InvalidOperationException("Cannot position the pointer for the click");
+        if (!IsolatedTestInput.Move(x, y)) throw new InvalidOperationException("Cannot position the pointer for the click");
         if (Hit(x, y) != expected) return false;
         var point = Cursor();
         if (point.X != x || point.Y != y) return false;
 
-        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
-        mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+        IsolatedTestInput.Click(2, 4, marker);
         return true;
     }
 
     public static bool ClickReaches(InputBackdrop backdrop, int x, int y)
     {
-        var before = backdrop.Presses;
-        if (!ClickWindow(backdrop.Handle, x, y)) return false;
-        var wait = Stopwatch.StartNew();
-        while (backdrop.Presses == before && wait.ElapsedMilliseconds < 750)
+        var receipt = backdrop.BeginReceipt(x, y);
+        try
         {
-            Application.DoEvents();
-            Thread.Sleep(1);
+            if (!ClickWindow(backdrop.Handle, x, y, receipt.Tag)) receipt.Reject("Click point changed before sending");
+            var wait = Stopwatch.StartNew();
+            while (!receipt.Passed && receipt.Error == null && wait.ElapsedMilliseconds < 750)
+            {
+                Application.DoEvents();
+                Thread.Sleep(1);
+            }
+            if (!receipt.Passed) receipt.Reject("No complete marked pair arrived at the requested point");
+            return receipt.Passed;
         }
-        return backdrop.Presses == before + 1;
+        catch (Exception error) { receipt.Reject(error.Message); throw; }
+        finally { backdrop.EndReceipt(); }
     }
 }

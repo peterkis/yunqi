@@ -1,6 +1,7 @@
 # Run on the interactive, isolated test desktop. All drags go through the real title bar.
 param([Parameter(Mandatory)][ValidateSet('Dock','Undock','Restored','Disabled','Hover','WaitHidden','WaitVisible','MovePinned','MovedVisible')] [string]$Phase)
 $ErrorActionPreference='Stop'
+& (Join-Path $PSScriptRoot 'require-isolated-input.ps1')
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -8,8 +9,6 @@ public static class FloatCheck {
  [StructLayout(LayoutKind.Sequential)] public struct Rect {public int L,T,R,B;}
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out Rect r);
  [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action,uint n,out Rect r,uint flags);
- [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
- [DllImport("user32.dll")] public static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
@@ -38,20 +37,20 @@ function Wait-Geometry([string]$name,[scriptblock]$condition) {
     do {$r=Rect; if (& $condition $r){Write-Output ("PASS {0} @ {1},{2} {3}x{4}" -f $name,$r.L,$r.T,($r.R-$r.L),($r.B-$r.T));return};Start-Sleep -Milliseconds 80}while((Get-Date) -lt $end)
     throw ("Unexpected {0}: {1},{2},{3},{4}" -f $name,$r.L,$r.T,$r.R,$r.B)
 }
-function Pointer([int]$x,[int]$y){if(![FloatCheck]::SetCursorPos($x,$y)){throw 'Cannot move test pointer'}}
+function Pointer([int]$x,[int]$y){if(![YunQiVerification.IsolatedTestInput]::Move($x,$y)){throw 'Cannot move test pointer'}}
 function Drag-Title([int]$x,[int]$y) {
     $r=Rect
     $dx=Px 88; $dy=Px 20
     Pointer ($r.L+$dx) ($r.T+$dy)
     Start-Sleep -Milliseconds 180
-    [FloatCheck]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+    [YunQiVerification.IsolatedTestInput]::Button(2)
     try {
         Start-Sleep -Milliseconds 250
         for($i=1;$i -le 20;$i++){
             Pointer ([int]($r.L+$dx+($x-$r.L)*$i/20)) ([int]($r.T+$dy+($y-$r.T)*$i/20))
             Start-Sleep -Milliseconds 20
         }
-    } finally {[FloatCheck]::mouse_event(4,0,0,0,[UIntPtr]::Zero)}
+    } finally {[YunQiVerification.IsolatedTestInput]::Button(4)}
     Start-Sleep -Milliseconds 200
 }
 function Away { Pointer ($work.L+18) ($work.B-40) }
@@ -107,8 +106,7 @@ if($Phase -ne 'Restored') {
         } finally { $g.Dispose(); $shot.Dispose() }
     }
     # Focus the bare desktop outside the app before hovering the strip.
-    [FloatCheck]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
-    [FloatCheck]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+    [YunQiVerification.IsolatedTestInput]::Click(2,4,[UIntPtr]::Zero)
     Start-Sleep -Milliseconds 150
     $prior=[FloatCheck]::GetForegroundWindow()
     Pointer ($dockX+(Px 70)) ($work.T+2)

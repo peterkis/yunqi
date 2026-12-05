@@ -76,6 +76,7 @@ def owned_panel(process):
 
 class Pointer:
     def __init__(self):
+        normal.require_input_desktop()
         self.original = normal.cursor_pos()
         self.last = self.original
 
@@ -95,7 +96,7 @@ class Pointer:
             x = rect.left - 50 if rect.left - 50 >= left else min(rect.right + 50, right - 1)
             point = (x, rect.top + 20)
         start = time.perf_counter()
-        if not win.SetCursorPos(*point):
+        if not normal.move_cursor(*point):
             raise ctypes.WinError(ctypes.get_last_error())
         self.last = point
         # The WRY child can receive the first pointer message. Notify our own
@@ -113,7 +114,7 @@ class Pointer:
         raise RuntimeError(f"Unexpected panel size {window_size(hwnd)} after pointer transition")
 
     def restore(self):
-        if normal.cursor_pos() == self.last and not win.SetCursorPos(*self.original):
+        if normal.cursor_pos() == self.last and not normal.move_cursor(*self.original):
             raise ctypes.WinError(ctypes.get_last_error())
         return normal.cursor_pos() == self.original
 

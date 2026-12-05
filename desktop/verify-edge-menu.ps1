@@ -1,13 +1,12 @@
 # Exercise the actual notification-area menu in the Windows Sandbox user session.
 param([ValidateSet('Roundtrip','AssertOn','AssertOff','Enable','Disable')][string]$Action='Roundtrip')
 $ErrorActionPreference='Stop'
+& (Join-Path $PSScriptRoot 'require-isolated-input.ps1')
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public class MenuMouse {
- [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
- [DllImport("user32.dll")] public static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
  [DllImport("user32.dll")] public static extern IntPtr FindWindow(string c,string n);
  [DllImport("user32.dll", EntryPoint="SendMessageW")] public static extern IntPtr SendMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
  [DllImport("user32.dll")] public static extern uint GetMenuState(IntPtr menu,uint index,uint flags);
@@ -16,11 +15,14 @@ public class MenuMouse {
 function Click-Element($el,[bool]$right) {
     $rect=$el.Current.BoundingRectangle
     if($rect.Width -lt 1 -or $rect.Height -lt 1){throw 'Tray element is off screen'}
-    $null=[MenuMouse]::SetCursorPos([int]($rect.X+$rect.Width/2),[int]($rect.Y+$rect.Height/2))
+    if(![YunQiVerification.IsolatedTestInput]::Move([int]($rect.X+$rect.Width/2),[int]($rect.Y+$rect.Height/2))){throw 'Cannot position the tray pointer'}
     Start-Sleep -Milliseconds 150
     $down=if($right){8}else{2}; $up=if($right){16}else{4}
-    [MenuMouse]::mouse_event($down,0,0,0,[UIntPtr]::Zero)
-    [MenuMouse]::mouse_event($up,0,0,0,[UIntPtr]::Zero)
+    [YunQiVerification.IsolatedTestInput]::Click($down,$up,[UIntPtr]::Zero)
+}
+function Close-TrayMenu {
+    $null=[YunQiVerification.IsolatedTestInput]::Require()
+    [Windows.Forms.SendKeys]::SendWait('{ESC}')
 }
 function Tray-Elements {
     $root=[Windows.Automation.AutomationElement]::RootElement
@@ -54,9 +56,9 @@ function Use-Menu([bool]$expectChecked,[bool]$toggle) {
     $handle=[MenuMouse]::SendMessage($menu,0x1e1,[IntPtr]::Zero,[IntPtr]::Zero)
     $state=[MenuMouse]::GetMenuState($handle,0,0x400)
     if($state -eq [uint32]::MaxValue -or (($state -band 8) -ne 0) -ne $expectChecked){throw "Unexpected real tray check state: $state"}
-    if($toggle){Click-Element $item $false}else{[Windows.Forms.SendKeys]::SendWait('{ESC}')}
+    if($toggle){Click-Element $item $false}else{Close-TrayMenu}
     Start-Sleep -Milliseconds 300
-    [Windows.Forms.SendKeys]::SendWait('{ESC}')
+    Close-TrayMenu
 }
 # The previous test left the panel floating. Disable, try a top-edge drag, then enable.
 if($Action -ne 'Roundtrip') {
