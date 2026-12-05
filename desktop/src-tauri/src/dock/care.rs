@@ -135,7 +135,7 @@ impl Schedule {
         }
     }
 
-    fn available<'a>(&mut self, local_time: &'a str) -> Option<&'a str> {
+    fn eligible_slot<'a>(&mut self, local_time: &'a str) -> Option<&'a str> {
         if self.enabled_hour.is_empty() {
             return None;
         }
@@ -145,12 +145,13 @@ impl Schedule {
         self.observe(local_time);
         // Only the first few minutes of each odd hour are eligible. An hour
         // key includes the Beijing date, so midnight never creates a second 子时.
-        (hour < 24
-            && hour % 2 == 1
-            && (2..8).contains(&minute)
-            && slot > self.enabled_hour.as_str()
-            && !self.claimed_hours.contains(slot))
-        .then_some(slot)
+        (hour < 24 && hour % 2 == 1 && (2..8).contains(&minute) && slot > self.enabled_hour.as_str())
+            .then_some(slot)
+    }
+
+    fn available<'a>(&mut self, local_time: &'a str) -> Option<&'a str> {
+        self.eligible_slot(local_time)
+            .filter(|slot| !self.claimed_hours.contains(*slot))
     }
 
     fn claim(&mut self, local_time: String) -> Option<Offer> {
@@ -492,15 +493,23 @@ pub(super) fn dismiss(hwnd: HWND) {
 }
 
 pub(super) fn clock_changed(hwnd: HWND) {
-    if let Some(clock) = clock_sample() {
+    let keep_claim = clock_sample().is_some_and(|clock| {
         let now = clock.local_time();
         CARE.with_borrow_mut(|care| {
-            if let Some(care) = care {
-                care.observe_clock(clock, &now, ClockObservation::TimeChange);
-            }
-        });
+            let Some(care) = care else {
+                return false;
+            };
+            let rolled_back = care.observe_clock(clock, &now, ClockObservation::TimeChange);
+            let Some(claim) = &care.active_claim else {
+                return false;
+            };
+            // A poll may already have observed the forward correction and offered this slot.
+            !rolled_back && care.schedule.eligible_slot(&now) == Some(claim.offer.slot_id.as_str())
+        })
+    });
+    if !keep_claim {
+        dismiss(hwnd);
     }
-    dismiss(hwnd);
 }
 
 pub(super) fn stop(hwnd: HWND) {
@@ -678,6 +687,15 @@ mod tests {
             wall_ms,
             monotonic_read: Some((instant, instant)),
         }));
+    }
+
+    fn record_signals() -> Rc<RefCell<Vec<Signal>>> {
+        let signals = Rc::new(RefCell::new(Vec::new()));
+        let recorded = Rc::clone(&signals);
+        CARE.with_borrow_mut(|care| {
+            care.as_mut().unwrap().notify = Rc::new(move |signal| recorded.borrow_mut().push(signal));
+        });
+        signals
     }
 
     impl NativeSchedule {
@@ -1164,6 +1182,70 @@ mod tests {
                 "a forward adjustment must preserve the offer (recheck ran: {recheck_before_notice})"
             );
             assert_eq!(snapshot().enabled_hour.as_deref(), Some("2026-12-04T12"));
+        }
+    }
+
+    #[test]
+    fn a_late_forward_timechange_keeps_a_claim_before_its_first_frame() {
+        let window = NativeSchedule::new("2026-12-04T12:59:00+08:00");
+        TEST_IDLE_DESKTOP.set(true);
+        let signals = record_signals();
+        let poll = Instant::now();
+        window.send_at("2026-12-04T13:01:55+08:00", poll, WM_TIMER, TIMER);
+        window.send_at(
+            "2026-12-04T13:02:09.990+08:00",
+            poll + Duration::from_secs(15),
+            WM_TIMER,
+            TIMER,
+        );
+        assert!(signals.borrow().is_empty());
+        window.send_at(
+            "2026-12-04T13:02:10.095+08:00",
+            poll + Duration::from_millis(15_100),
+            WM_TIMER,
+            CLOCK_RECHECK_TIMER,
+        );
+        assert!(matches!(signals.borrow().as_slice(), [Signal::Ready]));
+        let offer = claim(window.0).expect("the front end claims after Ready");
+        assert!(snapshot().frame.is_none());
+
+        window.send_at(
+            "2026-12-04T13:02:10.105+08:00",
+            poll + Duration::from_millis(15_110),
+            WM_TIMECHANGE,
+            0,
+        );
+        let after = snapshot();
+        let active = after
+            .active_claim
+            .expect("the late notification revoked the active reminder");
+        assert_eq!(active.slot_id, offer.slot_id);
+        assert_eq!(active.local_time, offer.local_time);
+        assert!(after.current_slot.unwrap().claimed);
+        assert!(matches!(signals.borrow().as_slice(), [Signal::Ready]));
+        assert!(claim(window.0).is_none());
+    }
+
+    #[test]
+    fn a_clock_change_cancels_a_claim_that_is_no_longer_valid() {
+        for corrected in [
+            "2026-12-04T13:02:09.975+08:00", // rollback inside the same window
+            "2026-12-04T13:08:00+08:00",     // end of the same window
+            "2026-12-04T15:02:00+08:00",     // inside the next window
+        ] {
+            let window = NativeSchedule::new("2026-12-04T12:59:00+08:00");
+            TEST_IDLE_DESKTOP.set(true);
+            let signals = record_signals();
+            let poll = Instant::now();
+            window.send_at("2026-12-04T13:02:10+08:00", poll, WM_TIMER, TIMER);
+            let offer = claim(window.0).expect("the current window offers the reminder");
+
+            window.send_at(corrected, poll + Duration::from_millis(10), WM_TIMECHANGE, 0);
+            assert!(snapshot().active_claim.is_none(), "clock changed to {corrected}");
+            assert!(matches!(signals.borrow().as_slice(), [Signal::Ready, Signal::Cancel]));
+            CARE.with_borrow(|care| {
+                assert!(care.as_ref().unwrap().schedule.claimed_hours.contains(&offer.slot_id));
+            });
         }
     }
 
