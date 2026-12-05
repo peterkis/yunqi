@@ -69,6 +69,7 @@ if($Phase -eq 'NotchCare'){
  $careProcessId=$careProcess.Id
 }
 if($Phase -eq 'NotchCare' -and $UseWallClock){
+ $careWallClockRun=@{}
  function WriteCareWallClockPlan($plan,[switch]$RestorePanel,[switch]$Preparation){
    if($plan.status -eq 'NOT_RUN' -and $RestorePanel -and $plan.clockSource -ceq 'system'){
      try{InvokeBoundedCareUi expand '' 6000}catch{$plan | Add-Member -NotePropertyName restoreError -NotePropertyValue $_.Exception.Message}
@@ -78,25 +79,14 @@ if($Phase -eq 'NotchCare' -and $UseWallClock){
    $record | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'care-wall-clock-plan.json')
    if($plan.status -eq 'NOT_RUN'){
      $reason=if($plan.readinessError){$plan.readinessError}else{$plan.reason}
-     Write-Output "NOT_RUN NotchCare -UseWallClock: $reason Next run: $($plan.nextRunAt); eligible: $($plan.eligibleAt)"
+     Write-Output "NOT_RUN NotchCare -UseWallClock: $reason Next run: $($plan.nextRunAt); eligible: $($plan.nextEligibleAt)"
    }
  }
  function SetCareWallClockBudget([switch]$RestorePanel){
-   $snapshot=$null; $enabledHour=$null; $currentSlot=$null; $clockSource=$null; $readinessError=$null
    $snapshotPath=Join-Path $out ('care-readiness-'+[guid]::NewGuid().ToString('N')+'.json')
-   try {
-     $snapshot=ReadOwnedCareSnapshot $snapshotPath
-     $enabledHour=$snapshot.enabledHour
-     $currentSlot=$snapshot.currentSlot
-     $clockSource=$snapshot.clockSource
-   }catch{$readinessError=$_.Exception.Message}
-   $script:careWallClockStopwatch=[Diagnostics.Stopwatch]::StartNew()
-   $plan=Get-NotchCareWallClockPlan -Now ([DateTimeOffset]::Now) -EnabledHour $enabledHour -CurrentSlot $currentSlot -ClockSource $clockSource
-   $plan | Add-Member -NotePropertyMembers @{processId=$careProcessId; hostSnapshot=$snapshotPath; readinessError=$readinessError}
-   WriteCareWallClockPlan $plan -RestorePanel:$RestorePanel -Preparation
-   if($plan.status -eq 'NOT_RUN'){exit 0}
-   $script:careWallClockPlan=$plan
-   $script:careWallClockSnapshot=$snapshot
+   Update-NotchCareWallClockPreparation -Run $careWallClockRun -ProcessId $careProcessId -SnapshotPath $snapshotPath -ReadSnapshot {param($path) ReadCareSnapshot $path}
+   WriteCareWallClockPlan $careWallClockRun.plan -RestorePanel:$RestorePanel -Preparation
+   if($careWallClockRun.plan.status -eq 'NOT_RUN'){exit 0}
  }
  # Read readiness without moving the window; unknown host evidence is NOT_RUN.
  SetCareWallClockBudget
@@ -477,12 +467,14 @@ if($Phase -eq 'NotchCare'){
      # Recheck actual readiness and admission after all interactive preparation.
      if($UseWallClock){
        SetCareWallClockBudget -RestorePanel
-       $baseline=$careWallClockSnapshot
-       $claimWindow=$careWallClockPlan.claimWindow
-       $clockSource=$careWallClockPlan.clockSource
-       $captureTimeout=$careWallClockPlan.timeoutMs
-       $captureDeadlineMs=$careWallClockPlan.captureDeadlineMs
-       $start=$careWallClockStopwatch
+       $baseline=$careWallClockRun.snapshot
+       $targetPlan=$careWallClockRun.initialPlan
+       $claimWindow=$targetPlan.claimWindow
+       $clockSource=$careWallClockRun.plan.clockSource
+       # This total budget and stopwatch both start at the initial preparation.
+       $captureTimeout=$targetPlan.timeoutMs
+       $captureDeadlineMs=$targetPlan.captureDeadlineMs
+       $start=$careWallClockRun.stopwatch
        $baseline | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $baselinePath
      }else{
        $baseline=ReadOwnedCareSnapshot $baselinePath
@@ -520,10 +512,10 @@ if($Phase -eq 'NotchCare'){
          if($published){break}
        }
        if($UseWallClock -and $frames.Count -eq 0){
-         $first=Read-NotchCareFirstWallClockSample $careWallClockPlan { [Probe]::ReadTimedRegion($hwnd) }
+         $first=Read-NotchCareFirstWallClockSample $careWallClockRun.plan { [Probe]::ReadTimedRegion($hwnd) } -Run $careWallClockRun
          $frame=$first.Region
          $firstSamplePlan=$first.Plan
-         $script:careWallClockPlan=$firstSamplePlan
+         $careWallClockRun.plan=$firstSamplePlan
        }else{$frame=[Probe]::RegionBounds($hwnd)}
        $sample=[pscustomobject]@{milliseconds=$start.ElapsedMilliseconds; left=$frame.L; right=$frame.R; width=$frame.W; top=$frame.T; height=$frame.H}
        if($firstSamplePlan -and $frames.Count -eq 0){$sample | Add-Member -NotePropertyName sampledAt -NotePropertyValue $firstSamplePlan.firstSampleAt}
@@ -626,7 +618,7 @@ if($Phase -eq 'NotchCare'){
    $foreground=[Probe]::GetForegroundWindow()
    # NativeCareFrames rechecks readiness after setup, before sampling can begin.
    NativeCareFrames '2026-12-04T11:03:00+08:00'
-   if($UseWallClock -and $careWallClockPlan.status -eq 'NOT_RUN'){exit 0}
+   if($UseWallClock -and $careWallClockRun.plan.status -eq 'NOT_RUN'){exit 0}
    Ui care-settled
    Require ([Probe]::GetForegroundWindow() -eq $foreground) 'automatic care does not activate the notch'
    Require ([Probe]::Hit($center+(Px 140),$canvas.T+(Px 18)) -eq $hwnd) 'the widened black body participates in hit testing'

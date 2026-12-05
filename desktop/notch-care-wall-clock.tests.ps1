@@ -11,6 +11,13 @@ function Plan([string]$now,[AllowNull()][string]$enabledHour='2026-12-04T10',[bo
  $id=$instant.ToOffset([TimeSpan]::FromHours(8)).ToString("yyyy-MM-dd'T'HH")
  Get-NotchCareWallClockPlan -Now $instant -EnabledHour $enabledHour -CurrentSlot @{id=$id; claimed=$claimed} -ClockSource $clockSource
 }
+function PrepareAt([hashtable]$run,[string]$when,[string]$path,[bool]$claimed=$false,[string]$source='system',[int]$owner=42,[string]$enabled='2026-12-03T10'){
+ $fixtureTime=[DateTimeOffset]::Parse($when)
+ $fixtureSlot=(Get-NotchCareHour $fixtureTime).claimWindow.slotId
+ $fixtureSnapshot=@{processId=$owner;enabledHour=$enabled;clockSource=$source;currentSlot=@{id=$fixtureSlot;claimed=$claimed}}
+ Update-NotchCareWallClockPreparation -Run $run -ProcessId 42 -SnapshotPath $path -ReadSnapshot { $fixtureSnapshot } -ReadTime { $fixtureTime }
+ $run.plan
+}
 Check (Test-NotchCareSnapshotOwner @{processId=42} 42) 'the snapshot confirms the selected native process'
 foreach($unowned in @($null,@{processId=99},@{processId='42'})){
  Check (!(Test-NotchCareSnapshotOwner $unowned 42)) 'unavailable, foreign or nonnumeric ownership cannot admit a window action'
@@ -52,6 +59,59 @@ $afterSetup=Plan '2026-12-04T13:02:00+08:00'
 Check ($beforeSetup.status -eq 'RUN' -and $afterSetup.status -eq 'NOT_RUN') 'setup crossing first eligibility must stop rather than sample a potentially claimed slot'
 $cutoff=[DateTimeOffset]::Parse('2026-12-04T13:08:05+08:00').ToUnixTimeMilliseconds()
 $region=[pscustomobject]@{L=107;R=309;T=0;H=38}
+foreach($otherTime in @('2026-12-04T15:01:55+08:00','2026-12-05T13:01:55+08:00','2026-12-04T11:01:55+08:00')){
+ $run=@{}
+ $original=PrepareAt $run '2026-12-04T13:01:59.900+08:00' 'initial.json'
+ $watch=$run.stopwatch
+ $other=PrepareAt $run $otherTime 'recheck.json'
+ Check ($original.status -eq 'RUN' -and (Plan $otherTime '2026-12-03T10').status -eq 'RUN' -and $other.status -eq 'NOT_RUN') 'a fresh eligible snapshot from a different shichen cannot retarget an existing attempt'
+ Check ($other.slotId -ceq '2026-12-04T13' -and $other.observedSlotId -cne $other.slotId -and
+   $other.eligibleAt -eq $original.eligibleAt -and $other.nextEligibleAt -ne $other.eligibleAt -and
+   $other.captureDeadlineMs -eq $cutoff -and $other.timeoutMs -eq 0 -and $null -eq $other.claimWindow -and
+   $other.preparedWindow.startsAtMs -eq $original.claimWindow.startsAtMs -and $other.preparedWindow.endsBeforeMs -eq $original.claimWindow.endsBeforeMs) 'a skipped recheck retains the planned identity, interval and cutoff with no executable claim window'
+ Check ($other.preparedAt -eq $original.now -and $other.recheckedAt -eq [DateTimeOffset]::Parse($otherTime).ToString('o') -and
+   $null -eq $other.firstSampleAt -and $other.preparedHostSnapshot -eq 'initial.json' -and $other.hostSnapshot -eq 'recheck.json') 'the evidence keeps the original preparation and the fresh observation separately'
+ Check ([object]::ReferenceEquals($run.initialPlan,$original) -and [object]::ReferenceEquals($run.stopwatch,$watch)) 'the second preparation keeps the original plan and monotonic budget'
+ $blockedBeforeRead=$false
+ try{Read-NotchCareFirstWallClockSample $other { throw 'Unexpected region read' }}catch{$blockedBeforeRead=$_.Exception.Message -eq 'A native sample requires an admitted preparation plan'}
+ Check $blockedBeforeRead 'a rejected recheck cannot sample its replacement shichen'
+}
+$sameRun=@{}
+$original=PrepareAt $sameRun '2026-12-04T13:00:30+08:00' 'initial.json'
+$watch=$sameRun.stopwatch
+$same=PrepareAt $sameRun '2026-12-04T13:01:55+08:00' 'recheck.json'
+$first=Read-NotchCareFirstWallClockSample $same {
+ [pscustomobject]@{Region=$region;SampledAt=[DateTimeOffset]::Parse('2026-12-04T13:01:55.250+08:00')}
+} -Run $sameRun
+Check ($same.status -eq 'RUN' -and $same.timeoutMs -eq 370000 -and [object]::ReferenceEquals($sameRun.stopwatch,$watch) -and
+ $sameRun.initialPlan.timeoutMs -eq 455000) 'a same-slot recheck debits elapsed time once against the original budget'
+Check ($first.Plan.status -eq 'RUN' -and $first.Plan.captureDeadlineMs -eq $cutoff -and $first.Plan.timeoutMs -eq 369750 -and
+ $first.Plan.preparedAt -eq $original.now -and $first.Plan.recheckedAt -eq $same.now -and $first.Plan.firstSampleAt -eq $first.Plan.now -and
+ $first.Plan.hostSnapshot -eq 'recheck.json' -and $first.Plan.preparedHostSnapshot -eq 'initial.json' -and
+ [object]::ReferenceEquals($first.Plan.claimWindow,$original.claimWindow)) 'the accepted first frame belongs to the initial plan and preserves all three observation times'
+foreach($case in @(@($true,'system',42,'2026-12-03T10'),@($false,'file',42,'2026-12-03T10'),@($false,'system',99,'2026-12-03T10'),@($false,'system',42,'2026-12-04T13'))){
+ $run=@{}
+ $initial=PrepareAt $run '2026-12-04T13:00:30+08:00' 'initial.json'
+ $rejected=PrepareAt $run '2026-12-04T13:01:55+08:00' 'recheck.json' $case[0] $case[1] $case[2] $case[3]
+ Check ($rejected.status -eq 'NOT_RUN' -and $rejected.timeoutMs -eq 0 -and $rejected.captureDeadlineMs -eq $initial.captureDeadlineMs -and
+   $rejected.preparedHostSnapshot -eq 'initial.json' -and $rejected.hostSnapshot -eq 'recheck.json') 'fresh claim, source, owner and scheduler enablement are required even for the original slot'
+ if($case[2] -ne 42){
+  Check (!$rejected.clockSource -and $rejected.readinessError -match 'does not belong') 'a foreign recheck cannot authorize a restore action using earlier owner evidence'
+ }
+}
+foreach($expireBeforeRecheck in @($true,$false)){
+ $run=@{}
+ $initial=PrepareAt $run '2026-12-04T13:00:30+08:00' 'initial.json'
+ if($expireBeforeRecheck){$run.stopwatch=[pscustomobject]@{ElapsedMilliseconds=$initial.timeoutMs}}
+ $decision=PrepareAt $run '2026-12-04T13:01:55+08:00' 'recheck.json'
+ if(!$expireBeforeRecheck){
+  $run.stopwatch=[pscustomobject]@{ElapsedMilliseconds=$initial.timeoutMs}
+  $decision=(Read-NotchCareFirstWallClockSample $decision {
+   [pscustomobject]@{Region=$region;SampledAt=[DateTimeOffset]::Parse('2026-12-04T13:01:55.250+08:00')}
+  } -Run $run).Plan
+ }
+ Check ($decision.status -eq 'NOT_RUN' -and $decision.timeoutMs -eq 0 -and $decision.reason -match 'original capture budget') 'neither a recheck nor a first frame can reopen an expired monotonic budget'
+}
 foreach($case in @(
  @('13:01:59.900','13:02:00.150','NOT_RUN',0),
  @('13:01:59.900','13:02:00.000','NOT_RUN',0),
@@ -78,7 +138,9 @@ $pinned=Plan '2026-12-04T13:01:59.900+08:00'
 $otherSlot=Read-NotchCareFirstWallClockSample $pinned {
  [pscustomobject]@{Region=$region;SampledAt=[DateTimeOffset]::Parse('2026-12-04T15:01:59+08:00')}
 }
-Check ($otherSlot.Plan.status -eq 'NOT_RUN' -and $otherSlot.Plan.timeoutMs -eq 0) 'an otherwise eligible different hour cannot reuse the prepared claim ledger'
+Check ($otherSlot.Plan.status -eq 'NOT_RUN' -and $otherSlot.Plan.timeoutMs -eq 0 -and
+ $otherSlot.Plan.slotId -ceq $pinned.slotId -and $otherSlot.Plan.observedSlotId -ceq '2026-12-04T15' -and
+ $otherSlot.Plan.captureDeadlineMs -eq $pinned.captureDeadlineMs) 'an otherwise eligible different hour cannot reuse or replace the prepared target on the first frame'
 $utcRead=Read-NotchCareFirstWallClockSample $pinned {
  [pscustomobject]@{Region=$region;SampledAt=[DateTimeOffset]::Parse('2026-12-04T05:01:59.950Z')}
 }
