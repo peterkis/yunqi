@@ -119,5 +119,6 @@ foreach($case in @(@(96,386,38),@(120,482,47),@(144,576,56),@(168,674,65),@(192,
  } finally { [NotchCareRaster]::Release($region) }
 }
 Write-Output "$passed native raster assertions passed."
+& (Join-Path $PSScriptRoot 'window-backdrop-click.tests.ps1')
 & node.exe --test (Join-Path $PSScriptRoot 'verify-window-geometry.test.cjs')
 if($LASTEXITCODE){throw 'Native terminal-evidence protocol tests failed'}

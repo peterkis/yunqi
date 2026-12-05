@@ -1,6 +1,6 @@
 const { test, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { mkdtempSync, rmSync, existsSync, readFileSync } = require('node:fs');
+const { mkdirSync, mkdtempSync, rmSync, existsSync, readFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -323,6 +323,32 @@ test('an invalid care owner argument rejects before reading the page', async () 
 
 test('care-ready requires an explicit PID before it can inspect or restore a workbench', async () => {
   await assert.rejects(runWindowCheck(['care-ready'], (_op, check) => check({})), /positive native process ID/);
+});
+
+test('care-snapshot distinguishes a missing host reply from a failure to publish acquired evidence', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'notch-care-readiness-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const snapshot = { processId: 42, clockSource: 'system' };
+  let reads = 0;
+  const check = (path, read, ...flags) => runWindowCheck(['care-snapshot', path, ...flags], (_op, visit) =>
+    visit({ evaluate: async () => { reads++; return read(); } }));
+  const good = join(dir, 'valid.json');
+  await check(good, () => snapshot, '--care-owner-pid=42');
+  assert.deepEqual(JSON.parse(readFileSync(good, 'utf8')), snapshot);
+  const missing = join(dir, 'no-reply.json');
+  await assert.rejects(check(missing, () => snapshot, '--care-owner-pid=99'), { exitCode: 86 });
+  assert.equal(existsSync(missing), false);
+  for (const read of [() => { throw Error('no host reply'); }, () => undefined, () => ({ processId: '42' }), () => new Promise(() => {})]) {
+    await assert.rejects(check(missing, read), { exitCode: 87 });
+    assert.equal(existsSync(missing), false);
+  }
+  for (const stage of ['write', 'rename']) {
+    const path = join(dir, stage + '.json');
+    mkdirSync(stage === 'write' ? path + '.partial' : path);
+    await assert.rejects(check(path, () => snapshot), error =>
+      error.exitCode === undefined && /persist.*PID 42/.test(error.message) && error.message.includes(path));
+  }
+  assert.equal(reads, 8);
 });
 
 test('an evaluate error rejects capture without a terminal file', async t => {

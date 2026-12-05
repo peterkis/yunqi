@@ -86,6 +86,63 @@ try{
  Check (!(Stop-NotchCareUnownedPreparation $sampledRun 86 'care-hovered' $ownerDetail $recordPath) -and
   (Get-Content -Raw -LiteralPath $recordPath | ConvertFrom-Json).status -eq 'RUN') 'owner loss after the first frame remains a failed check in an admitted run'
 }finally{[IO.File]::Delete($recordPath)}
+$recordPath=[IO.Path]::GetTempFileName()
+try{
+ $run=@{}
+ $prepared=PrepareAt $run '2026-12-04T15:00:55+08:00' 'owner-42.json'
+ $late=PrepareAt $run '2026-12-04T15:02:00+08:00' 'late-owner-42.json'
+ foreach($fixtureKind in @('success','foreign','timeout','watchdog')){
+  $failure=$null
+  $restoreCalls=[Collections.Generic.List[string]]::new()
+  try{
+   Write-NotchCarePlanRecord $late $recordPath -RestorePanel {
+    $pending=Get-Content -Raw -LiteralPath $recordPath | ConvertFrom-Json
+    $restoreCalls.Add("$($pending.status)/$($pending.restoreStatus)")
+    if($fixtureKind -eq 'foreign'){throw (New-NotchCareUiException 86 'expected PID 42, observed PID 99')}
+    if($fixtureKind -eq 'timeout'){throw (New-NotchCareUiException 1 'timed out waiting for the owned preview to expand')}
+    if($fixtureKind -eq 'watchdog'){throw 'owned expand child timed out'}
+   }
+  }catch{$failure=$_.Exception.Message}
+  $final=Get-Content -Raw -LiteralPath $recordPath | ConvertFrom-Json
+  Check ($restoreCalls.Count -eq 1 -and $restoreCalls[0] -ceq 'NOT_RUN/PENDING' -and $final.status -eq 'NOT_RUN' -and
+   $final.reason -eq $late.reason -and $final.slotId -eq $prepared.slotId -and $final.captureDeadlineMs -eq $prepared.captureDeadlineMs) "sampling is durably skipped before the $fixtureKind restore and retains its original reason"
+  if($fixtureKind -eq 'success'){
+   Check (!$failure -and $final.restoreStatus -eq 'PASS' -and !$final.restoreError) 'an owned successful restore finishes the skipped run normally'
+  }elseif($fixtureKind -eq 'foreign'){
+   Check (!$failure -and $final.restoreStatus -eq 'NOT_RUN' -and $final.restoreError -match 'PID 99') 'a foreign cleanup remains a skip with the ownership evidence'
+  }else{
+   Check ($failure -match 'restoration FAIL' -and $final.restoreStatus -eq 'FAIL' -and $final.restoreError -match 'timed out') "a genuine $fixtureKind restore failure propagates after its evidence is saved"
+  }
+ }
+ foreach($fixtureKind in @('unavailable','persistence')){
+  $fixtureAt=[DateTimeOffset]::Parse('2026-12-04T15:01:56+08:00')
+  Update-NotchCareWallClockPreparation -Run $run -ProcessId 42 -SnapshotPath 'second.json' -ReadTime {$fixtureAt} -ReadSnapshot {
+   if($fixtureKind -eq 'unavailable'){throw (New-NotchCareUiException 87 'no host reply')}
+   throw (New-NotchCareUiException 1 'EIO while saving the snapshot for PID 42')
+  }
+  $failure=$null
+  try{Write-NotchCarePlanRecord $run.plan $recordPath -Preparation -RestorePanel {throw 'unexpected restore'}}catch{$failure=$_.Exception.Message}
+  $final=Get-Content -Raw -LiteralPath $recordPath | ConvertFrom-Json
+  Check ($final.slotId -ceq $prepared.slotId -and $final.captureDeadlineMs -eq $prepared.captureDeadlineMs -and
+   $final.preparedHostSnapshot -ceq 'owner-42.json' -and $null -eq $final.hostSnapshot -and $null -eq $final.firstSampleAt -and
+   $final.timeoutMs -eq 0 -and $null -eq $final.claimWindow) "the $fixtureKind recheck preserves its first evidence and has no usable new snapshot"
+  if($fixtureKind -eq 'unavailable'){
+   Check (!$failure -and $final.status -eq 'NOT_RUN' -and $final.restoreStatus -eq 'NOT_RUN' -and $final.reason -match 'no host reply') 'missing host readiness remains a skip without restoring from stale evidence'
+  }else{
+   Check ($failure -match 'EIO' -and $final.status -eq 'FAIL' -and $final.reason -match 'PID 42' -and
+    $final.failedSnapshotPath -ceq 'second.json') 'a local snapshot failure is recorded and fails the run'
+  }
+ }
+ $newRun=@{}
+ Update-NotchCareWallClockPreparation -Run $newRun -ProcessId 42 -SnapshotPath 'first-failed.json' -ReadTime {$fixtureAt} -ReadSnapshot {
+  throw [IO.InvalidDataException]::new('Cannot read the published PID 42 snapshot')
+ }
+ $failure=$null
+ try{Write-NotchCarePlanRecord $newRun.plan $recordPath -Preparation}catch{$failure=$_.Exception.Message}
+ $final=Get-Content -Raw -LiteralPath $recordPath | ConvertFrom-Json
+ Check ($failure -match 'published' -and $final.status -eq 'FAIL' -and $null -eq $newRun.initialPlan -and
+  $null -eq $final.preparedAt -and $null -eq $final.hostSnapshot -and $final.failedSnapshotPath -ceq 'first-failed.json') 'a verifier failure before the first preparation cannot publish PREPARED or NOT_RUN'
+}finally{[IO.File]::Delete($recordPath)}
 foreach($otherTime in @('2026-12-04T15:01:55+08:00','2026-12-05T13:01:55+08:00','2026-12-04T11:01:55+08:00')){
  $run=@{}
  $original=PrepareAt $run '2026-12-04T13:01:59.900+08:00' 'initial.json'

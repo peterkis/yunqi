@@ -6,6 +6,12 @@ function Test-NotchCareSnapshotOwner($Snapshot,[int]$ProcessId) {
  return ($ProcessId -gt 0 -and ($reported -is [int] -or $reported -is [long]) -and $reported -eq $ProcessId)
 }
 
+function New-NotchCareUiException([int]$ExitCode,[string]$Message) {
+ $exception=[InvalidOperationException]::new($Message)
+ $exception.Data['NotchCareUiExitCode']=$ExitCode
+ return $exception
+}
+
 function Get-NotchCareHour([DateTimeOffset]$Time) {
  $offset=[TimeSpan]::FromHours(8)
  $beijing=$Time.ToOffset($offset)
@@ -116,20 +122,32 @@ function Update-NotchCareWallClockPreparation {
  $initial=$Run['initialPlan']
  $snapshot=$null
  $readinessError=$null
+ $snapshotRead=$false
+ $evidenceFailed=$false
  if($OwnerError){$readinessError=$OwnerError}else{
   try{
    $snapshot=& $ReadSnapshot $SnapshotPath
+   $snapshotRead=$true
    if(($initial -and $initial.processId -ne $ProcessId) -or !(Test-NotchCareSnapshotOwner $snapshot $ProcessId)){
-    throw 'The debug endpoint does not belong to the isolated process.'
+    $readinessError='The debug endpoint does not belong to the isolated process.'
+    $snapshot=$null
    }
-  }catch{$readinessError=$_.Exception.Message; $snapshot=$null}
+  }catch{
+   $readinessError=$_.Exception.Message
+   $evidenceFailed=$_.Exception.Data['NotchCareUiExitCode'] -notin @(86,87)
+   $snapshot=$null
+  }
  }
  if($null -eq $initial){$Run.stopwatch=[Diagnostics.Stopwatch]::StartNew()}
  $plan=Get-NotchCareWallClockPlan -Now (& $ReadTime) -EnabledHour $snapshot.enabledHour -CurrentSlot $snapshot.currentSlot `
    -ClockSource $snapshot.clockSource -PreparedPlan $initial -BudgetLimitMs (Get-NotchCareRunBudget $Run)
- if($OwnerError){$plan.reason=$OwnerError}
+ if($readinessError){$plan.reason=$readinessError}
+ if($evidenceFailed){
+  $plan.status='FAIL'
+  $plan | Add-Member -NotePropertyName failedSnapshotPath -NotePropertyValue $SnapshotPath
+ }
  $plan | Add-Member -NotePropertyMembers @{
-  processId=$(if($initial){$initial.processId}else{$ProcessId}); hostSnapshot=$(if($SnapshotPath){$SnapshotPath}else{$null}); readinessError=$readinessError
+  processId=$(if($initial){$initial.processId}else{$ProcessId}); hostSnapshot=$(if($snapshotRead){$SnapshotPath}else{$null}); readinessError=$readinessError
   preparedHostSnapshot=$(if($initial){$initial.hostSnapshot}elseif($plan.status -eq 'RUN'){$SnapshotPath}else{$null})
   recheckedAt=$(if($initial){$plan.now}else{$null}); firstSampleAt=$null
  }
@@ -138,10 +156,29 @@ function Update-NotchCareWallClockPreparation {
  $Run.snapshot=$snapshot
 }
 
-function Write-NotchCarePlanRecord($Plan,[string]$Path,[switch]$Preparation) {
+function Write-NotchCarePlanRecord($Plan,[string]$Path,[switch]$Preparation,[scriptblock]$RestorePanel) {
  $record=$Plan.PSObject.Copy()
+ $destination=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
  if($Preparation -and $Plan.status -eq 'RUN'){$record.status='PREPARED'}
- $record | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $Path
+ $restore=$Plan.status -eq 'NOT_RUN' -and $RestorePanel -and $Plan.clockSource -ceq 'system'
+ if($Plan.status -eq 'NOT_RUN'){
+  $record | Add-Member -NotePropertyName restoreStatus -NotePropertyValue $(if($restore){'PENDING'}else{'NOT_RUN'})
+ }
+ [IO.File]::WriteAllText($destination,($record | ConvertTo-Json -Depth 4))
+ if($record.status -eq 'FAIL'){throw $record.reason}
+ if(!$restore){return}
+ try{
+  & $RestorePanel
+  $record.restoreStatus='PASS'
+ }catch{
+  $record | Add-Member -NotePropertyName restoreError -NotePropertyValue $_.Exception.Message
+  if($_.Exception.Data['NotchCareUiExitCode'] -eq 86){$record.restoreStatus='NOT_RUN'}else{
+   $record.restoreStatus='FAIL'
+   throw "NotchCare sampling NOT_RUN, panel restoration FAIL. $($record.restoreError)"
+  }
+ }finally{
+  [IO.File]::WriteAllText($destination,($record | ConvertTo-Json -Depth 4))
+ }
 }
 
 function Stop-NotchCareUnownedPreparation([hashtable]$Run,[int]$ExitCode,[string]$Operation,[string]$Detail,[string]$RecordPath) {

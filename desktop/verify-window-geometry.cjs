@@ -122,15 +122,42 @@ class CarePageOwnerMismatch extends Error {
   exitCode = 86;
 }
 
-async function assertCarePageOwner(page, expectedProcessId) {
+// A missing host reply may skip admission. An ordinary verifier or file error must fail it.
+class CareSnapshotUnavailable extends Error {
+  exitCode = 87;
+}
+
+async function readAdmissionSnapshot(page) {
+  try {
+    const snapshot = await readCareSnapshot(page);
+    if (!Number.isSafeInteger(snapshot?.processId) || snapshot.processId <= 0)
+      throw Error('The host did not supply a native care snapshot with a process ID.');
+    return snapshot;
+  } catch (cause) {
+    throw new CareSnapshotUnavailable(cause?.message ?? String(cause), { cause });
+  }
+}
+
+async function saveCareSnapshot(page, path, ownerPid) {
+  const snapshot = ownerPid === undefined ? await readAdmissionSnapshot(page)
+    : await assertCarePageOwner(page, ownerPid, readAdmissionSnapshot);
+  try {
+    writeSnapshot(path, snapshot);
+  } catch (cause) {
+    throw new Error(`Could not persist the native care snapshot for PID ${snapshot.processId} at ${path}: ${cause.message}`, { cause });
+  }
+}
+
+async function assertCarePageOwner(page, expectedProcessId, read = readCareSnapshot) {
   if (!Number.isSafeInteger(expectedProcessId) || expectedProcessId <= 0)
     throw Error('A positive native process ID is required for a care window action');
-  const snapshot = await readCareSnapshot(page);
+  const snapshot = await read(page);
   const reported = snapshot?.processId;
   if (!Number.isSafeInteger(reported) || reported <= 0)
     throw Error('The debug page did not confirm a positive native process ID.');
   if (reported !== expectedProcessId)
     throw new CarePageOwnerMismatch(`The debug endpoint does not belong to the isolated process (expected PID ${expectedProcessId}, observed PID ${reported}).`);
+  return snapshot;
 }
 
 async function expandNotch(page, ownerPid) {
@@ -192,6 +219,7 @@ module.exports = { waitForNotch, watchNotchViewport, checkNotchViewport, readSet
 
 async function withDebugPage(op, check) {
   const {chromium} = require('playwright-core');
+  const Unavailable = op === 'care-snapshot' ? CareSnapshotUnavailable : Error;
   // Readiness is a snapshot, not a wait that can silently cross the hour.
   const singleRead = op === 'care-snapshot' || op === 'care-confirm';
   const connectAttempts = singleRead ? 1 : 70;
@@ -200,7 +228,7 @@ async function withDebugPage(op, check) {
     try { browser=await chromium.connectOverCDP(process.env.YUNQI_TEST_DEBUG_ENDPOINT || 'http://127.0.0.1:19382',{timeout:1500}); }
     catch { await delay(250); }
   }
-  if (!browser) throw Error('WebView unavailable');
+  if (!browser) throw new Unavailable('WebView unavailable');
   try {
     let page;
     const pageAttempts = singleRead ? 1 : 100;
@@ -208,7 +236,7 @@ async function withDebugPage(op, check) {
       page=browser.contexts().flatMap(c=>c.pages()).find(p=>new URL(p.url()).hostname==='tauri.localhost');
       if(!page) await delay(150);
     }
-    if (!page) throw Error('No local sidebar page');
+    if (!page) throw new Unavailable('No local sidebar page');
     page.setDefaultTimeout(8000);
     await check(page);
   }finally{await browser.close();}
@@ -225,13 +253,15 @@ async function runWindowCheck([op, ...args], withPage = withDebugPage) {
       await waitForCarePanelReady(page, ownerPid);
       return;
     }
+    if (op === 'care-snapshot') {
+      await saveCareSnapshot(page, argument, ownerPid);
+      return;
+    }
     // Each command opens its own connection. Resolve ownership on the exact
     // page that will receive its actions before reaching the first locator.
     if (ownerPid !== undefined) await assertCarePageOwner(page, ownerPid);
     // The Legacy phase runs against an installed pre-notch binary to seed its old position.
-    if(op==='care-snapshot'){
-      writeSnapshot(argument, await readCareSnapshot(page));
-    }else if(op==='care-native-settled' || op==='care-confirm'){
+    if(op==='care-native-settled' || op==='care-confirm'){
       const request = JSON.parse(readFileSync(argument, 'utf8').replace(/^\uFEFF/, ''));
       if(op==='care-confirm'){
         writeSnapshot(request.resultPath, await confirmSettledCare(page, request));
@@ -308,5 +338,5 @@ async function runWindowCheck([op, ...args], withPage = withDebugPage) {
 }
 if (require.main === module) runWindowCheck(process.argv.slice(2)).catch(error => {
   console.error(error.message);
-  process.exitCode = error instanceof CarePageOwnerMismatch ? error.exitCode : 1;
+  process.exitCode = error instanceof CarePageOwnerMismatch || error instanceof CareSnapshotUnavailable ? error.exitCode : 1;
 });

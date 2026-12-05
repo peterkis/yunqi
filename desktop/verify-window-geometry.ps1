@@ -35,12 +35,12 @@ function InvokeCareUi([string]$op,[string]$argPath,[int]$timeoutMs){
    $remaining=if($bounded){[int][Math]::Max(0,$timeoutMs-$budget.ElapsedMilliseconds)}else{[Threading.Timeout]::Infinite}
    if(!$child.WaitForExit($remaining)){throw "WebView check timed out: $op"}
    if($child.ExitCode -ne 0){
-     $detail=([string](Get-Content -LiteralPath $errorLog -Raw)).Trim()
+     $detail=([string](Get-Content -LiteralPath $errorLog -Raw -Encoding UTF8)).Trim()
      if($UseWallClock -and $Phase -eq 'NotchCare' -and (Stop-NotchCareUnownedPreparation $careWallClockRun $child.ExitCode $op $detail $carePlanPath)){
        Write-Output "NOT_RUN NotchCare -UseWallClock: $($careWallClockRun.plan.reason)"
        exit 0
      }
-     throw "WebView check failed: $op. $detail"
+     throw (New-NotchCareUiException $child.ExitCode "WebView check failed: $op. $detail")
    }
  }finally{
    try{
@@ -52,7 +52,7 @@ function InvokeCareUi([string]$op,[string]$argPath,[int]$timeoutMs){
  }
 }
 function ReadCareEvidence([string]$path){
- $json=Get-Content -LiteralPath $path -Raw
+ $json=Get-Content -LiteralPath $path -Raw -Encoding UTF8
  if((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')){
    return ConvertFrom-Json -InputObject $json -DateKind String
  }
@@ -60,12 +60,17 @@ function ReadCareEvidence([string]$path){
 }
 function ReadCareSnapshot([string]$path){
  InvokeCareUi care-snapshot $path 5000
- ReadCareEvidence $path
+ $snapshot=ReadCareEvidence $path
+ $reported=$snapshot.processId
+ if(($reported -isnot [int] -and $reported -isnot [long]) -or $reported -le 0){
+   throw [IO.InvalidDataException]::new("The published care snapshot has no valid process ID: $path")
+ }
+ $snapshot
 }
 function ReadOwnedCareSnapshot([string]$path){
  $snapshot=ReadCareSnapshot $path
  if(!(Test-NotchCareSnapshotOwner $snapshot $careProcessId)){
-   throw 'The debug endpoint does not belong to the isolated process.'
+   throw (New-NotchCareUiException 87 'The debug endpoint does not confirm ownership by the isolated process.')
  }
  $snapshot
 }
@@ -81,10 +86,9 @@ if($Phase -eq 'NotchCare' -and $UseWallClock){
  $careWallClockRun=@{}
  $carePlanPath=Join-Path $out 'care-wall-clock-plan.json'
  function WriteCareWallClockPlan($plan,[switch]$RestorePanel,[switch]$Preparation){
-   if($plan.status -eq 'NOT_RUN' -and $RestorePanel -and $plan.clockSource -ceq 'system'){
-     try{InvokeCareUi expand '' 6000}catch{$plan | Add-Member -NotePropertyName restoreError -NotePropertyValue $_.Exception.Message}
-   }
-   Write-NotchCarePlanRecord $plan $carePlanPath -Preparation:$Preparation
+   $restore=$null
+   if($RestorePanel){$restore={InvokeCareUi expand '' 6000}}
+   Write-NotchCarePlanRecord $plan $carePlanPath -Preparation:$Preparation -RestorePanel $restore
    if($plan.status -eq 'NOT_RUN'){
      $reason=if($plan.readinessError){$plan.readinessError}else{$plan.reason}
      Write-Output "NOT_RUN NotchCare -UseWallClock: $reason Next run: $($plan.nextRunAt); eligible: $($plan.nextEligibleAt)"
@@ -102,15 +106,19 @@ if($Phase -eq 'NotchCare' -and $UseWallClock){
  $snapshotPath=Join-Path $out ('care-readiness-'+[guid]::NewGuid().ToString('N')+'.json')
  try{
    $snapshot=ReadOwnedCareSnapshot $snapshotPath
-   if($snapshot.clockSource -cne 'file'){throw 'Controlled acceptance requires the isolated host to confirm its file clock.'}
  }
  catch{
+   if($_.Exception.Data['NotchCareUiExitCode'] -notin @(86,87)){throw}
    Write-Output "NOT_RUN NotchCare: $($_.Exception.Message)"
+   exit 0
+ }
+ if($snapshot.clockSource -cne 'file'){
+   Write-Output 'NOT_RUN NotchCare: controlled acceptance requires the isolated host to confirm its file clock.'
    exit 0
  }
 }
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing -TypeDefinition @'
+$probeSource=@'
 using System;
 using System.Diagnostics;
 using System.Threading;
@@ -124,7 +132,7 @@ public sealed class InputBackdrop : Form {
    base.OnMouseDown(e);
  }
 }
-public static class Probe {
+public static partial class Probe {
  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L,T,R,B; public int W{get{return R-L;}}public int H{get{return B-T;}} }
  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Rect r);
  [DllImport("user32.dll")] static extern int GetWindowRgn(IntPtr h,IntPtr region);
@@ -170,16 +178,6 @@ public static class Probe {
    uint owner;
    return hwnd!=IntPtr.Zero && GetWindowThreadProcessId(hwnd,out owner)!=0 && owner==expectedProcess ? hwnd : IntPtr.Zero;
  }
- public static bool ClickReaches(InputBackdrop back,int x,int y){
-   var before=back.Presses;
-   if(!SetCursorPos(x,y))throw new Exception("Cannot move pointer to backdrop probe");
-   mouse_event(2,0,0,0,UIntPtr.Zero);
-   try{
-     var sw=Stopwatch.StartNew();
-     while(back.Presses==before && sw.ElapsedMilliseconds<750){Application.DoEvents();Thread.Sleep(1);}
-     return back.Presses==before+1;
-   }finally{mouse_event(4,0,0,0,UIntPtr.Zero);Application.DoEvents();}
- }
  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h,uint flags);
  public static IntPtr Hit(int x,int y){return GetAncestor(WindowFromPoint(new Pt(x,y)),2);}
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
@@ -205,6 +203,8 @@ public static class Probe {
  }
 }
 '@
+$clickSource=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'window-backdrop-click.cs'))
+Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing -TypeDefinition ($probeSource+[Environment]::NewLine+$clickSource)
 $null=[Probe]::SetThreadDpiAwarenessContext([IntPtr](-4))
 if($Phase -eq 'NotchCare'){Ui care-ready}
 elseif($Phase -ne 'RestoreEdge'){Ui ready}
@@ -424,9 +424,7 @@ if($Phase -eq 'Notch'){
    $r=Bounds
    $x=$r.L+(Px $point[0]); $y=$r.T+(Px $point[1])
    Require ([Probe]::Hit($x,$y) -eq $hwnd) "painted surface receives input at $($point -join ',') DIP"
-   MovePointer $x $y
-   [Probe]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
-   [Probe]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+   Require ([Probe]::ClickWindow($hwnd,$x,$y)) 'the notch still owns the click point'
    Ui restored
  }
  $r=Bounds
@@ -664,9 +662,7 @@ if($Phase -eq 'NotchCare'){
    Ui check-viewport
    $ear=$center+(Px 188)
    Require ([Probe]::Hit($ear,$canvas.T+(Px 1)) -eq $hwnd) 'the visible care ear receives input'
-   MovePointer $ear ($canvas.T+(Px 1))
-   [Probe]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
-   [Probe]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+   Require ([Probe]::ClickWindow($hwnd,$ear,($canvas.T+(Px 1)))) 'the care ear still owns the click point'
    Ui restored
    $restored=Bounds
    Require ($restored.L -eq $panel.L -and $restored.T -eq $panel.T -and $restored.W -eq $panel.W -and $restored.H -eq $panel.H) 'care activation restores the original panel bounds'
