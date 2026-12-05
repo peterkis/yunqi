@@ -176,10 +176,10 @@ public static extern bool MoveFileEx(string source, string destination, uint fla
  }finally{[IO.File]::Delete($pending)}
 }
 
-function Write-NotchCarePendingCleanup($Plan,[string]$Path) {
+function Write-NotchCarePendingCleanup($Plan,[string]$Path,[switch]$RestoreOnSuccess) {
  $record=$Plan.PSObject.Copy()
  $record | Add-Member -NotePropertyName cleanupStatus -NotePropertyValue 'PENDING'
- $needsRestore=$record.status -in @('NOT_RUN','FAIL') -or $record.verificationError
+ $needsRestore=$RestoreOnSuccess -or $record.status -in @('NOT_RUN','FAIL') -or $record.verificationError
  $record | Add-Member -NotePropertyName restoreStatus -NotePropertyValue $(if($needsRestore){'PENDING'}else{'NOT_RUN'})
  Save-NotchCarePlanJson $record $Path
 }
@@ -202,7 +202,7 @@ function New-NotchCareCaptureFailure($Plan,[Exception]$Exception) {
 }
 
 function Write-NotchCarePlanRecord($Plan,[string]$Path,[switch]$Preparation,[scriptblock]$RestorePanel,
- [scriptblock]$Cleanup,[string]$VerificationError) {
+ [scriptblock]$Cleanup,[string]$VerificationError,[switch]$RestoreOnSuccess,[scriptblock]$Finish) {
  $record=$Plan.PSObject.Copy()
  if($Preparation -and $Plan.status -eq 'RUN'){$record.status='PREPARED'}
  $failures=[Collections.Generic.List[string]]::new()
@@ -211,7 +211,9 @@ function Write-NotchCarePlanRecord($Plan,[string]$Path,[switch]$Preparation,[scr
   $failures.Add($VerificationError)
  }elseif($record.status -eq 'FAIL'){$failures.Add($record.reason)}
  if($Cleanup){
-  # The timestamped decision is already on disk before any native resources are released.
+  try{Write-NotchCarePendingCleanup $record $Path -RestoreOnSuccess:$RestoreOnSuccess}catch{
+   $failures.Add("recording the sampling decision failed. $($_.Exception.Message)")
+  }
   try{& $Cleanup; $cleanupStatus='PASS'}catch{
    $cleanupStatus='FAIL'
    $record | Add-Member -NotePropertyName cleanupError -NotePropertyValue $_.Exception.Message
@@ -219,8 +221,8 @@ function Write-NotchCarePlanRecord($Plan,[string]$Path,[switch]$Preparation,[scr
   }
   $record | Add-Member -NotePropertyName cleanupStatus -NotePropertyValue $cleanupStatus
  }
- $needsRestore=$Plan.status -eq 'NOT_RUN' -or $record.cleanupStatus -eq 'FAIL' -or $VerificationError
- $restore=$needsRestore -and $RestorePanel -and $Plan.clockSource -ceq 'system'
+ $needsRestore=$RestoreOnSuccess -or $Plan.status -eq 'NOT_RUN' -or $record.cleanupStatus -eq 'FAIL' -or $VerificationError
+ $restore=$needsRestore -and $RestorePanel -and ($Plan.clockSource -ceq 'system' -or $RestoreOnSuccess)
  if($needsRestore -or $Cleanup){
   $record | Add-Member -NotePropertyName restoreStatus -NotePropertyValue $(if($restore){'PENDING'}else{'NOT_RUN'})
  }
@@ -228,7 +230,7 @@ function Write-NotchCarePlanRecord($Plan,[string]$Path,[switch]$Preparation,[scr
   if(!$Cleanup){throw}
   $failures.Add("recording cleanup failed. $($_.Exception.Message)")
   $record | Add-Member -NotePropertyName recordError -NotePropertyValue $_.Exception.Message
-  $restore=$RestorePanel -and $Plan.clockSource -ceq 'system'
+  $restore=$RestorePanel -and ($Plan.clockSource -ceq 'system' -or $RestoreOnSuccess)
   if($restore){$record.restoreStatus='PENDING'}
  }
  if($restore){
@@ -241,6 +243,16 @@ function Write-NotchCarePlanRecord($Plan,[string]$Path,[switch]$Preparation,[scr
   }
   try{Save-NotchCarePlanJson $record $Path}catch{$failures.Add("recording restoration failed. $($_.Exception.Message)")}
  }
+ if($Finish){
+  try{& $Finish}catch{
+   $record.cleanupStatus='FAIL'
+   $detail="ending the window run failed. $($_.Exception.Message)"
+   $cleanupError=if($record.cleanupError){"$($record.cleanupError) | $detail"}else{$detail}
+   $record | Add-Member -Force -NotePropertyName cleanupError -NotePropertyValue $cleanupError
+   $failures.Add($detail)
+   Save-NotchCarePlanJson $record $Path
+  }
+ }
  if($failures.Count){
   throw "NotchCare sampling $($record.status), $($failures -join ' | ')"
  }
@@ -252,7 +264,7 @@ function Stop-NotchCareUnownedPreparation([hashtable]$Run,[int]$ExitCode,[string
  if(!$Detail){$Detail="The debug endpoint no longer belongs to PID $($Run.initialPlan.processId)."}
  $reason="The $Operation owner check stopped this attempt before its first native sample. $Detail"
  Update-NotchCareWallClockPreparation -Run $Run -ProcessId $Run.initialPlan.processId -OwnerError $reason
- Write-NotchCarePlanRecord $Run.plan $RecordPath
+ if($RecordPath){Write-NotchCarePlanRecord $Run.plan $RecordPath}
  return $true
 }
 

@@ -1,13 +1,3 @@
-function WriteCareWallClockPlan($plan,[switch]$RestorePanel,[switch]$Preparation,[scriptblock]$Cleanup,[string]$VerificationError){
-  $restore=$null
-  if($RestorePanel){$restore={InvokeCareUi expand '' 6000}}
-  Write-NotchCarePlanRecord $plan $carePlanPath -Preparation:$Preparation -RestorePanel $restore -Cleanup $Cleanup -VerificationError $VerificationError
-  if($plan.status -eq 'NOT_RUN'){
-    $reason=if($plan.readinessError){$plan.readinessError}else{$plan.reason}
-    Write-Output "NOT_RUN NotchCare -UseWallClock: $reason Next run: $($plan.nextRunAt); eligible: $($plan.nextEligibleAt)"
-  }
-}
-
 function NativeCareFrames([string]$time){
   $bmp=$null
   $graphics=$null
@@ -16,8 +6,6 @@ function NativeCareFrames([string]$time){
   $lastWidth=0
   $watcher=$null
   $capturePlan=$null
-  $verificationError=$null
-  $watchAttempted=$false
   try {
     $resultPath=Join-Path $out ('care-native-terminal-'+[guid]::NewGuid().ToString('N')+'.json')
     $requestPath=Join-Path $out 'care-native-request.json'
@@ -25,11 +13,13 @@ function NativeCareFrames([string]$time){
     $initial=[Probe]::RegionBounds($hwnd)
     $bmp=[Drawing.Bitmap]::new($canvas.W,(Px 46))
     $graphics=[Drawing.Graphics]::FromImage($bmp)
-    $watchAttempted=$true
+    $windowWatchRun.observers=$true
     InvokeCareUi care-watch '' 5000
     # Recheck actual readiness and admission after all interactive preparation.
     if($UseWallClock){
-      SetCareWallClockBudget -RestorePanel
+      SetCareWallClockBudget
+      if($careWallClockRun.plan.status -eq 'NOT_RUN'){return}
+      if($careWallClockRun.plan.status -eq 'FAIL'){throw $careWallClockRun.plan.reason}
       $baseline=$careWallClockRun.snapshot
       $targetPlan=$careWallClockRun.initialPlan
       $claimWindow=$targetPlan.claimWindow
@@ -80,7 +70,7 @@ function NativeCareFrames([string]$time){
         $frame=$first.Region
         $capturePlan=$first.Plan
         $careWallClockRun.plan=$capturePlan
-        Write-NotchCarePendingCleanup $capturePlan $carePlanPath
+        Write-NotchCarePendingCleanup $capturePlan $carePlanPath -RestoreOnSuccess
       }else{$frame=[Probe]::RegionBounds($hwnd)}
       $sample=[pscustomobject]@{milliseconds=$start.ElapsedMilliseconds; left=$frame.L; right=$frame.R; width=$frame.W; top=$frame.T; height=$frame.H}
       if($capturePlan -and $frames.Count -eq 0){$sample | Add-Member -NotePropertyName sampledAt -NotePropertyValue $capturePlan.firstSampleAt}
@@ -142,46 +132,43 @@ function NativeCareFrames([string]$time){
     $widths=@($frames | Select-Object -ExpandProperty width -Unique)
     Require ($widths.Count -gt 2) 'several intermediate widths reach the desktop'
     Require $true 'all sampled regions preserve top, height, and center'
-  }catch{
-    $verificationError=$_.Exception.Message
-    if($UseWallClock -and ($capturePlan -or $careWallClockRun.plan.status -eq 'RUN')){
-      $capturePlan=New-NotchCareCaptureFailure $careWallClockRun.plan $_.Exception
-      $careWallClockRun.plan=$capturePlan
-      Write-NotchCarePendingCleanup $capturePlan $carePlanPath
-    }
-    throw
   }finally{
-   $cleanup={
-    $releaseErrors=[Collections.Generic.List[string]]::new()
+    $windowWatchRun.capture=@{frames=$frames;captures=$captures;graphics=$graphics;bitmap=$bmp;watcher=$watcher}
+  }
+}
+
+
+function Close-NotchCareResources {
+  $releaseErrors=[Collections.Generic.List[string]]::new()
+  $capture=$windowWatchRun.capture
+  if($capture){
     try{
-      ConvertTo-Json -InputObject $frames -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'care-frames.json')
-      for($i=0;$i -lt $captures.Count;$i++){
-        $captures[$i].Save((Join-Path $out ('care-frame-{0:D2}.png' -f $i)))
+      ConvertTo-Json -InputObject $capture.frames -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'care-frames.json')
+      for($i=0;$i -lt $capture.captures.Count;$i++){
+        $capture.captures[$i].Save((Join-Path $out ('care-frame-{0:D2}.png' -f $i)))
       }
     }catch{$releaseErrors.Add($_.Exception.Message)}
-    foreach($resource in $captures){try{$resource.Dispose()}catch{$releaseErrors.Add($_.Exception.Message)}}
-    foreach($resource in @($graphics,$bmp)){if($null -ne $resource){try{$resource.Dispose()}catch{$releaseErrors.Add($_.Exception.Message)}}}
-    if($watcher){
+    foreach($resource in $capture.captures){try{$resource.Dispose()}catch{$releaseErrors.Add($_.Exception.Message)}}
+    foreach($resource in @($capture.graphics,$capture.bitmap)){if($null -ne $resource){try{$resource.Dispose()}catch{$releaseErrors.Add($_.Exception.Message)}}}
+    if($capture.watcher){
       try{
-        $graceMs=if($capturePlan -and $capturePlan.status -ne 'RUN'){0}else{2000}
-        if(!$watcher.WaitForExit($graceMs)){
-          try{$watcher.Kill()}catch{if(!$watcher.HasExited){throw}}
-          if(!$watcher.WaitForExit(2000)){throw 'The owned native terminal watcher did not exit'}
+        $graceMs=if($UseWallClock -and $careWallClockRun.plan.status -ne 'RUN'){0}else{2000}
+        if(!$capture.watcher.WaitForExit($graceMs)){
+          try{$capture.watcher.Kill()}catch{if(!$capture.watcher.HasExited){throw}}
+          if(!$capture.watcher.WaitForExit(2000)){throw 'The owned native terminal watcher did not exit'}
         }
       }catch{$releaseErrors.Add($_.Exception.Message)}
-      try{$watcher.Dispose()}catch{$releaseErrors.Add($_.Exception.Message)}
+      try{$capture.watcher.Dispose()}catch{$releaseErrors.Add($_.Exception.Message)}
     }
-    if($watchAttempted -or $windowWatchRun.viewportPending){
-      $releaseWatch=if($verificationError -or $releaseErrors.Count -or ($UseWallClock -and $careWallClockRun.plan.status -ne 'RUN')){'care-unwatch'}else{'care-unwatch-input'}
-      try{
-        InvokeCareUi $releaseWatch '' 5000
-        if($releaseWatch -eq 'care-unwatch' -and $windowWatchRun){$windowWatchRun.viewportPending=$false}
-      }catch{$releaseErrors.Add($_.Exception.Message)}
-    }
-    if($releaseErrors.Count){throw ($releaseErrors -join ' | ')}
-   }
-   if($capturePlan){
-    WriteCareWallClockPlan $capturePlan -RestorePanel -Cleanup $cleanup -VerificationError $verificationError
-   }else{& $cleanup}
+    $windowWatchRun.capture=$null
   }
+  if($windowWatchRun.observers){
+    try{InvokeCareUi care-unwatch '' 5000; $windowWatchRun.observers=$false}catch{$releaseErrors.Add($_.Exception.Message)}
+  }
+  if($windowWatchRun.backdrop){
+    try{$windowWatchRun.backdrop.Close()}catch{$releaseErrors.Add($_.Exception.Message)}
+    try{$windowWatchRun.backdrop.Dispose()}catch{$releaseErrors.Add($_.Exception.Message)}
+    $windowWatchRun.backdrop=$null
+  }
+  if($releaseErrors.Count){throw ($releaseErrors -join ' | ')}
 }

@@ -2,7 +2,7 @@
 const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
-const { waitForNotch, watchNotchViewport, checkNotchViewport, stopNotchViewport } = require('./verify-window-geometry.cjs');
+const { waitForNotch, beginNotchViewport, watchNotchViewport, checkNotchViewport, stopNotchViewport } = require('./verify-window-geometry.cjs');
 const fs = require('node:fs');
 const { setTimeout: delay } = require('node:timers/promises');
 
@@ -64,6 +64,7 @@ async function verify() {
     assert.ok(Math.abs(expanded[0]-400)<=1, JSON.stringify(expanded));
     await page.getByRole('button',{name:'收起为贴顶刘海',exact:true}).click();
     const viewportRun = randomUUID();
+    await beginNotchViewport(page, viewportRun);
     try {
       for (const state of ['compact','preview']) {
         if (state==='preview') await page.getByRole('button',{name:/^速览运气通/}).press('Enter');

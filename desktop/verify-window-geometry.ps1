@@ -17,22 +17,21 @@ if($PSVersionTable.PSEdition -eq 'Core'){
 }
 Add-Type -Path $probeSources -ReferencedAssemblies $probeReferences
 & (Join-Path $PSScriptRoot 'require-isolated-input.ps1')
-$windowWatchRun=@{id=[guid]::NewGuid().ToString('N');viewportPending=$false}
+$windowWatchRun=@{id=[guid]::NewGuid().ToString('N')}
 function GetCareOwnerArgument([string]$op){
- $watchOp=$op -in @('care-ready','watch-viewport','check-viewport','stop-viewport','care-watch','care-unwatch','care-unwatch-input','expand')
  if($Phase -eq 'NotchCare' -and $op -notin @('care-snapshot','care-confirm')){
   $owner=$careProcessId
  }elseif($Phase -eq 'Notch' -and $op -ne 'ready'){$owner=$proc.Id}else{return}
  if($owner -le 0){throw 'No selected process for the WebView action'}
  "--care-owner-pid=$owner"
- if($watchOp){"--watch-run=$($windowWatchRun.id)"}
+ "--watch-run=$($windowWatchRun.id)"
 }
 function Ui($op,$argPath){
- if($op -in @('watch-viewport','check-viewport')){
+ if($op -in @('begin-run','watch-viewport','check-viewport')){
    InvokeCareUi $op $argPath 5000
    return
  }
- if($Phase -eq 'NotchCare' -and $UseWallClock){
+ if($Phase -eq 'NotchCare'){
    InvokeCareUi $op $argPath
    return
  }
@@ -58,11 +57,7 @@ function InvokeCareUi([string]$op,[string]$argPath,[int]$timeoutMs){
    if($child.ExitCode -ne 0){
      $detail=([string](Get-Content -LiteralPath $errorLog -Raw -Encoding UTF8)).Trim()
      # The old page is unreachable on this connection. A later owned run retires its observers.
-     if($child.ExitCode -eq 86 -and $op -in @('care-unwatch','care-unwatch-input','stop-viewport')){return}
-     if($UseWallClock -and $Phase -eq 'NotchCare' -and (Stop-NotchCareUnownedPreparation $careWallClockRun $child.ExitCode $op $detail $carePlanPath)){
-       Write-Output "NOT_RUN NotchCare -UseWallClock: $($careWallClockRun.plan.reason)"
-       exit 0
-     }
+     if($child.ExitCode -eq 86 -and $op -in @('care-unwatch','care-unwatch-input','stop-viewport','end-run')){return}
      if($Phase -ne 'NotchCare'){throw "WebView check failed: $op. $detail"}
      throw (New-NotchCareUiException $child.ExitCode "WebView check failed: $op. $detail")
    }
@@ -102,6 +97,7 @@ $exe = if ($env:YUNQI_TEST_EXE) { (Resolve-Path $env:YUNQI_TEST_EXE).Path } else
 if($Phase -eq 'NotchCare'){
  . (Join-Path $PSScriptRoot 'notch-care-wall-clock.ps1')
  . (Join-Path $PSScriptRoot 'notch-care-frames.ps1')
+ . (Join-Path $PSScriptRoot 'notch-care-phase.ps1')
  $careProcesses=@(Get-Process -Name yunqi-sidebar -ErrorAction SilentlyContinue | Where-Object Path -eq $exe)
  if($careProcesses.Count -ne 1){throw 'NotchCare needs exactly one isolated process at YUNQI_TEST_EXE'}
  $careProcess=$careProcesses[0]
@@ -110,14 +106,13 @@ if($Phase -eq 'NotchCare'){
 if($Phase -eq 'NotchCare' -and $UseWallClock){
  $careWallClockRun=@{}
  $carePlanPath=Join-Path $out 'care-wall-clock-plan.json'
- function SetCareWallClockBudget([switch]$RestorePanel){
-   $snapshotPath=Join-Path $out ('care-readiness-'+[guid]::NewGuid().ToString('N')+'.json')
-   Update-NotchCareWallClockPreparation -Run $careWallClockRun -ProcessId $careProcessId -SnapshotPath $snapshotPath -ReadSnapshot {param($path) ReadCareSnapshot $path}
-   WriteCareWallClockPlan $careWallClockRun.plan -RestorePanel:$RestorePanel -Preparation
-   if($careWallClockRun.plan.status -eq 'NOT_RUN'){exit 0}
- }
  # Read readiness without moving the window; unknown host evidence is NOT_RUN.
  SetCareWallClockBudget
+ Write-NotchCarePlanRecord $careWallClockRun.plan $carePlanPath -Preparation
+ if($careWallClockRun.plan.status -eq 'NOT_RUN'){
+   Write-Output "NOT_RUN NotchCare -UseWallClock: $($careWallClockRun.plan.reason) Next run: $($careWallClockRun.plan.nextRunAt)"
+   exit 0
+ }
 }elseif($Phase -eq 'NotchCare'){
  $snapshotPath=Join-Path $out ('care-readiness-'+[guid]::NewGuid().ToString('N')+'.json')
  try{
@@ -133,23 +128,27 @@ if($Phase -eq 'NotchCare' -and $UseWallClock){
    exit 0
  }
 }
-$null=[Probe]::SetThreadDpiAwarenessContext([IntPtr](-4))
-if($Phase -eq 'NotchCare'){Ui care-ready}
-elseif($Phase -ne 'RestoreEdge'){Ui ready}
-$end=(Get-Date).AddSeconds(20)
-do {
- if($Phase -eq 'NotchCare'){
-   $careProcess.Refresh()
-   if($careProcess.HasExited){throw 'The selected NotchCare process exited'}
-   $proc=$careProcess
- }else{
-   $proc=Get-Process -Name yunqi-sidebar -ErrorAction SilentlyContinue | Where-Object Path -eq $exe
- }
- if(!$proc -or !$proc.MainWindowHandle.ToInt64()){ Start-Sleep -Milliseconds 100 }
-}while((!$proc -or !$proc.MainWindowHandle.ToInt64()) -and (Get-Date) -lt $end)
-$hwnd=$proc.MainWindowHandle
-$work=[Probe]::Work()
-$dpi=[Probe]::GetDpiForWindow($hwnd)
+$selectGeometryWindow={
+ $null=[Probe]::SetThreadDpiAwarenessContext([IntPtr](-4))
+ $end=(Get-Date).AddSeconds(20)
+ do {
+  if($Phase -eq 'NotchCare'){
+    $careProcess.Refresh()
+    if($careProcess.HasExited){throw 'The selected NotchCare process exited'}
+    $proc=$careProcess
+  }else{
+    $proc=Get-Process -Name yunqi-sidebar -ErrorAction SilentlyContinue | Where-Object Path -eq $exe
+  }
+  if(!$proc -or !$proc.MainWindowHandle.ToInt64()){ Start-Sleep -Milliseconds 100 }
+ }while((!$proc -or !$proc.MainWindowHandle.ToInt64()) -and (Get-Date) -lt $end)
+ $hwnd=$proc.MainWindowHandle
+ $work=[Probe]::Work()
+ $dpi=[Probe]::GetDpiForWindow($hwnd)
+}
+if($Phase -ne 'NotchCare'){
+ if($Phase -ne 'RestoreEdge'){Ui ready}
+ . $selectGeometryWindow
+}
 function Px([double]$dip){[int][Math]::Round($dip*$dpi/96)}
 function Bounds { [Probe]::Bounds($hwnd) }
 function Require([bool]$ok,[string]$message){if(!$ok){throw $message};Write-Output "PASS $message"}
@@ -282,7 +281,7 @@ function RequirePassThrough([InputBackdrop]$back,[int]$x,[int]$y,[string]$label)
  }
  Require $passed "$label delivered the marked physical down/up pair to the requested point on the backdrop"
 }
-if($Phase -eq 'Notch'){
+function TestNativeNotch {
  $panel=Bounds
  $screen=[Windows.Forms.Screen]::FromHandle($hwnd).Bounds
  $center=$screen.Left+[int]($screen.Width/2)
@@ -368,6 +367,9 @@ if($Phase -eq 'Notch'){
  }
  $r=Bounds
  Require ($r.L -eq $panel.L -and $r.T -eq $panel.T -and $r.W -eq $panel.W -and $r.H -eq $panel.H) 'restored original panel bounds'
+}
+if($Phase -eq 'Notch'){
+ try{Ui begin-run; TestNativeNotch}finally{InvokeCareUi end-run '' 5000}
  exit
 }
 if($Phase -eq 'Upgrade'){
@@ -376,110 +378,7 @@ if($Phase -eq 'Upgrade'){
 }
 if($Phase -eq 'NotchCare'){
  . (Join-Path $PSScriptRoot 'notch-care-geometry.ps1')
- $panel=Bounds
- $screen=[Windows.Forms.Screen]::FromHandle($hwnd).Bounds
- $center=$screen.Left+[int]($screen.Width/2)
- $evidence=(Resolve-Path -LiteralPath $out).Path
- if(!$UseWallClock){
-   $clock=(Resolve-Path -LiteralPath $env:YUNQI_TEST_CARE_CLOCK).Path
-   if([IO.Path]::GetDirectoryName($clock) -ne $evidence -or [IO.Path]::GetFileName($clock) -ne 'care-clock.txt'){
-     throw 'The isolated care clock must be care-clock.txt in YUNQI_TEST_EVIDENCE'
-   }
- }
- $back=New-Object InputBackdrop
- $back.FormBorderStyle='None'
- $back.StartPosition='Manual'
- $back.ShowInTaskbar=$false
- $back.BackColor=$brightBg
- $back.Bounds=[Drawing.Rectangle]::new($center-(Px 250),$screen.Top,(Px 500),(Px 110))
- function SetCareClock([string]$time){
-   $epoch=[DateTimeOffset]::Parse($time).ToUnixTimeMilliseconds()
-   [IO.File]::WriteAllText($clock,[string]$epoch)
- }
- $collapsedForCare=$false
- $setupFailure=$null
- $phaseError=$null
- try {
-   Ui standard-motion
-   MovePointer ($center+(Px 230)) ($screen.Top+(Px 110))
-   Ui collapse
-   $collapsedForCare=$true
-   RequireNotch compact
-   $canvas=Bounds
-   $back.Show()
-   [Windows.Forms.Application]::DoEvents()
-   [Probe]::PlaceBeneath($back.Handle,$hwnd)
-   $windowWatchRun.viewportPending=$true
-   Ui watch-viewport
-   RequirePassThrough $back $center ($canvas.T+(Px 70)) 'initial care backdrop receives real clicks'
-   # Activating a topmost backdrop raises it. Put it back beneath the notch
-   # without changing the foreground owner before sampling the presentation.
-   [Probe]::PlaceBeneath($back.Handle,$hwnd)
-   Require ([Probe]::Hit($center,$canvas.T+(Px 4)) -eq $hwnd) 'the starting notch is above the backdrop'
-   $foreground=[Probe]::GetForegroundWindow()
-   # NativeCareFrames rechecks readiness after setup, before sampling can begin.
-   NativeCareFrames '2026-12-04T11:03:00+08:00'
-   if($UseWallClock -and $careWallClockRun.plan.status -eq 'NOT_RUN'){exit 0}
-   Ui care-settled
-   Require ([Probe]::GetForegroundWindow() -eq $foreground) 'automatic care does not activate the notch'
-   Require ([Probe]::Hit($center+(Px 140),$canvas.T+(Px 18)) -eq $hwnd) 'the widened black body participates in hit testing'
-   $bmp=[Drawing.Bitmap]::new($canvas.W,(Px 46))
-   $graphics=[Drawing.Graphics]::FromImage($bmp)
-   try {
-     $graphics.CopyFromScreen($canvas.L,$canvas.T,0,0,$bmp.Size)
-     $bmp.Save((Join-Path $out 'care-reading.png'))
-   }finally{$graphics.Dispose();$bmp.Dispose()}
-   $shadow=[Probe]::Shadow($proc.Id)
-   Require ($shadow -eq [IntPtr]::Zero -or ![Probe]::IsWindowVisible($shadow)) 'care has no visible native shadow'
-   Start-Sleep -Seconds 7
-   Ui care-settled
-   Require $true 'hover holds care beyond the automatic reading time'
-   RequirePassThrough $back $center ($canvas.T+(Px 44)) 'transparent area beneath the care body passes real clicks'
-   [Probe]::PlaceBeneath($back.Handle,$hwnd)
-   MovePointer $center ($canvas.T+(Px 88))
-   RequireNotch compact
-   RequirePassThrough $back ($center+(Px 140)) ($canvas.T+(Px 18)) 'widened sides release hit testing after care'
-
-   if($UseWallClock){
-     Ui check-viewport
-     $windowWatchRun.viewportPending=$false
-     Ui expand
-     exit
-   }
-   [Probe]::PlaceBeneath($back.Handle,$hwnd)
-   SetCareClock '2026-12-04T13:03:00+08:00'
-   # The preceding click left the pointer inside the future widened row.
-   Start-Sleep -Milliseconds 16000
-   RequireNotch compact
-   Require $true 'care waits while the pointer occupies the future widened row'
-   MovePointer $center ($canvas.T+(Px 88))
-   Ui care-settled
-   Ui check-viewport
-   $windowWatchRun.viewportPending=$false
-   $ear=$center+(Px 188)
-   Require ([Probe]::Hit($ear,$canvas.T+(Px 1)) -eq $hwnd) 'the visible care ear receives input'
-   Require ([Probe]::ClickWindow($hwnd,$ear,($canvas.T+(Px 1)))) 'the care ear still owns the click point'
-   Ui restored
-   $restored=Bounds
-   Require ($restored.L -eq $panel.L -and $restored.T -eq $panel.T -and $restored.W -eq $panel.W -and $restored.H -eq $panel.H) 'care activation restores the original panel bounds'
- }catch{
-   $phaseError=$_.Exception.Message
-   if($UseWallClock -and $collapsedForCare -and $careWallClockRun.plan.status -eq 'RUN' -and !$careWallClockRun.plan.firstSampleAt){
-     $setupFailure=New-NotchCareCaptureFailure $careWallClockRun.plan $_.Exception
-     $careWallClockRun.plan=$setupFailure
-     Write-NotchCarePendingCleanup $setupFailure $carePlanPath
-   }
-   throw
- }finally{
-   $release={
-     try{if($windowWatchRun.viewportPending){InvokeCareUi care-unwatch '' 5000}}finally{try{$back.Close()}finally{$back.Dispose()}}
-   }
-   if($setupFailure){
-     WriteCareWallClockPlan $setupFailure -RestorePanel -Cleanup $release -VerificationError $phaseError
-   }else{
-     try{& $release}catch{if($phaseError){throw "$phaseError | final cleanup FAIL. $($_.Exception.Message)"};throw}
-   }
- }
+ Invoke-NotchCareRun { Invoke-NotchCarePhase }
  exit
 }
 if($Phase -eq 'Default'){

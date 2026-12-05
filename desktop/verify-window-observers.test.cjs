@@ -27,17 +27,29 @@ function retainedPage() {
     return vm.runInContext('(' + fn.toString() + ')(' + (handle ? 'window, ' : '') + 'argument)', context);
   };
   const region = { waitFor: async () => {} };
+  const viewHandle = () => ({
+    evaluate(fn, arg) {
+      const result = evaluate(fn, arg, true);
+      if (arg?.action === 'begin' && result?.busy) host.onBusy?.();
+      return result;
+    },
+    dispose: async () => {},
+  });
   const page = {
     evaluate: (fn, arg) => evaluate(fn, arg, false),
-    evaluateHandle: async () => ({ evaluate: (fn, arg) => evaluate(fn, arg, true), dispose: async () => {} }),
+    evaluateHandle: async () => viewHandle(),
+    getByRole: () => ({ ...region, elementHandle: async () => ({
+      evaluateHandle: async () => viewHandle(), click: () => host.click(), dispose: async () => {},
+    }) }),
     locator: () => ({ ...region, getAttribute: async () => 'expanded', getByRole: () => region }),
   };
-  const command = (op, run) => runWindowCheck([op, '--care-owner-pid=42', '--watch-run=' + run], (_op, visit) => visit(page));
+  const commandArgs = args => runWindowCheck(args, (_op, visit) => visit(page));
+  const command = (op, run) => commandArgs([op, '--care-owner-pid=42', '--watch-run=' + run]);
   return {
-    host, context, command,
+    host, context, command, commandArgs,
     count: () => [...listeners.values()].reduce((sum, handlers) => sum + handlers.size, 0),
     event(name) { for (const fn of listeners.get(name)?.keys() ?? []) fn({ type: name, target: { tagName: 'BUTTON' } }); },
-    async install(run) { await command('watch-viewport', run); await command('care-watch', run); },
+    async install(run) { await command('begin-run', run); await command('watch-viewport', run); await command('care-watch', run); },
   };
 }
 
@@ -69,21 +81,61 @@ test('only a verified returning owner can retire an abandoned run, and delayed d
   await view.install('old');
   const oldLog = view.context.nativeCareInput;
   view.host.pid = 99;
-  for (const [op, run] of [['care-unwatch','old'], ['care-ready','new'], ['watch-viewport','new']]) {
+  for (const [op, run] of [['care-unwatch','old'], ['begin-run','new'], ['care-ready','new'], ['watch-viewport','new']]) {
     await assert.rejects(view.command(op, run), { exitCode: 86 });
     assert.equal(view.count(), 9);
     assert.equal(view.context.nativeCareInput, oldLog);
   }
   view.host.pid = 42;
+  await view.command('begin-run', 'new');
   await view.command('care-ready', 'new');
   assert.equal(view.count(), 0);
   await view.install('new');
+  await assert.rejects(view.commandArgs(['expand']), {exitCode: 86});
+  await assert.rejects(view.commandArgs(['expand','--care-owner-pid=42']), /run ID/);
+  await assert.rejects(view.commandArgs(['expand','--watch-run=new']), /process ID/);
   await view.command('care-unwatch', 'old');
+  for (const op of ['watch-viewport','care-watch','expand','collapse','standard-motion','care-ready','check-viewport','begin-run']) {
+    await assert.rejects(view.command(op, 'old'), {exitCode: 86});
+  }
   assert.equal(view.count(), 9);
   view.event('pointermove');
   assert.equal(oldLog.length, 0);
   assert.equal(view.context.nativeCareInput.length, 1);
   await view.command('check-viewport', 'new');
+  await view.command('end-run', 'new');
+  await assert.rejects(view.command('begin-run','new'), {exitCode: 86});
+  await assert.rejects(view.command('watch-viewport','old'), {exitCode: 86});
+  await assert.rejects(view.command('expand','new'), {exitCode: 86});
+  assert.equal(view.count(), 0);
+});
+
+test('takeover waits for a dispatched click, and a superseded connection cannot dispatch another', async () => {
+  const view = retainedPage();
+  await view.install('first');
+  const entered = Promise.withResolvers(), resume = Promise.withResolvers(), contended = Promise.withResolvers();
+  const actions = [];
+  view.host.onBusy = contended.resolve;
+  view.host.click = async () => {
+    entered.resolve();
+    await resume.promise;
+    actions.push(view.context.__yunqiCareWatch.runId);
+    view.event('focusin');
+  };
+  const oldLog = view.context.nativeCareInput;
+  const click = view.command('collapse','first');
+  await entered.promise;
+  const begin = view.command('begin-run','second');
+  try {
+    await contended.promise;
+    assert.equal(view.context.nativeCareInput, oldLog);
+  } finally { resume.resolve(); }
+  await Promise.all([click.catch(error => assert.equal(error.exitCode, 86)), begin]);
+  await view.install('second');
+  await assert.rejects(view.command('collapse','first'), {exitCode: 86});
+  assert.deepEqual(actions, ['first']);
+  assert.deepEqual([oldLog.length, view.context.nativeCareInput.length], [1, 0]);
+  await view.command('end-run','second');
   assert.equal(view.count(), 0);
 });
 
@@ -110,7 +162,20 @@ test('a pre-upgrade page with unremovable anonymous callbacks cannot certify a c
   view.host.pid = 99;
   await assert.rejects(view.command('care-ready', 'replacement'), { exitCode: 86 });
   view.host.pid = 42;
+  await assert.rejects(view.command('begin-run', 'replacement'), /Legacy verification listeners/);
   await assert.rejects(view.command('care-ready', 'replacement'), /Legacy verification listeners/);
   assert.equal(view.context.nativeCareInput, legacy);
   assert.equal(view.count(), 0);
+});
+
+test('standalone controls work on an idle page and cannot bypass an active run', async () => {
+  const view = retainedPage();
+  let clicks = 0;
+  view.host.click = async () => { clicks++; };
+  await view.commandArgs(['collapse']);
+  await view.install('owned');
+  await assert.rejects(view.commandArgs(['collapse']), {exitCode: 86});
+  await view.command('end-run','owned');
+  await view.commandArgs(['collapse']);
+  assert.equal(clicks, 2);
 });

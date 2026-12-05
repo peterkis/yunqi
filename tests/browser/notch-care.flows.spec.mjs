@@ -92,6 +92,7 @@ test('a later care acceptance run reopens the same collapsed workbench only afte
   await loadCurrent(page);
   const check = await careVerifier(page);
   const panelChanges = () => page.evaluate(() => window.testNotchCare.state.panelChanges);
+  await check('begin-run');
   await check('care-ready');
   expect(await panelChanges()).toEqual([]);
   await check('collapse');
@@ -100,7 +101,7 @@ test('a later care acceptance run reopens the same collapsed workbench only afte
 
   // The first attempt loses its page after collapse. Cleanup must also refuse it.
   await page.evaluate(() => { window.testNotchCare.state.owner = 99; });
-  for (const op of ['care-watch', 'expand', 'care-ready']) {
+  for (const op of ['care-watch', 'expand', 'care-ready', 'begin-run']) {
     await expect(check(op)).rejects.toMatchObject({ exitCode: 86 });
   }
   await expect(notch).toHaveAttribute('data-state', 'compact');
@@ -109,12 +110,13 @@ test('a later care acceptance run reopens the same collapsed workbench only afte
 
   // The next attempt uses the same retained panel and can prepare its own watcher.
   await page.evaluate(() => { window.testNotchCare.state.owner = 42; });
-  await check('care-ready');
+  await check('begin-run', 'next');
+  await check('care-ready', 'next');
   await expect(page.getByRole('region', { name: '当步运', exact: true })).toBeVisible();
-  await check('care-ready');
+  await check('care-ready', 'next');
   expect(await panelChanges()).toEqual([true, false]);
-  await check('collapse');
-  await check('care-watch');
+  await check('collapse', 'next');
+  await check('care-watch', 'next');
   expect(await page.evaluate(() => Array.isArray(window.nativeCareInput))).toBe(true);
   expect(await panelChanges()).toEqual([true, false, true]);
 });
@@ -123,6 +125,7 @@ test('care readiness rechecks the owner between notch activations and propagates
   await loadCurrent(page);
   const check = await careVerifier(page);
   const notch = await collapse(page);
+  await check('begin-run');
   await notch.evaluate(button => button.addEventListener('click', () => {
     window.testNotchCare.state.owner = 99;
   }, { once: true }));
@@ -144,6 +147,7 @@ test('care readiness rechecks the owner between notch activations and propagates
 test('observer cleanup on a retained page is bound to its owner and run', async ({ page }) => {
   await loadCurrent(page);
   const check = await careVerifier(page);
+  await check('begin-run', 'first');
   await check('watch-viewport', 'first');
   await check('care-watch', 'first');
   const firstLog = await page.evaluateHandle(() => window.nativeCareInput);
@@ -152,6 +156,7 @@ test('observer cleanup on a retained page is bound to its owner and run', async 
     await expect(check('care-unwatch', 'first')).rejects.toMatchObject({ exitCode: 86 });
     expect(await firstLog.evaluate(log => log === window.nativeCareInput)).toBe(true);
     await page.evaluate(() => { window.testNotchCare.state.owner = 42; });
+    await check('begin-run', 'second');
     await check('care-ready', 'second');
     await check('watch-viewport', 'second');
     await check('care-watch', 'second');
@@ -167,6 +172,59 @@ test('observer cleanup on a retained page is bound to its owner and run', async 
     expect(await page.evaluate(() => window.nativeCareInput)).toBeUndefined();
   } finally { await firstLog.dispose(); }
 });
+
+for (const delayedButton of ['速览运气通', '展开运气通']) {
+  test(`a superseded restore waiting for ${delayedButton} cannot operate the next run`, async ({ page }) => {
+    await loadCurrent(page);
+    const check = await careVerifier(page);
+    await check('begin-run', 'old');
+    await check('collapse', 'old');
+    await page.mouse.move(10, 300);
+    const waiting = Promise.withResolvers();
+    const resume = Promise.withResolvers();
+    // Pause the old connection's actionability wait. All DOM and keyboard actions use the real page.
+    const oldPage = {
+      evaluateHandle: (...args) => page.evaluateHandle(...args),
+      locator: (...args) => page.locator(...args),
+      getByRole(role, options) {
+        const button = page.getByRole(role, options);
+        if (!options.name.test?.(delayedButton)) return button;
+        return new Proxy(button, { get(target, key) {
+          if (key === 'waitFor') return async () => {
+            await target.waitFor();
+            waiting.resolve();
+            await resume.promise;
+          };
+          return Reflect.get(target, key);
+        } });
+      },
+    };
+    const old = geometry.runWindowCheck(['expand','--care-owner-pid=42','--watch-run=old'], (_op, visit) => visit(oldPage));
+    const rejected = expect(old).rejects.toMatchObject({exitCode: 86});
+    try {
+      await waiting.promise;
+      await check('begin-run', 'new');
+      await check('watch-viewport', 'new');
+      await check('care-watch', 'new');
+      const snapshot = () => page.evaluate(() => ({
+        panel: [...window.testNotchCare.state.panelChanges],
+        state: document.querySelector('.yqt-notch')?.dataset.state,
+        events: [...window.nativeCareInput],
+      }));
+      const before = await snapshot();
+      resume.resolve();
+      await rejected;
+      for (const op of ['expand','watch-viewport','care-watch','collapse','standard-motion','begin-run']) {
+        await expect(check(op, 'old')).rejects.toMatchObject({exitCode: 86});
+      }
+      await check('end-run', 'old');
+      expect(await snapshot()).toEqual(before);
+      await check('check-viewport', 'new');
+      await check('end-run', 'new');
+      expect(await page.evaluate(() => window.nativeCareInput)).toBeUndefined();
+    } finally { resume.resolve(); }
+  });
+}
 
 test('a native care offer keeps the notch 36px high until it returns to the original summary', async ({ page, motionMode }, testInfo) => {
   await page.clock.install();

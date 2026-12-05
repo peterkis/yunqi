@@ -160,5 +160,7 @@ Write-Output "$passed native region-read assertions passed."
 & (Join-Path $PSScriptRoot 'window-backdrop-click.tests.ps1')
 & powershell.exe -NoProfile -File (Join-Path $PSScriptRoot 'notch-care-frame-cleanup.tests.ps1')
 if($LASTEXITCODE){throw 'Native first-frame cleanup regressions failed'}
+& powershell.exe -NoProfile -File (Join-Path $PSScriptRoot 'notch-care-phase.tests.ps1')
+if($LASTEXITCODE){throw 'NotchCare phase finalization regressions failed'}
 & node.exe --test (Join-Path $PSScriptRoot 'verify-window-geometry.test.cjs') (Join-Path $PSScriptRoot 'verify-window-observers.test.cjs')
 if($LASTEXITCODE){throw 'Native terminal-evidence protocol tests failed'}

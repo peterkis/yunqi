@@ -1,6 +1,7 @@
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'notch-care-wall-clock.ps1')
 . (Join-Path $PSScriptRoot 'notch-care-frames.ps1')
+. (Join-Path $PSScriptRoot 'notch-care-phase.ps1')
 . (Join-Path $PSScriptRoot 'notch-care-geometry.ps1')
 Add-Type -AssemblyName System.Drawing
 # This child has no input API. The production sampler gets a timestamped region and an owned watcher double.
@@ -24,12 +25,11 @@ $preparedAt=[DateTimeOffset]::Parse('2026-12-06T13:01:56+08:00')
 $cutoff=[DateTimeOffset]::Parse('2026-12-06T13:08:05+08:00').ToUnixTimeMilliseconds()
 function Px($dip){$dip}
 function Require($ok,$message){if(!$ok){throw $message}}
-function SetCareWallClockBudget([switch]$RestorePanel){
+function SetCareWallClockBudget {
  Update-NotchCareWallClockPreparation -Run $careWallClockRun -ProcessId 42 -SnapshotPath 'fixture-owner.json' -ReadTime {$preparedAt} -ReadSnapshot {
   @{processId=42;clockSource='system';enabledHour='2026-12-06T12';currentSlot=@{id='2026-12-06T13';claimed=$false};
     claimed=$false;frame=@{epoch=7;commit=$true;settledCompact=$true}}
  }
- WriteCareWallClockPlan $careWallClockRun.plan -Preparation -RestorePanel:$RestorePanel
 }
 function DiskPlan {Get-Content -Raw -Encoding UTF8 -LiteralPath $carePlanPath | ConvertFrom-Json}
 function CheckPending {
@@ -55,7 +55,7 @@ function Start-Process {
 }
 function InvokeCareUi($op,$path,$limit){
  if($op -eq 'care-watch'){return}
- if($op -in @('care-unwatch','care-unwatch-input')){CheckPending; $state.releases++;return}
+ if($op -eq 'care-unwatch'){CheckPending; $state.releases++;return}
  if($op -ne 'expand'){throw "Unexpected WebView action $op"}
  $state.ownerChecks++
  $during=DiskPlan
@@ -80,7 +80,7 @@ foreach($case in @(
  $time,$timeout,$reportedPid,$restoreFails,$fault=$case
  $out=(New-Item -ItemType Directory -Force -Path (Join-Path $root ([guid]::NewGuid().ToString('N')))).FullName
  $carePlanPath=Join-Path $out 'care-wall-clock-plan.json'; $careWallClockRun=@{}
- $windowWatchRun=@{id=[guid]::NewGuid().ToString('N');viewportPending=$true}
+ $windowWatchRun=@{id=[guid]::NewGuid().ToString('N');observers=$true;mayHaveChanged=$true}
  [Probe]::At=[DateTimeOffset]::Parse("2026-12-06T$time+08:00")
  [Probe]::Fault=$fault
  $sampleStatus=if($fault){'FAIL'}elseif($time -eq '13:01:59.999'){'RUN'}else{'NOT_RUN'}
@@ -88,8 +88,9 @@ foreach($case in @(
  $restoreStatus=if($reportedPid -ne 42){'NOT_RUN'}elseif($restoreFails){'FAIL'}else{'PASS'}
  $state=@{waits=[Collections.Generic.List[int]]::new();kills=0;disposals=0;sawSample=$false;ownerChecks=0;windowActions=0;releases=0}
  SetCareWallClockBudget
+ Write-NotchCarePlanRecord $careWallClockRun.plan $carePlanPath -Preparation
  $failure=$null
- try{NativeCareFrames '2026-12-06T13:03:00+08:00'}catch{$failure=$_.Exception.Message}
+ try{Invoke-NotchCareRun {NativeCareFrames '2026-12-06T13:03:00+08:00'}}catch{$failure=$_.Exception.Message}
  $r=DiskPlan
  $mustFail=$timeout -or $restoreFails -or $sampleStatus -in @('RUN','FAIL')
  $grace=if($sampleStatus -eq 'RUN'){2000}else{0}
@@ -101,7 +102,7 @@ foreach($case in @(
     $state.kills -ne [int]$timeout -or $state.disposals -ne [int]$started -or $state.releases -ne 1 -or
     ($started -and $state.waits[0] -ne $grace) -or (!$started -and $state.waits.Count -ne 0) -or
     ($timeout -and ($state.waits.Count -ne 2 -or $state.waits[1] -ne 2000 -or $r.cleanupError -notmatch 'did not exit')) -or
-    $windowWatchRun.viewportPending -or $state.ownerChecks -ne 1 -or $state.windowActions -ne [int]($reportedPid -eq 42) -or [bool]$failure -ne $mustFail -or
+    $windowWatchRun.observers -or $state.ownerChecks -ne 1 -or $state.windowActions -ne [int]($reportedPid -eq 42) -or [bool]$failure -ne $mustFail -or
     ($reportedPid -ne 42 -and $r.restoreError -notmatch 'PID 99') -or ($restoreFails -and $r.restoreError -notmatch 'timed out') -or
     ($sampleStatus -eq 'RUN' -and $r.verificationError -notmatch 'geometry failed')){
    throw "Unexpected frame finalization ($time, watcher timeout=$timeout, PID=$reportedPid, $failure). Evidence: $out"

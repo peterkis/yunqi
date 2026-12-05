@@ -1,6 +1,7 @@
 // Drive ordinary UI actions against the installed WebView, for the native Windows test.
 const { readFileSync, writeFileSync, renameSync } = require('node:fs');
 const {setTimeout:delay} = require('node:timers/promises');
+const {randomUUID} = require('node:crypto');
 const SNAPSHOT_TIMEOUT_MS = 2500;
 async function waitForNotch(page, state) {
   await page.waitForFunction(expected => {
@@ -16,49 +17,93 @@ async function waitForNotch(page, state) {
 }
 
 // The CLI reconnects for each command. Keep the callbacks with their run on the retained page.
-async function updateWindowWatch(page, action, ownerPid = null, runId = null) {
-  // Both the bounded PID read and the mutation use the same execution context, even across navigation.
-  const view = await page.evaluateHandle(() => window);
-  try {
-    if (ownerPid !== null) await assertCarePageOwner(view, ownerPid);
-    return await view.evaluate(changeWindowWatch, { action, ownerPid, runId });
-  } finally { await view.dispose(); }
+const dispatches = new Set();
+function dispatchHasEnded({id, pid}) {
+  if (pid === process.pid) return !dispatches.has(id);
+  try { process.kill(pid, 0); return false; } catch (error) { return error.code === 'ESRCH'; }
 }
 
-function changeWindowWatch(view, { action, ownerPid, runId }) {
+async function changeOwnedView(view, action, ownerPid, runId, dispatch) {
+  // Untagged legacy commands can drive an idle document only.
+  const standalone = ownerPid === undefined && runId === null;
+  if (ownerPid != null || (runId && ownerPid === undefined)) requireCareOwnerId(ownerPid);
+  if (!standalone && !runId) throw Error('An explicit window verification run ID is required');
+  const deadline = deadlineAfter(SNAPSHOT_TIMEOUT_MS);
+  let abandoned;
+  for (;;) {
+    if (ownerPid != null) await assertCarePageOwner(view, ownerPid);
+    const reply = await view.evaluate(changeWindowWatch, { action, ownerPid, runId, dispatch, abandoned, standalone });
+    if (reply?.stale) throw new CarePageOwnerMismatch(`The verification run ${runId} no longer owns this page.`);
+    if (!reply?.busy) return reply;
+    if (performance.now() >= deadline) throw Error('A window action is still in flight on the verified page');
+    // A killed CLI cannot release its dispatch. Reclaim only that exact command after proving it ended.
+    if (dispatchHasEnded(reply.busy)) abandoned = reply.busy.id;
+    else await delay(20);
+  }
+}
+
+async function updateWindowWatch(page, action, ownerPid, runId) {
+  const view = await page.evaluateHandle(() => window);
+  try { return await changeOwnedView(view, action, ownerPid, runId); }
+  finally { await view.dispose(); }
+}
+
+function changeWindowWatch(view, { action, ownerPid, runId, dispatch, abandoned, standalone }) {
   const key = ownerPid === null ? '__yunqiViewportWatch' : '__yunqiCareWatch';
   let watch = view[key];
-  if (watch && watch.ownerPid !== ownerPid) throw Error('The retained observers belong to a different native process');
+  if (watch?.runId && watch.ownerPid !== ownerPid) return { stale: true };
   if (typeof view.finishNotchViewportCheck === 'function' ||
       (ownerPid !== null && !watch && Array.isArray(view.nativeCareInput)))
     throw Error('Legacy verification listeners have no per-run disposal handles. Use a fresh isolated test page.');
-  function dispose() {
+  function stopListeners() {
     if (!watch) return;
     watch.stopInput?.();
     watch.viewport?.stop();
-    delete view[key];
-    watch = null;
+    delete watch.viewport;
   }
-
-  const replacePrevious = watch && (watch.runId === null || (runId !== null && watch.runId !== runId));
+  if (standalone && !watch) {
+    if (action === 'assert') return;
+    if (action === 'acquire') watch = view[key] = {runId: null};
+  }
+  const mine = watch?.runId === runId;
+  if (action === 'begin' && watch?.retired?.has(runId)) return { stale: true };
+  if (action === 'release') {
+    if (mine && watch.dispatch?.id === dispatch.id) delete watch.dispatch;
+    return;
+  }
+  if (!mine && ['end','stop','stop-input'].includes(action)) return;
+  if (!mine && action !== 'begin') return { stale: true };
+  if (watch?.dispatch) {
+    if (watch.dispatch.id !== abandoned) return { busy: watch.dispatch };
+    delete watch.dispatch;
+  }
   if (action === 'begin') {
-    if (replacePrevious) dispose();
+    if (!mine) {
+      // Only IDs are retained, never prior callbacks, DOM nodes or event logs.
+      const retired = watch?.retired ?? new Set();
+      if (watch?.runId) retired.add(watch.runId);
+      stopListeners();
+      view[key] = {ownerPid, runId, retired};
+    }
+    return;
+  }
+  if (action === 'assert') return;
+  if (action === 'acquire') { watch.dispatch = dispatch; return; }
+  if (action === 'end') {
+    stopListeners();
+    (watch.retired ??= new Set()).add(runId);
+    watch.runId = null;
     return;
   }
   if (action === 'stop' || action === 'stop-input') {
-    // A delayed finally from an older run must leave the current observation intact.
-    if (!watch || watch.runId !== runId) return;
-    if (action === 'stop-input' && watch.viewport) watch.stopInput?.();
-    else dispose();
+    if (action === 'stop-input') watch.stopInput?.();
+    else stopListeners();
     return;
   }
   if (action === 'check') {
     if (!watch?.viewport || watch.runId !== runId) throw Error('No viewport observation for this run');
-    try { return watch.viewport.result(); } finally { dispose(); }
+    try { return watch.viewport.result(); } finally { stopListeners(); }
   }
-  if (action === 'viewport' && replacePrevious) dispose();
-  if (watch && watch.runId !== runId) throw Error('Begin the new verification run before installing observers');
-  if (!watch) watch = view[key] = { ownerPid, runId };
 
   try {
     if (action === 'viewport') {
@@ -74,8 +119,7 @@ function changeWindowWatch(view, { action, ownerPid, runId }) {
       };
       view.addEventListener('resize', onResize);
     } else if (action === 'input') {
-      if (runId !== null && watch.stopInput) return;
-      watch.stopInput?.();
+      if (watch.stopInput) return;
       const log = [];
       const names = ['pointerenter','pointermove','pointerleave','focusin','focusout','blur','resize','visibilitychange'];
       const record = event => {
@@ -92,11 +136,12 @@ function changeWindowWatch(view, { action, ownerPid, runId }) {
       view.nativeCareInput = log;
       for (const name of names) view.addEventListener(name, record, true);
     }
-  } catch (error) { dispose(); throw error; }
+  } catch (error) { stopListeners(); throw error; }
 }
 
-const watchNotchViewport = (page, runId = null) => updateWindowWatch(page, 'viewport', null, runId);
-const stopNotchViewport = (page, runId = null) => updateWindowWatch(page, 'stop', null, runId);
+const beginNotchViewport = (page, runId) => updateWindowWatch(page, 'begin', null, runId);
+const watchNotchViewport = (page, runId) => updateWindowWatch(page, 'viewport', null, runId);
+const stopNotchViewport = (page, runId) => updateWindowWatch(page, 'end', null, runId);
 
 async function checkNotchViewport(page, runId = null, ownerPid = null) {
   const changed = await updateWindowWatch(page, 'check', ownerPid, runId);
@@ -228,27 +273,50 @@ async function assertCarePageOwner(page, expectedProcessId, read = readCareSnaps
   return snapshot;
 }
 
-async function expandNotch(page, ownerPid) {
-  async function activate(button) {
-    await button.waitFor();
-    if (ownerPid !== undefined) await assertCarePageOwner(page, ownerPid);
-    await button.press('Enter');
+// Wait outside the dispatch so another run can take over a stalled wait. Reserve the
+// exact control's document only while Playwright sends the real click or Enter.
+async function activateControl(control, ownerPid, runId, keyboard = false) {
+  await control.waitFor();
+  const element = await control.elementHandle();
+  try {
+    const view = await element.evaluateHandle(node => node.ownerDocument.defaultView);
+    const dispatch = {id: randomUUID(), pid: process.pid};
+    try {
+      dispatches.add(dispatch.id);
+      await changeOwnedView(view, 'acquire', ownerPid, runId, dispatch);
+      try { if (keyboard) await element.press('Enter'); else await element.click(); }
+      finally { await changeOwnedView(view, 'release', ownerPid, runId, dispatch); }
+    } finally { dispatches.delete(dispatch.id); await view.dispose(); }
+  } finally { await element.dispose(); }
+}
+
+async function expandNotch(page, ownerPid, runId) {
+  const expanded = page.getByRole('button', { name: '收起为贴顶刘海', exact: true });
+  if (ownerPid !== undefined) {
+    const settled = page.locator('.panel-viewport:is([data-panel-phase="expanded"], [data-panel-phase="collapsed"])');
+    await settled.waitFor();
+    if (await settled.getAttribute('data-panel-phase') === 'expanded') {
+      await expanded.waitFor();
+      await updateWindowWatch(page, 'assert', ownerPid, runId);
+      return;
+    }
   }
   const compact = page.getByRole('button', { name: /^速览运气通/ });
-  if (await compact.isVisible()) await activate(compact);
-  await activate(page.getByRole('button', { name: /^展开运气通/ }));
-  await page.getByRole('button', { name: '收起为贴顶刘海', exact: true }).waitFor();
+  if (await compact.isVisible()) await activateControl(compact, ownerPid, runId, true);
+  await activateControl(page.getByRole('button', { name: /^展开运气通/ }), ownerPid, runId, true);
+  await expanded.waitFor();
+  if (ownerPid !== undefined) await page.locator('.panel-viewport[data-panel-phase="expanded"]').waitFor();
 }
 
 async function waitForCarePanelReady(page, ownerPid, runId) {
   requireCareOwnerId(ownerPid);
-  await updateWindowWatch(page, 'begin', ownerPid, runId);
+  await updateWindowWatch(page, 'assert', ownerPid, runId);
   // A previous attempt can lose its endpoint after collapse. Let any ongoing transition finish first.
   const settled = page.locator('.panel-viewport:is([data-panel-phase="expanded"], [data-panel-phase="collapsed"])');
   await settled.waitFor();
-  if (await settled.getAttribute('data-panel-phase') === 'collapsed') await expandNotch(page, ownerPid);
+  if (await settled.getAttribute('data-panel-phase') === 'collapsed') await expandNotch(page, ownerPid, runId);
   await page.locator('.panel-viewport[data-panel-phase="expanded"]').getByRole('region', { name: '当步运', exact: true }).waitFor();
-  await assertCarePageOwner(page, ownerPid);
+  await updateWindowWatch(page, 'assert', ownerPid, runId);
 }
 
 // waitForFunction treats an async predicate's Promise as truthy before it resolves.
@@ -284,13 +352,13 @@ function writeSnapshot(path, snapshot) {
   renameSync(path + '.partial', path);
 }
 
-module.exports = { waitForNotch, watchNotchViewport, checkNotchViewport, stopNotchViewport, readSettledCare, readCareSnapshot, assertCarePageOwner, runWindowCheck, confirmSettledCare, captureSettledCare };
+module.exports = { waitForNotch, beginNotchViewport, watchNotchViewport, checkNotchViewport, stopNotchViewport, readSettledCare, readCareSnapshot, assertCarePageOwner, runWindowCheck, confirmSettledCare, captureSettledCare };
 
 async function withDebugPage(op, check) {
   const {chromium} = require('playwright-core');
   const Unavailable = op === 'care-snapshot' ? CareSnapshotUnavailable : Error;
   // Readiness is a snapshot, not a wait that can silently cross the hour.
-  const singleRead = ['care-snapshot','care-confirm','care-unwatch','care-unwatch-input','stop-viewport'].includes(op);
+  const singleRead = ['care-snapshot','care-confirm','care-unwatch','care-unwatch-input','stop-viewport','end-run'].includes(op);
   const connectAttempts = singleRead ? 1 : 70;
   let browser;
   for (let i=0;i<connectAttempts && !browser;i++) {
@@ -320,6 +388,7 @@ async function runWindowCheck([op, ...args], withPage = withDebugPage) {
   const runArgs = args.filter(arg => arg.startsWith(runFlag));
   if (runArgs.length > 1 || runArgs[0] === runFlag) throw Error('Expected one nonempty observer run ID');
   const runId = runArgs.length ? runArgs[0].slice(runFlag.length) : null;
+  if (runId) requireCareOwnerId(ownerPid);
   const argument = args.find(arg => !arg.startsWith(ownerFlag) && !arg.startsWith(runFlag));
   await withPage(op, async page => {
     if (op === 'care-ready') {
@@ -332,7 +401,7 @@ async function runWindowCheck([op, ...args], withPage = withDebugPage) {
     }
     // Each command opens its own connection. Resolve ownership on the exact
     // page that will receive its actions before reaching the first locator.
-    const watchActions = { 'care-watch': 'input', 'care-unwatch': 'stop', 'care-unwatch-input': 'stop-input',
+    const watchActions = { 'begin-run': 'begin', 'end-run': 'end', 'care-watch': 'input', 'care-unwatch': 'stop', 'care-unwatch-input': 'stop-input',
       'watch-viewport': 'viewport', 'check-viewport': 'check', 'stop-viewport': 'stop' };
     if (Object.hasOwn(watchActions, op)) {
       requireCareOwnerId(ownerPid);
@@ -340,7 +409,8 @@ async function runWindowCheck([op, ...args], withPage = withDebugPage) {
       else await updateWindowWatch(page, watchActions[op], ownerPid, runId);
       return;
     }
-    if (ownerPid !== undefined && op !== 'expand') await assertCarePageOwner(page, ownerPid);
+    const guarded = ownerPid !== undefined || ['legacy-collapse','legacy-expand','standard-motion','collapse','expand','dark','light'].includes(op);
+    if (guarded) await updateWindowWatch(page, 'assert', ownerPid, runId);
     // The Legacy phase runs against an installed pre-notch binary to seed its old position.
     if(op==='care-native-settled' || op==='care-confirm'){
       const request = JSON.parse(readFileSync(argument, 'utf8').replace(/^\uFEFF/, ''));
@@ -350,23 +420,22 @@ async function runWindowCheck([op, ...args], withPage = withDebugPage) {
         await captureSettledCare(page, request);
       }
     }else if(op==='legacy-collapse'){
-      await page.getByRole('button',{name:'收起为胶囊条',exact:true}).click();
+      await activateControl(page.getByRole('button',{name:'收起为胶囊条',exact:true}), ownerPid, runId);
       await page.getByRole('button',{name:/展开运气通/}).waitFor();
     }else if(op==='legacy-expand'){
-      await page.getByRole('button',{name:/展开运气通/}).click();
+      await activateControl(page.getByRole('button',{name:/展开运气通/}), ownerPid, runId);
       await page.getByRole('button',{name:'收起为胶囊条',exact:true}).waitFor();
     }else if(op==='standard-motion'){
       const settings=page.locator('details.motion-settings');
       await settings.waitFor();
-      if(!await settings.evaluate(el=>el.open)) await settings.locator('summary').click();
-      await page.getByRole('radio',{name:'标准',exact:true}).click();
+      if(!await settings.evaluate(el=>el.open)) await activateControl(settings.locator('summary'), ownerPid, runId);
+      await activateControl(page.getByRole('radio',{name:'标准',exact:true}), ownerPid, runId);
       await page.locator('.theme-root[data-motion="full"]').waitFor();
     }else if(op==='collapse'){
-      await page.getByRole('button',{name:'收起为贴顶刘海',exact:true}).click();
+      await activateControl(page.getByRole('button',{name:'收起为贴顶刘海',exact:true}), ownerPid, runId);
       await page.locator('.yqt-notch[data-state="compact"]').waitFor();
     }else if(op==='expand'){
-      if (ownerPid !== undefined) await updateWindowWatch(page, 'stop', ownerPid, runId);
-      await expandNotch(page, ownerPid);
+      await expandNotch(page, ownerPid, runId);
     }else if(['preview-settled','compact-settled','care-settled'].includes(op)){
       await waitForNotch(page, op.split('-')[0]);
       if(op==='care-settled'){
@@ -395,11 +464,12 @@ async function runWindowCheck([op, ...args], withPage = withDebugPage) {
       await page.getByRole('button',{name:'收起为贴顶刘海',exact:true}).waitFor();
     }else if(op==='dark'||op==='light'){
       if(await page.locator('.theme-root').getAttribute('data-theme')!==op)
-        await page.getByRole('button',{name:/切换至.*主题/}).click();
+        await activateControl(page.getByRole('button',{name:/切换至.*主题/}), ownerPid, runId);
       await page.locator('.theme-root[data-theme="'+op+'"]').waitFor();
     }else if(op==='ready'){
       await page.getByRole('region',{name:'当步运',exact:true}).waitFor();
     }else throw Error('Unknown check');
+    if (guarded) await updateWindowWatch(page, 'assert', ownerPid, runId);
   });
 }
 if (require.main === module) runWindowCheck(process.argv.slice(2)).catch(error => {
