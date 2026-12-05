@@ -7,6 +7,14 @@ function Assert-NotchCareSample($Sample,$Initial,[int]$CanvasWidth) {
  }
 }
 
+# Both readings come from the same monotonic acceptance stopwatch.
+function Get-NotchCareGeometryTimeout([long]$TerminalAtMs,[long]$NowMs,[int]$LimitMs=[int]::MaxValue) {
+ $elapsed=$NowMs-$TerminalAtMs
+ $remaining=15000-$elapsed
+ if($elapsed -lt 0 -or $remaining -le 0){throw 'The care geometry verification deadline elapsed'}
+ [int][Math]::Min([long]$LimitMs,$remaining)
+}
+
 # Reject incomplete or stale IPC evidence before using any raster coordinates.
 function Test-NotchCareTerminal($Snapshot,[int]$ProcessId,[long]$BaselineEpoch) {
  function IsFiniteNumber($value) {

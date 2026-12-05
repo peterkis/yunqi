@@ -17,6 +17,12 @@ foreach($unowned in @($null,@{processId=99},@{processId='42'})){
 }
 $beforeEligibility=Plan '2026-12-04T13:00:00+08:00'
 Check ($beforeEligibility.status -eq 'RUN') 'an initial sample starts before the process can claim this shichen'
+$delayedPlan=Plan '2026-12-04T13:01:55+08:00'
+$samplingEnd=[DateTimeOffset]::Parse($delayedPlan.now).AddMilliseconds($delayedPlan.timeoutMs)
+$afterTwoDeviations=[DateTimeOffset]::Parse('2026-12-04T13:02:25+08:00').AddSeconds(30)
+Check ($delayedPlan.status -eq 'RUN' -and $samplingEnd -gt $afterTwoDeviations) 'a fresh 30-second wait after the second clock deviation can finish before sampling ends'
+Check ($samplingEnd -eq [DateTimeOffset]::Parse('2026-12-04T13:08:05+08:00') -and
+ $delayedPlan.claimWindow.endsBeforeMs -eq [DateTimeOffset]::Parse('2026-12-04T13:08:00+08:00').ToUnixTimeMilliseconds()) 'a legal last-millisecond claim has time to settle without extending claim eligibility'
 foreach($source in @('file',$null,'unknown')){
  $sourcePlan=Plan '2026-12-04T13:01:00+08:00' '2026-12-04T12' $false $source
  Check ($sourcePlan.status -eq 'NOT_RUN' -and $sourcePlan.timeoutMs -eq 0 -and $null -eq $sourcePlan.claimWindow) 'wall-clock admission requires the confirmed system source even for an otherwise eligible slot'
@@ -49,9 +55,9 @@ Check ($noon.status -eq 'NOT_RUN' -and $noon.timeoutMs -eq 0) '12:00 does not fa
 Check ($noon.nextRunAt.StartsWith('2026-12-04T13:00:00') -and $noon.eligibleAt.StartsWith('2026-12-04T13:02:00')) '12:00 reports the next run and eligible times'
 Check ((Plan '2026-12-04T12:59:59+08:00').status -eq 'NOT_RUN') 'the sampling admission window has an explicit lower bound'
 foreach($case in @(
- @('2026-12-04T13:00:00+08:00',165000),
- @('2026-12-04T13:01:59+08:00',46000),
- @('2026-12-04T13:01:59.999+08:00',45001)
+ @('2026-12-04T13:00:00+08:00',485000),
+ @('2026-12-04T13:01:59+08:00',366000),
+ @('2026-12-04T13:01:59.999+08:00',365001)
 )){
  $plan=Plan $case[0]
  Check ($plan.status -eq 'RUN' -and $plan.timeoutMs -eq $case[1]) "admitted sample has a deadline after eligibility: $($case[0])"
@@ -76,6 +82,6 @@ Check ($utc.now -eq $beijing.now -and $utc.timeoutMs -eq $beijing.timeoutMs) 'ho
 foreach($hour in (1..23 | Where-Object {$_ % 2 -eq 1})){
  $time='2026-12-04T{0:00}:00:00+08:00' -f $hour
  $plan=Plan $time '2026-12-03T22'
- Check ($plan.status -eq 'RUN' -and $plan.timeoutMs -eq 165000) "all twelve shichen use the same bounded admission: $hour"
+ Check ($plan.status -eq 'RUN' -and $plan.timeoutMs -eq 485000) "all twelve shichen use the same bounded admission: $hour"
 }
 Write-Output "$passed wall-clock policy assertions passed."

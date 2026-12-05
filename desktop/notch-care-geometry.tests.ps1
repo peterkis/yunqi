@@ -44,6 +44,16 @@ foreach($mutation in @(@{height=42},@{top=4},@{left=112;right=314})){
 }
 Write-Output "$passed native sampling assertions passed."
 $passed=0
+foreach($terminalAt in @(2000,369999)){
+ Check ((Get-NotchCareGeometryTimeout $terminalAt $terminalAt) -eq 15000) 'early and last-moment terminal evidence each start a fresh geometry budget'
+ Check ((Get-NotchCareGeometryTimeout $terminalAt ($terminalAt+1000) 2500) -eq 2500) 'the individual snapshot retains its shorter deadline'
+ Check ((Get-NotchCareGeometryTimeout $terminalAt ($terminalAt+14999) 5000) -eq 1) 'child processes cannot outlive the remaining geometry budget'
+ $expired=$false
+ try{$null=Get-NotchCareGeometryTimeout $terminalAt ($terminalAt+15000)}catch{$expired=$_.Exception.Message -eq 'The care geometry verification deadline elapsed'}
+ Check $expired 'a stalled verification still expires at its own deadline'
+}
+Write-Output "$passed geometry budget assertions passed."
+$passed=0
 $terminalJson=@{processId=42; enabledHour='2026-12-04T09'; claimed=$true;
  frame=@{epoch=8; sequence=3; commit=$true; settledCompact=$false; shape=$shape}} | ConvertTo-Json -Depth 10
 Check (Test-NotchCareTerminal ($terminalJson | ConvertFrom-Json) 42 7) 'complete fresh native terminal evidence is accepted'

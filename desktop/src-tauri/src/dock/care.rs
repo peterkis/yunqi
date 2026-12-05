@@ -29,8 +29,6 @@ pub(super) const CLOCK_RECHECK_TIMER: usize = 0x5955;
 pub(super) const RETRY_POLL: u32 = WM_APP + 403;
 const POLL_MS: u32 = 15_000;
 const WALL_CLOCK_RESOLUTION: Duration = Duration::from_millis(1);
-// Routine sampling also allows for small rate corrections between reads.
-const POLL_CLOCK_TOLERANCE: Duration = Duration::from_millis(50);
 const CLOCK_RECHECK_MS: u32 = 100;
 // The notification can arrive after the next regular poll has updated the clock sample.
 const CLOCK_EVIDENCE_AGE: Duration = Duration::from_millis(2 * POLL_MS as u64);
@@ -196,6 +194,22 @@ enum ClockAdjustment {
 }
 
 #[derive(Clone, Copy)]
+enum ClockTolerance {
+    Resolution,
+    AllowSlew,
+}
+
+impl ClockTolerance {
+    fn over(self, elapsed: Duration) -> Duration {
+        match self {
+            Self::Resolution => WALL_CLOCK_RESOLUTION,
+            // A clock may gain or lose 50 ms per 15 s, plus measurement resolution.
+            Self::AllowSlew => WALL_CLOCK_RESOLUTION.saturating_add(elapsed / 300),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 struct PendingClockStep {
     before: ClockSample,
     last_observed_at: Instant,
@@ -219,31 +233,30 @@ impl Care {
         if self.schedule.enabled_hour.is_empty() {
             return false;
         }
-        let precise = matches!(observation, ClockObservation::TimeChange);
         let recent = self
             .pending_clock_step
             .filter(|step| step.has_recent_evidence(&clock));
-        let latest_adjustment = self
-            .latest_clock
-            .as_ref()
-            .and_then(|previous| clock.adjustment_since(previous, WALL_CLOCK_RESOLUTION));
-        let rolled_back = if precise {
-            // Consult the retained baseline only if the newest interval is inconclusive.
-            latest_adjustment.or_else(|| {
-                recent.and_then(|step| clock.adjustment_since(&step.before, WALL_CLOCK_RESOLUTION))
-            }) == Some(ClockAdjustment::Backward)
-        } else {
-            latest_adjustment == Some(ClockAdjustment::Backward)
-                && self.latest_clock.as_ref().is_some_and(|previous| {
-                    clock.adjustment_since(previous, POLL_CLOCK_TOLERANCE)
-                        == Some(ClockAdjustment::Backward)
-                })
+        let latest = |tolerance| {
+            self.latest_clock
+                .as_ref()
+                .and_then(|previous| clock.adjustment_since(previous, tolerance))
         };
-        // A poll can establish a forward correction before the notification arrives.
-        let forward_adjustment = latest_adjustment == Some(ClockAdjustment::Forward);
-        self.pending_clock_step = if precise || rolled_back || forward_adjustment {
+        let measured = latest(ClockTolerance::Resolution);
+        let step = latest(ClockTolerance::AllowSlew);
+        let rolled_back = match (step, observation, recent) {
+            (Some(direction), _, _) => direction == ClockAdjustment::Backward,
+            (None, ClockObservation::Routine, _) => false,
+            (None, ClockObservation::TimeChange, None) => measured == Some(ClockAdjustment::Backward),
+            (None, ClockObservation::TimeChange, Some(pending)) => {
+                // The notification confirms the observed lag unless the clock
+                // subsequently gained more than normal slew can account for.
+                clock.adjustment_since(&pending.before, ClockTolerance::AllowSlew)
+                    != Some(ClockAdjustment::Forward)
+            }
+        };
+        self.pending_clock_step = if step.is_some() || matches!(observation, ClockObservation::TimeChange) {
             None
-        } else if latest_adjustment == Some(ClockAdjustment::Backward) {
+        } else if measured == Some(ClockAdjustment::Backward) {
             // Restart the wait for each new deviation while keeping the original baseline.
             self.latest_clock
                 .zip(clock.monotonic_read)
@@ -303,7 +316,7 @@ impl ClockSample {
         }
     }
 
-    fn adjustment_since(&self, previous: &Self, tolerance: Duration) -> Option<ClockAdjustment> {
+    fn adjustment_since(&self, previous: &Self, tolerance: ClockTolerance) -> Option<ClockAdjustment> {
         // Truncating the wall reads to milliseconds here can turn a gradual
         // slew into a series of apparent steps when timer delivery jitters.
         let Ok(wall_elapsed) = self.wall.duration_since(previous.wall) else {
@@ -314,10 +327,11 @@ impl ClockSample {
         // The wall reads may fall anywhere within their monotonic brackets.
         let shortest_elapsed = started.saturating_duration_since(previous_finished);
         let longest_elapsed = finished.saturating_duration_since(previous_started);
-        if wall_elapsed.saturating_add(tolerance) < shortest_elapsed {
+        if wall_elapsed.saturating_add(tolerance.over(shortest_elapsed)) < shortest_elapsed {
             return Some(ClockAdjustment::Backward);
         }
-        (wall_elapsed > longest_elapsed.saturating_add(tolerance)).then_some(ClockAdjustment::Forward)
+        (wall_elapsed > longest_elapsed.saturating_add(tolerance.over(longest_elapsed)))
+            .then_some(ClockAdjustment::Forward)
     }
 }
 
@@ -1147,7 +1161,12 @@ mod tests {
 
     #[test]
     fn routine_poll_keeps_the_shichen_eligible_for_small_clock_rate_differences() {
-        for (initial_lag_ms, keeps_slewing) in [(25_u32, false), (10, true), (50, true)] {
+        for (first_poll_ms, nominal_lag_ms, keeps_slewing) in [
+            (15_000, 25_u32, false),
+            (15_000, 10, true),
+            (15_000, 50, true),
+            (15_300, 50, true),
+        ] {
             let window = NativeSchedule::new("2026-12-04T12:59:00+08:00");
             TEST_IDLE_DESKTOP.set(true);
             let signals = record_signals();
@@ -1158,9 +1177,9 @@ mod tests {
                 // Compare a stable 25 ms offset to a clock that continues losing
                 // 10 or 50 ms every 15 seconds. No WM_TIMECHANGE arrives.
                 let lag = if keeps_slewing {
-                    elapsed / (15_000 / initial_lag_ms)
+                    elapsed / (15_000 / nominal_lag_ms)
                 } else {
-                    Duration::from_millis(initial_lag_ms.into())
+                    Duration::from_millis(nominal_lag_ms.into())
                 };
                 let instant = start + elapsed;
                 TEST_CLOCK.set(Some(ClockSample {
@@ -1169,26 +1188,115 @@ mod tests {
                 }));
                 unsafe { SendMessageW(window.0, WM_TIMER, timer, 0) };
             };
-            tick_at(Duration::from_secs(15), TIMER);
+            let first_poll = Duration::from_millis(first_poll_ms);
+            let release = first_poll + Duration::from_secs(30);
+            tick_at(first_poll, TIMER);
             let interval = Duration::from_micros(100_010);
-            let mut recheck = Duration::from_secs(15) + interval;
-            while recheck < Duration::from_secs(45) {
+            let mut recheck = first_poll + interval;
+            while recheck < release {
                 tick_at(recheck, CLOCK_RECHECK_TIMER);
                 assert!(signals.borrow().is_empty());
                 assert!(claim(window.0).is_none());
                 recheck += interval;
             }
-            tick_at(Duration::from_millis(44_999), CLOCK_RECHECK_TIMER);
+            tick_at(release - Duration::from_millis(1), CLOCK_RECHECK_TIMER);
             assert!(signals.borrow().is_empty());
             assert!(claim(window.0).is_none());
 
-            tick_at(Duration::from_secs(45), TIMER);
+            tick_at(release, TIMER);
             assert!(
                 matches!(signals.borrow().as_slice(), [Signal::Ready]),
-                "lag {initial_lag_ms} ms, ongoing slew {keeps_slewing}"
+                "poll at {first_poll_ms} ms, nominal lag {nominal_lag_ms} ms, ongoing slew {keeps_slewing}"
             );
             assert_eq!(claim(window.0).unwrap().slot_id, "2026-12-04T13");
             assert!(claim(window.0).is_none());
+        }
+    }
+
+    #[test]
+    fn a_late_poll_allows_the_same_clock_slew_rate_over_its_actual_interval() {
+        for (observed, after_wait, expected_boundary) in [
+            ("13:02:10.249", "13:02:40.249", "2026-12-04T12"), // 51 ms over 15.3 s
+            ("13:02:10.247", "13:02:40.247", "2026-12-04T13"), // exceeds slew plus resolution
+        ] {
+            let window = NativeSchedule::new("2026-12-04T12:59:00+08:00");
+            TEST_IDLE_DESKTOP.set(true);
+            let signals = record_signals();
+            let start = Instant::now();
+            window.send_at("2026-12-04T13:01:55+08:00", start, WM_TIMER, TIMER);
+            let delayed = start + Duration::from_millis(15_300);
+            window.send_at(&format!("2026-12-04T{observed}+08:00"), delayed, WM_TIMER, TIMER);
+            assert_eq!(snapshot().enabled_hour.as_deref(), Some(expected_boundary), "{observed}");
+            assert!(signals.borrow().is_empty());
+            assert!(claim(window.0).is_none());
+
+            window.send_at(
+                &format!("2026-12-04T{after_wait}+08:00"),
+                delayed + Duration::from_secs(30),
+                WM_TIMER,
+                TIMER,
+            );
+            if expected_boundary == "2026-12-04T12" {
+                assert!(matches!(signals.borrow().as_slice(), [Signal::Ready]));
+                assert_eq!(claim(window.0).unwrap().slot_id, "2026-12-04T13");
+            } else {
+                assert!(signals.borrow().is_empty());
+            }
+            assert!(claim(window.0).is_none());
+        }
+    }
+
+    #[test]
+    fn fast_slew_while_expanded_preserves_the_rollback_on_return_to_the_idle_notch() {
+        // A normal fast clock can partly recover or even overtake the old baseline.
+        for (on_return, on_notice) in [
+            ("13:02:24.978", "13:02:24.983"), // +3 ms since the 25 ms lag
+            ("13:02:25.010", "13:02:25.015"), // +35 ms since the lag
+        ] {
+            for (poll_before_notice, claim_before_notice) in [(true, true), (false, true), (false, false)] {
+                let window = NativeSchedule::new("2026-12-04T12:59:00+08:00");
+                let signals = record_signals();
+                let start = Instant::now();
+                assert!(!super::super::collapsed());
+                window.send_at("2026-12-04T13:01:55+08:00", start, WM_TIMER, TIMER);
+                window.send_at(
+                    "2026-12-04T13:02:09.975+08:00",
+                    start + Duration::from_secs(15),
+                    WM_TIMER,
+                    TIMER,
+                );
+                assert!(signals.borrow().is_empty());
+                TEST_IDLE_DESKTOP.set(true);
+                let resumed_time = format!("2026-12-04T{on_return}+08:00");
+                let resumed_at = start + Duration::from_secs(30);
+                if poll_before_notice {
+                    window.send_at(&resumed_time, resumed_at, WM_TIMER, TIMER);
+                }
+                if claim_before_notice {
+                    set_clock(&resumed_time, resumed_at);
+                    let ready = !signals.borrow().is_empty();
+                    let claimed = claim(window.0).is_some();
+                    assert_eq!((ready, claimed), (false, false), "{on_return}");
+                }
+                let notice_at = start + Duration::from_millis(30_005);
+                window.send_at(
+                    &format!("2026-12-04T{on_notice}+08:00"),
+                    notice_at,
+                    WM_TIMECHANGE,
+                    0,
+                );
+                assert_eq!(snapshot().enabled_hour.as_deref(), Some("2026-12-04T13"));
+                assert!(claim(window.0).is_none());
+                assert!(!snapshot().current_slot.unwrap().claimed);
+                assert!(signals.borrow().is_empty());
+                let later = Duration::from_secs(2 * 60 * 60);
+                let next_poll = notice_at + later;
+                TEST_CLOCK.set(Some(ClockSample {
+                    wall: clock_sample().unwrap().wall + later,
+                    monotonic_read: Some((next_poll, next_poll)),
+                }));
+                assert_eq!(claim(window.0).unwrap().slot_id, "2026-12-04T15");
+            }
         }
     }
 
@@ -1213,7 +1321,7 @@ mod tests {
                 )),
             };
             assert_eq!(
-                sample.adjustment_since(&before, WALL_CLOCK_RESOLUTION),
+                sample.adjustment_since(&before, ClockTolerance::Resolution),
                 expected,
                 "wall interval: {wall_ms} ms"
             );
@@ -1226,10 +1334,10 @@ mod tests {
             wall: UNIX_EPOCH + Duration::from_secs(1),
             monotonic_read: None,
         };
-        assert_eq!(before.adjustment_since(&before, POLL_CLOCK_TOLERANCE), None);
+        assert_eq!(before.adjustment_since(&before, ClockTolerance::AllowSlew), None);
         let earlier = ClockSample { wall: before.wall - Duration::from_millis(1), ..before };
         assert_eq!(
-            earlier.adjustment_since(&before, POLL_CLOCK_TOLERANCE),
+            earlier.adjustment_since(&before, ClockTolerance::AllowSlew),
             Some(ClockAdjustment::Backward)
         );
     }

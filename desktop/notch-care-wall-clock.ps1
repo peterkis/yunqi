@@ -74,8 +74,9 @@ function Get-NotchCareWallClockPlan {
   claimWindow=$(if($run){$target.claimWindow}else{$null})
   eligibleAt=$(if($run){$eligible.ToString('o')}else{$next.AddMinutes(2).ToString('o')})
   nextRunAt=$(if($run){$beijing.ToString('o')}else{$next.ToString('o')})
-  # Two native 15-second polls plus presentation slack after eligibility.
-  timeoutMs=$(if($run){[int][Math]::Ceiling([Math]::Max(0,($eligible-$beijing).TotalMilliseconds)+45000)}else{0})
+  # A claim can occur anywhere in the legal window. Allow five more seconds
+  # for its committed frame to become visible; the claim timestamp is still checked.
+  timeoutMs=$(if($run){[int]($target.claimWindow.endsBeforeMs-$beijing.ToUnixTimeMilliseconds()+5000)}else{0})
   reason=$reason
  }
 }
