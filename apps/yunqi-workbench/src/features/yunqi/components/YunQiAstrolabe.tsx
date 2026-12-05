@@ -102,7 +102,7 @@ export function YunQiAstrolabe({ learning }: { readonly learning: LearningViewMo
       <YunQiWheel viewModel={learning.annualWheel} emphasis={emphasis} />
       <AtmosphereOrbit />
       <div className="fusion-ring-controls">
-        {segments.map((segment, index) => <button type="button" key={segment.id}
+        {segments.map((segment, index) => <button type="button" key={segment.kind + '-' + segment.index}
           ref={node => { buttons.current[index] = node; }} className="fusion-ring-hit"
           data-kind={segment.kind} data-index={segment.index} data-atmosphere-binding={segment.id}
           style={{ clipPath: segmentClip(segment.kind, segment.index) }}

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { useMotionLevel } from '../../../providers/MotionProvider';
 import { useAtmosphereAwake } from '../hooks/useAtmosphereAwake';
 import { mapCurrentAtmosphere, isAtmosphereRelated, type AtmosphereBinding } from '../presentation/current-atmosphere';
@@ -13,10 +13,10 @@ function useAtmosphereOwnership(model: ReturnType<typeof mapCurrentAtmosphere>, 
   const latest = useRef(ownership);
   function update(kind: InputKind, element: HTMLElement | undefined, takeOwnership = true) {
     const id = element?.dataset.atmosphereBinding;
-    const origin = element && id ? { element, id } : undefined;
     const previous = latest.current;
     const nextKind = takeOwnership ? kind : previous.kind;
-    if (previous[kind]?.element === origin?.element && previous[kind]?.id === origin?.id && previous.kind === nextKind) return;
+    if (previous[kind]?.element === element && previous[kind]?.id === id && previous.kind === nextKind) return;
+    const origin = element && id ? { element, id } : undefined;
     const next = { ...previous, [kind]: origin, kind: nextKind };
     latest.current = next;
     setOwnership(next);
@@ -39,18 +39,10 @@ function useAtmosphereOwnership(model: ReturnType<typeof mapCurrentAtmosphere>, 
 
   return {
     origin: ownership.kind === 'pointer' ? ownership.pointer ?? ownership.focus : ownership.focus,
-    setPointer: (element: HTMLElement | undefined, dial: Element | null = null) => {
-      // The tooltip and the space leading to it belong to the same dial.
-      const previous = latest.current.pointer?.element;
-      if (!element && dial && previous?.closest('.fusion-dial') === dial) return;
-      update('pointer', element, false);
-    },
+    setPointer: (element: HTMLElement | undefined) => update('pointer', element, false),
     dismiss,
     setFocus: (element: HTMLElement | undefined) => update('focus', element),
-    resumePointer: (element: HTMLElement | undefined) => {
-      // Once the mouse owns the reading, pointermove never schedules React.
-      if (latest.current.kind === 'focus' || !latest.current.pointer) update('pointer', element);
-    },
+    resumePointer: (element: HTMLElement | undefined) => update('pointer', element),
   };
 }
 
@@ -84,11 +76,34 @@ function bindingAt(target: EventTarget | null, root: HTMLElement): HTMLElement |
   return binding && root.contains(binding) ? binding : undefined;
 }
 
+interface PointerPoint { readonly x: number; readonly y: number }
+interface RingPointer { readonly button: HTMLElement; readonly point: PointerPoint }
+
+function withinTriangle(point: PointerPoint, origin: PointerPoint, first: PointerPoint, second: PointerPoint) {
+  const side = (start: PointerPoint, end: PointerPoint) =>
+    (end.x - start.x) * (point.y - start.y) - (end.y - start.y) * (point.x - start.x);
+  const a = side(origin, first);
+  const b = side(first, second);
+  const c = side(second, origin);
+  return (a >= 0 && b >= 0 && c >= 0) || (a <= 0 && b <= 0 && c <= 0);
+}
+
+function onTooltipApproach(point: PointerPoint, origin: PointerPoint, box: DOMRect) {
+  const { left, right, top, bottom } = box;
+  // The tooltip sits above the ring. Each visible edge makes a corridor from
+  // the last hit position, including a sideways approach to a short pill.
+  return (origin.y > bottom && withinTriangle(point, origin, { x: left, y: bottom }, { x: right, y: bottom }))
+    || (origin.x < left && withinTriangle(point, origin, { x: left, y: top }, { x: left, y: bottom }))
+    || (origin.x > right && withinTriangle(point, origin, { x: right, y: top }, { x: right, y: bottom }));
+}
+
 export function CurrentAtmosphere({ learning, children }: {
   readonly learning: LearningViewModel; readonly children: ReactNode;
 }) {
   const state = useAtmosphereState(learning);
   const { active, dismiss } = state;
+  const ringPointer = useRef<RingPointer | undefined>(undefined);
+  useEffect(() => { ringPointer.current = undefined; }, [state.awake]);
   useEffect(() => {
     if (!active) return;
     function onKeyDown(event: KeyboardEvent) {
@@ -97,23 +112,40 @@ export function CurrentAtmosphere({ learning, children }: {
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [active, dismiss]);
+
+  function updatePointer(event: PointerEvent<HTMLDivElement>, set: (element: HTMLElement | undefined) => void) {
+    if (event.pointerType === 'touch' || !state.awake) return;
+    const target = event.target;
+    const binding = bindingAt(target, event.currentTarget);
+    const point = { x: event.clientX, y: event.clientY };
+    if (binding?.matches('.fusion-ring-hit')) {
+      ringPointer.current = { button: binding, point };
+    } else {
+      const origin = ringPointer.current;
+      const dial = origin?.button.closest('.fusion-dial');
+      if (origin && dial && target instanceof Element && dial.contains(target)) {
+        const tooltip = dial.querySelector<HTMLElement>('.fusion-dial-tooltip');
+        if (tooltip && tooltip.dataset.atmosphereBinding === origin.button.dataset.atmosphereBinding &&
+            (tooltip.contains(target) || (!binding && onTooltipApproach(point, origin.point, tooltip.getBoundingClientRect())))) {
+          set(origin.button);
+          return;
+        }
+      }
+      ringPointer.current = undefined;
+    }
+    set(binding);
+  }
+
   return <AtmosphereContext.Provider value={state}>
     <div className="current-yunqi-page current-overview"
       data-current-fusion="" data-fusion-running={state.animated} data-fusion-awake={state.awake}
-      onPointerOver={event => {
-        if (event.pointerType !== 'touch' && state.awake) {
-          const target = event.target;
-          const dial = target instanceof Element ? target.closest('.fusion-dial') : null;
-          state.setPointer(bindingAt(target, event.currentTarget), dial);
-        }
+      onPointerOver={event => updatePointer(event, state.setPointer)}
+      onPointerMove={event => updatePointer(event, state.resumePointer)}
+      onPointerDown={event => updatePointer(event, state.resumePointer)}
+      onPointerLeave={() => {
+        ringPointer.current = undefined;
+        state.setPointer(undefined);
       }}
-      onPointerMove={event => {
-        if (event.pointerType !== 'touch' && state.awake) state.resumePointer(bindingAt(event.target, event.currentTarget));
-      }}
-      onPointerDown={event => {
-        if (event.pointerType !== 'touch' && state.awake) state.resumePointer(bindingAt(event.target, event.currentTarget));
-      }}
-      onPointerLeave={() => state.setPointer(undefined)}
       onFocusCapture={event => state.setFocus(bindingAt(event.target, event.currentTarget))}
       onBlurCapture={event => state.setFocus(bindingAt(event.relatedTarget, event.currentTarget))}
       onKeyDownCapture={event => state.setFocus(bindingAt(event.target, event.currentTarget))}

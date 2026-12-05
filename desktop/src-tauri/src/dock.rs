@@ -818,6 +818,10 @@ unsafe extern "system" fn messages(
             care::tick(hwnd);
             return 0;
         }
+        care::RETRY_POLL => {
+            care::retry_polling(hwnd, w);
+            return 0;
+        }
         WM_TIMECHANGE => care::clock_changed(hwnd),
         WM_POWERBROADCAST if w == PBT_APMSUSPEND as usize || w == PBT_APMRESUMEAUTOMATIC as usize => {
             care::dismiss(hwnd);

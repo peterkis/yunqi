@@ -416,6 +416,35 @@ test('ring keyboard inspection has one Tab entry, all eleven steps, wrapping and
   await expect(entry).toHaveCount(1);
 });
 
+test('a focused ring button keeps its node and keyboard reading across the Dahan refresh', async ({ page }) => {
+  await page.clock.install();
+  let dateTime = '2026-01-19T12:00:00+08:00';
+  await calculatedCurrent(page, () => dateTime);
+  const before = await readCurrent(page);
+  await page.locator('#workbench-content').focus();
+  await tabTo(page, page.locator('.fusion-ring-hit[tabindex="0"]'));
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  const hit = ringHit(page, 'movement', 4);
+  await expect(hit).toBeFocused();
+  await expectInspection(page, 'movement', before.movements[3]);
+  const node = await hit.elementHandle();
+
+  dateTime = before.facts.sixQi.steps.at(-1).end.localTime;
+  const after = await readCurrent(page, () => page.clock.fastForward(60_000));
+  expect(after.facts.year).toBe(before.facts.year + 1);
+  expect(after.facts.sixQi.steps[0].start.localTime).toBe(dateTime);
+  await expect(hit).toHaveAttribute('data-atmosphere-binding', `year:${after.facts.year}:movement:4`);
+  await expect(hit).toBeFocused();
+  expect(await hit.evaluate((current, original) => current === original, node)).toBe(true);
+  await expectInspection(page, 'movement', after.movements[3]);
+
+  await page.keyboard.press('ArrowRight');
+  await expect(ringHit(page, 'movement', 5)).toBeFocused();
+  await expectInspection(page, 'movement', after.movements[4]);
+  await expect(page.locator('.fusion-ring-hit[tabindex="0"]')).toHaveCount(1);
+});
+
 test('mouse and keyboard resonance follow entity ownership and restore the keyboard source on pointer leave', async ({ page }) => {
   const data = await loadAtmosphere(page);
   const prefix = `year:${data.facts.year}:`;
@@ -704,6 +733,32 @@ test('ring hover keeps its tint and tracks adjacent sectors under the tooltip', 
   await hoverRing(page, 'movement', 5);
   await expectInspection(page, 'movement', data.currentMovement);
   await expect(sector(page, 'movement', 5).locator('.current-wheel-reveal')).toHaveCSS('stroke', 'rgb(20, 53, 82)');
+});
+
+test('ring hover stays on the approach to the tooltip and clears in empty dial space', async ({ page }) => {
+  const data = await loadAtmosphere(page);
+  const dial = page.locator('.fusion-dial');
+  const wheel = await ringHit(page, 'movement', 3).boundingBox();
+  const center = { x: wheel.x + wheel.width / 2, y: wheel.y + wheel.height / 2 };
+  const corner = { x: wheel.x + 4, y: wheel.y + wheel.height - 4 };
+  const tooltip = page.getByRole('tooltip');
+  await hoverRing(page, 'movement', 3);
+  await expectInspection(page, 'movement', data.movements[2]);
+  await waitForAnimations(page);
+
+  // Both points hit the same unbound dial element. Leaving the corridor thus
+  // needs to clear the last sector even if no new pointerover fires.
+  expect(await dial.evaluate((node, points) => points.every(({ x, y }) =>
+    document.elementFromPoint(x, y) === node), [center, corner])).toBe(true);
+  await page.mouse.move(center.x, center.y, { steps: 8 });
+  await expectInspection(page, 'movement', data.movements[2]);
+  await tooltip.hover();
+  await expectInspection(page, 'movement', data.movements[2]);
+  await page.mouse.move(center.x, center.y);
+  await expectInspection(page, 'movement', data.movements[2]);
+  await page.mouse.move(corner.x, corner.y);
+  await expect(tooltip).toHaveCount(0);
+  await expect(dial.locator('.fusion-sector[data-emphasis="inspected"]')).toHaveCount(0);
 });
 
 test('tooltip dots use a distinct high-contrast palette in both themes', async ({ page }, testInfo) => {

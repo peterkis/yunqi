@@ -5,6 +5,7 @@ use std::{
     collections::HashSet,
     mem::size_of,
     rc::Rc,
+    sync::atomic::{AtomicUsize, Ordering},
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
@@ -15,17 +16,24 @@ use windows_sys::Win32::{
         Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
         Shell::{SHQueryUserNotificationState, QUNS_ACCEPTS_NOTIFICATIONS},
         WindowsAndMessaging::{
-            GetCursorPos, GetWindowRect, IsIconic, IsWindowVisible, KillTimer, SetTimer,
+            GetCursorPos, GetWindowRect, IsIconic, IsWindowVisible, KillTimer, PostMessageW,
+            SetTimer, WM_APP,
         },
     },
 };
 
 pub(super) const TIMER: usize = 0x5954;
+pub(super) const RETRY_POLL: u32 = WM_APP + 403;
 const POLL_MS: u32 = 15_000;
+#[cfg(not(test))]
+const RETRY_DELAY: Duration = Duration::from_millis(POLL_MS as u64);
+#[cfg(test)]
+const RETRY_DELAY: Duration = Duration::from_millis(50);
 const WATCH_MS: u32 = 1000;
 const IDLE_MS: u32 = 3000;
 const CARE_WIDTH_WITH_EARS: i32 = 386;
 const CARE_HEIGHT: i32 = 36;
+static NEXT_RETRY: AtomicUsize = AtomicUsize::new(1);
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -111,6 +119,9 @@ impl Schedule {
     }
 
     fn available<'a>(&mut self, local_time: &'a str) -> Option<&'a str> {
+        if self.enabled_hour.is_empty() {
+            return None;
+        }
         let slot = local_time.get(..13)?;
         let hour: u8 = local_time.get(11..13)?.parse().ok()?;
         let minute: u8 = local_time.get(14..16)?.parse().ok()?;
@@ -138,14 +149,29 @@ impl Schedule {
 struct Care {
     schedule: Schedule,
     notify: Rc<dyn Fn(Signal)>,
+    report_polling: Rc<dyn Fn(bool)>,
+    poll_retry: Option<PollRetry>,
     claimed_at: Option<Instant>,
     latest_clock: Option<ClockSample>,
 }
 
 impl Care {
     fn observe_clock(&mut self, clock: ClockSample, local_time: &str) {
-        self.latest_clock = Some(clock);
-        self.schedule.observe(local_time);
+        if !self.schedule.enabled_hour.is_empty() {
+            self.latest_clock = Some(clock);
+            self.schedule.observe(local_time);
+        }
+    }
+}
+
+struct PollRetry {
+    id: usize,
+    task: tauri::async_runtime::JoinHandle<()>,
+}
+
+impl Drop for PollRetry {
+    fn drop(&mut self) {
+        self.task.abort();
     }
 }
 
@@ -176,6 +202,16 @@ thread_local! {
     static CARE: RefCell<Option<Care>> = const { RefCell::new(None) };
     #[cfg(test)]
     static TEST_CLOCK: std::cell::Cell<Option<ClockSample>> = const { std::cell::Cell::new(None) };
+    #[cfg(test)]
+    static FAIL_NEXT_POLL_TIMER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn set_poll_timer(hwnd: HWND) -> bool {
+    #[cfg(test)]
+    if FAIL_NEXT_POLL_TIMER.replace(false) {
+        return false;
+    }
+    unsafe { SetTimer(hwnd, TIMER, POLL_MS, None) != 0 }
 }
 
 fn clock_sample() -> Option<ClockSample> {
@@ -201,10 +237,16 @@ fn wall_clock_ms() -> Option<i64> {
     Some(yunqi_core::clock_ms())
 }
 
-pub fn start(hwnd: HWND, notify: impl Fn(Signal) + 'static) {
+pub fn start(
+    hwnd: HWND,
+    notify: impl Fn(Signal) + 'static,
+    report_polling: impl Fn(bool) + 'static,
+) {
     CARE.replace(Some(Care {
         schedule: Schedule::default(),
         notify: Rc::new(notify),
+        report_polling: Rc::new(report_polling),
+        poll_retry: None,
         claimed_at: None,
         latest_clock: None,
     }));
@@ -213,19 +255,84 @@ pub fn start(hwnd: HWND, notify: impl Fn(Signal) + 'static) {
 
 pub(super) fn preference_changed(hwnd: HWND, enabled: bool) {
     if enabled {
-        if let Some(clock) = clock_sample() {
-            let now = clock.local_time();
-            CARE.with_borrow_mut(|care| {
-                if let Some(care) = care {
-                    care.latest_clock = Some(clock);
-                    care.schedule.enable(&now);
-                }
-            });
-            unsafe { SetTimer(hwnd, TIMER, POLL_MS, None) };
-        }
+        arm_polling(hwnd);
     } else {
         dismiss(hwnd);
-        unsafe { KillTimer(hwnd, TIMER) };
+        clear_polling(hwnd, false);
+    }
+}
+
+fn arm_polling(hwnd: HWND) {
+    let clock = if set_poll_timer(hwnd) {
+        clock_sample()
+    } else {
+        None
+    };
+    let Some(clock) = clock else {
+        clear_polling(hwnd, true);
+        return;
+    };
+    let now = clock.local_time();
+    CARE.with_borrow_mut(|care| {
+        if let Some(care) = care {
+            care.poll_retry = None;
+            care.latest_clock = Some(clock);
+            care.schedule.enable(&now);
+        }
+    });
+    report_polling(true);
+}
+
+fn clear_polling(hwnd: HWND, retry: bool) {
+    unsafe { KillTimer(hwnd, TIMER) };
+    CARE.with_borrow_mut(|care| {
+        if let Some(care) = care {
+            care.schedule.enabled_hour.clear();
+            care.schedule.observed_time.clear();
+            care.latest_clock = None;
+            if retry {
+                care.poll_retry.get_or_insert_with(|| queue_poll_retry(hwnd));
+            } else {
+                care.poll_retry = None;
+            }
+        }
+    });
+    report_polling(false);
+}
+
+fn report_polling(ready: bool) {
+    let callback = CARE.with_borrow(|care| care.as_ref().map(|care| Rc::clone(&care.report_polling)));
+    if let Some(callback) = callback {
+        callback(ready);
+    }
+}
+
+fn queue_poll_retry(hwnd: HWND) -> PollRetry {
+    let id = NEXT_RETRY.fetch_add(1, Ordering::Relaxed);
+    let window = hwnd as usize;
+    // Retry without relying on SetTimer. The HWND owner still registers it.
+    let task = tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(RETRY_DELAY).await;
+            if unsafe { PostMessageW(window as HWND, RETRY_POLL, id, 0) } != 0 {
+                break;
+            }
+        }
+    });
+    PollRetry { id, task }
+}
+
+pub(super) fn retry_polling(hwnd: HWND, id: usize) {
+    let retry = CARE.with_borrow_mut(|care| {
+        let care = care.as_mut()?;
+        if care.poll_retry.as_ref()?.id == id {
+            care.poll_retry.take()
+        } else {
+            None
+        }
+    });
+    if retry.is_some() && super::notch_care_enabled() {
+        arm_polling(hwnd);
     }
 }
 
@@ -241,8 +348,8 @@ pub(super) fn settled_compact(hwnd: HWND) -> bool {
         care.as_mut()
             .is_some_and(|care| care.claimed_at.take().is_some())
     });
-    if was_active && super::notch_care_enabled() {
-        unsafe { SetTimer(hwnd, TIMER, POLL_MS, None) };
+    if was_active && super::notch_care_enabled() && !set_poll_timer(hwnd) {
+        clear_polling(hwnd, true);
     }
     was_active
 }
@@ -257,7 +364,7 @@ pub(super) fn clock_changed(hwnd: HWND) {
     if let Some(clock) = clock_sample() {
         let now = clock.local_time();
         CARE.with_borrow_mut(|care| {
-            if let Some(care) = care {
+            if let Some(care) = care.as_mut().filter(|care| !care.schedule.enabled_hour.is_empty()) {
                 // Wall time can still be ahead of the last poll after a rollback.
                 // Use elapsed monotonic time and set the boundary in this turn.
                 let previous = care.latest_clock.replace(clock);
@@ -393,7 +500,8 @@ mod tests {
     use windows_sys::Win32::UI::{
         Shell::SetWindowSubclass,
         WindowsAndMessaging::{
-            CreateWindowExW, DestroyWindow, SendMessageW, HWND_MESSAGE, WM_TIMECHANGE, WM_TIMER,
+            CreateWindowExW, DestroyWindow, DispatchMessageW, PeekMessageW, SendMessageW,
+            HWND_MESSAGE, MSG, PM_REMOVE, WM_TIMECHANGE, WM_TIMER,
         },
     };
 
@@ -417,6 +525,10 @@ mod tests {
         }
 
         fn with_canvas(now: &str, canvas: bool) -> Self {
+            Self::with_poll_report(now, canvas, |_| {})
+        }
+
+        fn with_poll_report(now: &str, canvas: bool, report: impl Fn(bool) + 'static) -> Self {
             set_clock(now, Instant::now());
             let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
             let hwnd = unsafe {
@@ -442,7 +554,7 @@ mod tests {
                 0,
                 "install the real dock message handler"
             );
-            start(hwnd, |_| {});
+            start(hwnd, |_| {}, report);
             window
         }
 
@@ -454,6 +566,26 @@ mod tests {
             set_clock(now, instant);
             unsafe { SendMessageW(self.0, message, timer, 0) };
         }
+
+        fn set_enabled(&self, enabled: bool) {
+            super::super::CONFIG.with_borrow_mut(|(_, preferences)| {
+                preferences.disable_notch_care = !enabled;
+            });
+            preference_changed(self.0, enabled);
+        }
+
+        fn dispatch_scheduled_retry(&self) {
+            let mut message = MSG::default();
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while unsafe {
+                PeekMessageW(&mut message, self.0, RETRY_POLL, RETRY_POLL, PM_REMOVE)
+            } == 0
+            {
+                assert!(Instant::now() < deadline, "retry was never posted to the HWND");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            unsafe { DispatchMessageW(&message) };
+        }
     }
 
     impl Drop for NativeSchedule {
@@ -463,7 +595,69 @@ mod tests {
             CARE.take();
             super::super::NOTCH.take();
             TEST_CLOCK.set(None);
+            FAIL_NEXT_POLL_TIMER.set(false);
         }
+    }
+
+    #[test]
+    fn a_failed_native_poll_registration_keeps_reenabled_care_unready() {
+        let readiness = Rc::new(RefCell::new(Vec::new()));
+        let observe = Rc::clone(&readiness);
+        let window = NativeSchedule::with_poll_report("2026-12-05T12:58:00+08:00", false, move |ready| {
+            observe.borrow_mut().push(ready);
+        });
+        assert!(snapshot().enabled_hour.is_some());
+        window.set_enabled(false);
+        FAIL_NEXT_POLL_TIMER.set(true);
+        window.set_enabled(true);
+        assert!(super::super::notch_care_enabled());
+        assert!(!FAIL_NEXT_POLL_TIMER.get());
+        assert!(snapshot().enabled_hour.is_none());
+        assert_eq!(&*readiness.borrow(), &[true, false, false]);
+
+        window.send("2026-12-05T11:02:08+08:00", WM_TIMECHANGE, 0);
+        window.send("2026-12-05T11:02:09+08:00", WM_TIMER, TIMER);
+        assert!(snapshot().enabled_hour.is_none());
+        CARE.with_borrow_mut(|care| {
+            let schedule = &mut care.as_mut().unwrap().schedule;
+            assert!(schedule.claim("2026-12-05T13:02:00+08:00".into()).is_none());
+        });
+
+        FAIL_NEXT_POLL_TIMER.set(true);
+        window.dispatch_scheduled_retry();
+        assert!(snapshot().enabled_hour.is_none());
+        assert_eq!(readiness.borrow().last(), Some(&false));
+        set_clock("2026-12-05T13:00:01+08:00", Instant::now());
+        window.dispatch_scheduled_retry();
+        assert_eq!(snapshot().enabled_hour.as_deref(), Some("2026-12-05T13"));
+        assert_eq!(readiness.borrow().last(), Some(&true));
+        CARE.with_borrow_mut(|care| {
+            let care = care.as_mut().unwrap();
+            assert!(care.poll_retry.is_none());
+            assert!(care.schedule.claim("2026-12-05T13:02:00+08:00".into()).is_none());
+            assert!(care.schedule.claim("2026-12-05T15:02:00+08:00".into()).is_some());
+        });
+    }
+
+    #[test]
+    fn disabled_care_rejects_a_retry_message_from_its_previous_activation() {
+        let window = NativeSchedule::new("2026-12-05T12:58:00+08:00");
+        window.set_enabled(false);
+        FAIL_NEXT_POLL_TIMER.set(true);
+        window.set_enabled(true);
+        let stale = CARE.with_borrow(|care| care.as_ref().unwrap().poll_retry.as_ref().unwrap().id);
+        window.set_enabled(false);
+        unsafe { SendMessageW(window.0, RETRY_POLL, stale, 0) };
+        assert!(snapshot().enabled_hour.is_none());
+        CARE.with_borrow(|care| assert!(care.as_ref().unwrap().poll_retry.is_none()));
+
+        FAIL_NEXT_POLL_TIMER.set(true);
+        window.set_enabled(true);
+        unsafe { SendMessageW(window.0, RETRY_POLL, stale, 0) };
+        assert!(snapshot().enabled_hour.is_none());
+        CARE.with_borrow(|care| {
+            assert_ne!(care.as_ref().unwrap().poll_retry.as_ref().unwrap().id, stale);
+        });
     }
 
     #[test]

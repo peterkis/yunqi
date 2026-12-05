@@ -235,6 +235,7 @@ fn main() {
             let quit = MenuItem::with_id(app, "quit", "退出运气通", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&mode, &care, &quit])?;
             app.manage(EdgeMenu(mode));
+            let care_status = care.clone();
             app.manage(NotchCareMenu(care));
             TrayIconBuilder::new()
                 .tooltip("运气通 · 离线侧栏")
@@ -273,9 +274,20 @@ fn main() {
                 })
                 .build(app)?;
             let care_window = window.clone();
-            dock::start_notch_care(hwnd, move |signal| {
-                let _ = care_window.emit_to("main", "notch-care", signal);
-            });
+            dock::start_notch_care(
+                hwnd,
+                move |signal| {
+                    let _ = care_window.emit_to("main", "notch-care", signal);
+                },
+                move |ready| {
+                    let label = if dock::notch_care_enabled() && !ready {
+                        "时辰微关怀（正在重试）"
+                    } else {
+                        "时辰微关怀"
+                    };
+                    let _ = care_status.set_text(label);
+                },
+            );
             if !update::start(&window) {
                 window.show()?;
             }
