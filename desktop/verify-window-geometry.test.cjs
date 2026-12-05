@@ -300,12 +300,18 @@ test('each care window action requires a fresh PID from its selected page', asyn
   const { snapshot } = fixture();
   const page = { evaluate: fn => fn() };
   await assertCarePageOwner(page, 42);
-  for (const processId of [99, '42', undefined]) {
+  snapshot.processId = 99;
+  await assert.rejects(assertCarePageOwner(page, 42), {
+    exitCode: 86, message: /does not belong.*expected PID 42, observed PID 99/,
+  });
+  for (const processId of ['42', undefined, 0]) {
     snapshot.processId = processId;
-    await assert.rejects(assertCarePageOwner(page, 42), /does not belong to the isolated process/);
+    await assert.rejects(assertCarePageOwner(page, 42), error =>
+      error.exitCode === undefined && /native process ID/.test(error.message));
   }
   window.__TAURI_INTERNALS__.invoke = async () => { throw Error('unavailable owner'); };
-  await assert.rejects(assertCarePageOwner(page, 42), /unavailable owner/);
+  await assert.rejects(assertCarePageOwner(page, 42), error =>
+    error.exitCode === undefined && /unavailable owner/.test(error.message));
 });
 
 test('an invalid care owner argument rejects before reading the page', async () => {

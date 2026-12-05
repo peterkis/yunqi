@@ -11,14 +11,19 @@ function GetCareOwnerArgument([string]$op){
  "--care-owner-pid=$careProcessId"
 }
 function Ui($op,$argPath){
+ if($Phase -eq 'NotchCare' -and $UseWallClock){
+   InvokeCareUi $op $argPath
+   return
+ }
  $arguments=@($op)
  if($argPath){$arguments+=$argPath}
  $arguments+=@(GetCareOwnerArgument $op)
  & (Get-Command node.exe -ErrorAction Stop).Source "$PSScriptRoot\verify-window-geometry.cjs" @arguments
  if($LASTEXITCODE){throw "WebView check failed: $op"}
 }
-function InvokeBoundedCareUi([string]$op,[string]$argPath,[int]$timeoutMs){
- if($timeoutMs -le 0){throw "No time left for WebView check: $op"}
+function InvokeCareUi([string]$op,[string]$argPath,[int]$timeoutMs){
+ $bounded=$PSBoundParameters.ContainsKey('timeoutMs')
+ if($bounded -and $timeoutMs -le 0){throw "No time left for WebView check: $op"}
  $arguments='"{0}" {1} "{2}" {3}' -f (Join-Path $PSScriptRoot 'verify-window-geometry.cjs'),$op,$argPath,(GetCareOwnerArgument $op)
  $errorLog=if($argPath){"$argPath.stderr.log"}else{Join-Path $out "care-$op.stderr.log"}
  $budget=[Diagnostics.Stopwatch]::StartNew()
@@ -27,10 +32,14 @@ function InvokeBoundedCareUi([string]$op,[string]$argPath,[int]$timeoutMs){
  try {
    # Windows PowerShell can lose ExitCode for a redirected child without its handle.
    $null=$child.Handle
-   $remaining=[int][Math]::Max(0,$timeoutMs-$budget.ElapsedMilliseconds)
+   $remaining=if($bounded){[int][Math]::Max(0,$timeoutMs-$budget.ElapsedMilliseconds)}else{[Threading.Timeout]::Infinite}
    if(!$child.WaitForExit($remaining)){throw "WebView check timed out: $op"}
    if($child.ExitCode -ne 0){
      $detail=([string](Get-Content -LiteralPath $errorLog -Raw)).Trim()
+     if($UseWallClock -and $Phase -eq 'NotchCare' -and (Stop-NotchCareUnownedPreparation $careWallClockRun $child.ExitCode $op $detail $carePlanPath)){
+       Write-Output "NOT_RUN NotchCare -UseWallClock: $($careWallClockRun.plan.reason)"
+       exit 0
+     }
      throw "WebView check failed: $op. $detail"
    }
  }finally{
@@ -50,7 +59,7 @@ function ReadCareEvidence([string]$path){
  ConvertFrom-Json -InputObject $json
 }
 function ReadCareSnapshot([string]$path){
- InvokeBoundedCareUi care-snapshot $path 5000
+ InvokeCareUi care-snapshot $path 5000
  ReadCareEvidence $path
 }
 function ReadOwnedCareSnapshot([string]$path){
@@ -70,13 +79,12 @@ if($Phase -eq 'NotchCare'){
 }
 if($Phase -eq 'NotchCare' -and $UseWallClock){
  $careWallClockRun=@{}
+ $carePlanPath=Join-Path $out 'care-wall-clock-plan.json'
  function WriteCareWallClockPlan($plan,[switch]$RestorePanel,[switch]$Preparation){
    if($plan.status -eq 'NOT_RUN' -and $RestorePanel -and $plan.clockSource -ceq 'system'){
-     try{InvokeBoundedCareUi expand '' 6000}catch{$plan | Add-Member -NotePropertyName restoreError -NotePropertyValue $_.Exception.Message}
+     try{InvokeCareUi expand '' 6000}catch{$plan | Add-Member -NotePropertyName restoreError -NotePropertyValue $_.Exception.Message}
    }
-   $record=$plan.PSObject.Copy()
-   if($Preparation -and $plan.status -eq 'RUN'){$record.status='PREPARED'}
-   $record | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'care-wall-clock-plan.json')
+   Write-NotchCarePlanRecord $plan $carePlanPath -Preparation:$Preparation
    if($plan.status -eq 'NOT_RUN'){
      $reason=if($plan.readinessError){$plan.readinessError}else{$plan.reason}
      Write-Output "NOT_RUN NotchCare -UseWallClock: $reason Next run: $($plan.nextRunAt); eligible: $($plan.nextEligibleAt)"
@@ -463,7 +471,7 @@ if($Phase -eq 'NotchCare'){
    $requestPath=Join-Path $out 'care-native-request.json'
    $baselinePath=Join-Path $out ('care-native-baseline-'+[guid]::NewGuid().ToString('N')+'.json')
    try {
-     InvokeBoundedCareUi care-watch '' 5000
+     InvokeCareUi care-watch '' 5000
      # Recheck actual readiness and admission after all interactive preparation.
      if($UseWallClock){
        SetCareWallClockBudget -RestorePanel
@@ -552,7 +560,7 @@ if($Phase -eq 'NotchCare'){
      MovePointer $center $hoverY
      $cursor=[Probe]::Cursor()
      Require ($cursor.X -eq $center -and $cursor.Y -eq $hoverY -and [Probe]::Hit($cursor.X,$cursor.Y) -eq $hwnd) 'real pointer is over the care body'
-     InvokeBoundedCareUi care-hovered '' (Get-NotchCareGeometryTimeout $terminalAtMs $start.ElapsedMilliseconds 5000)
+     InvokeCareUi care-hovered '' (Get-NotchCareGeometryTimeout $terminalAtMs $start.ElapsedMilliseconds 5000)
      $coordinates=[double[]]@($terminal.frame.shape.points | ForEach-Object {$_[0]; $_[1]})
      $raster=[NotchCareRaster]::VerifyWindow($hwnd,$coordinates,$terminal.frame.shape.width)
      $confirmationPath=Join-Path $out ('care-confirmed-'+[guid]::NewGuid().ToString('N')+'.json')
@@ -562,7 +570,7 @@ if($Phase -eq 'NotchCare'){
        sequence=$terminal.frame.sequence; claimWindow=$claimWindow; clockSource=$clockSource; claimLocalTime=$terminal.activeClaim.localTime;
        resultPath=$confirmationPath; timeoutMs=$snapshotTimeout} | ConvertTo-Json -Depth 4 |
        Set-Content -LiteralPath $confirmationRequest -Encoding UTF8
-     InvokeBoundedCareUi care-confirm $confirmationRequest (Get-NotchCareGeometryTimeout $terminalAtMs $start.ElapsedMilliseconds 5000)
+     InvokeCareUi care-confirm $confirmationRequest (Get-NotchCareGeometryTimeout $terminalAtMs $start.ElapsedMilliseconds 5000)
      $confirmed=ReadCareEvidence $confirmationPath
      Require ((Test-NotchCareTerminal $confirmed $proc.Id $baseline.frame.epoch) -and $confirmed.clockSource -ceq $clockSource -and
        $confirmed.frame.epoch -eq $terminal.frame.epoch -and $confirmed.frame.sequence -eq $terminal.frame.sequence -and

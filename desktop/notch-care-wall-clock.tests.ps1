@@ -59,6 +59,33 @@ $afterSetup=Plan '2026-12-04T13:02:00+08:00'
 Check ($beforeSetup.status -eq 'RUN' -and $afterSetup.status -eq 'NOT_RUN') 'setup crossing first eligibility must stop rather than sample a potentially claimed slot'
 $cutoff=[DateTimeOffset]::Parse('2026-12-04T13:08:05+08:00').ToUnixTimeMilliseconds()
 $region=[pscustomobject]@{L=107;R=309;T=0;H=38}
+$lostRun=@{}
+$prepared=PrepareAt $lostRun '2026-12-04T13:01:55+08:00' 'first-owner.json'
+$ownerDetail='The debug endpoint does not belong to the isolated process (expected PID 42, observed PID 99).'
+$recordPath=[IO.Path]::GetTempFileName()
+try{
+ Write-NotchCarePlanRecord $prepared $recordPath -Preparation
+ Check (!(Stop-NotchCareUnownedPreparation $lostRun 1 'care-watch' 'IPC timed out' $recordPath)) 'a general WebView failure remains a failed check'
+ $firstRecord=Get-Content -Raw -LiteralPath $recordPath | ConvertFrom-Json
+ Check ($firstRecord.status -eq 'PREPARED' -and $null -eq $firstRecord.readinessError) 'the initial on-disk evidence is still a successful preparation'
+ Check (Stop-NotchCareUnownedPreparation $lostRun 86 'care-watch' $ownerDetail $recordPath) 'a confirmed foreign page ends a prepared attempt before its first sample'
+ $rejected=Get-Content -Raw -LiteralPath $recordPath | ConvertFrom-Json
+ Check ($rejected.status -eq 'NOT_RUN' -and $rejected.processId -eq 42 -and $rejected.slotId -ceq $prepared.slotId -and
+  $rejected.captureDeadlineMs -eq $cutoff -and [DateTimeOffset]$rejected.preparedAt -eq [DateTimeOffset]$prepared.preparedAt -and
+  $rejected.preparedWindow.startsAtMs -eq $prepared.claimWindow.startsAtMs -and $rejected.preparedHostSnapshot -ceq 'first-owner.json') 'owner loss keeps the original process, shichen, cutoff and first readiness evidence'
+ Check ($rejected.reason.Contains('care-watch') -and $rejected.reason.Contains($ownerDetail) -and $rejected.recheckedAt -and
+  $null -eq $rejected.firstSampleAt -and $null -eq $rejected.claimWindow -and $rejected.timeoutMs -eq 0) 'the rejection records the failing action and both PIDs without a fictitious first frame'
+ Check (!$rejected.clockSource -and $null -eq $rejected.hostSnapshot -and $null -eq $lostRun.snapshot) 'earlier ownership evidence cannot authorize a restore on the foreign page'
+ Check (!(Stop-NotchCareUnownedPreparation $lostRun 86 'expand' $ownerDetail $recordPath) -and $lostRun.plan.reason -ceq $rejected.reason) 'a rejected attempt keeps its first exit reason'
+ $sampledRun=@{}
+ $prepared=PrepareAt $sampledRun '2026-12-04T13:01:55+08:00' 'first-owner.json'
+ $sampledRun.plan=(Read-NotchCareFirstWallClockSample $prepared {
+  [pscustomobject]@{Region=$region;SampledAt=[DateTimeOffset]::Parse('2026-12-04T13:01:56+08:00')}
+ } -Run $sampledRun).Plan
+ Write-NotchCarePlanRecord $sampledRun.plan $recordPath
+ Check (!(Stop-NotchCareUnownedPreparation $sampledRun 86 'care-hovered' $ownerDetail $recordPath) -and
+  (Get-Content -Raw -LiteralPath $recordPath | ConvertFrom-Json).status -eq 'RUN') 'owner loss after the first frame remains a failed check in an admitted run'
+}finally{[IO.File]::Delete($recordPath)}
 foreach($otherTime in @('2026-12-04T15:01:55+08:00','2026-12-05T13:01:55+08:00','2026-12-04T11:01:55+08:00')){
  $run=@{}
  $original=PrepareAt $run '2026-12-04T13:01:59.900+08:00' 'initial.json'

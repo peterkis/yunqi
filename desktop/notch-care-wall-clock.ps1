@@ -112,27 +112,46 @@ function Get-NotchCareRunBudget([hashtable]$Run) {
 
 function Update-NotchCareWallClockPreparation {
  param([hashtable]$Run,[int]$ProcessId,[string]$SnapshotPath,[scriptblock]$ReadSnapshot,
-  [scriptblock]$ReadTime={ [DateTimeOffset]::Now })
+  [scriptblock]$ReadTime={ [DateTimeOffset]::Now },[string]$OwnerError)
  $initial=$Run['initialPlan']
- $snapshot=$null; $readinessError=$null
- $readiness=@{EnabledHour=$null; CurrentSlot=$null; ClockSource=$null}
- try{
-  $snapshot=& $ReadSnapshot $SnapshotPath
-  if(($initial -and $initial.processId -ne $ProcessId) -or !(Test-NotchCareSnapshotOwner $snapshot $ProcessId)){
-   throw 'The debug endpoint does not belong to the isolated process.'
-  }
-  $readiness=@{EnabledHour=$snapshot.enabledHour; CurrentSlot=$snapshot.currentSlot; ClockSource=$snapshot.clockSource}
- }catch{$readinessError=$_.Exception.Message; $snapshot=$null}
+ $snapshot=$null
+ $readinessError=$null
+ if($OwnerError){$readinessError=$OwnerError}else{
+  try{
+   $snapshot=& $ReadSnapshot $SnapshotPath
+   if(($initial -and $initial.processId -ne $ProcessId) -or !(Test-NotchCareSnapshotOwner $snapshot $ProcessId)){
+    throw 'The debug endpoint does not belong to the isolated process.'
+   }
+  }catch{$readinessError=$_.Exception.Message; $snapshot=$null}
+ }
  if($null -eq $initial){$Run.stopwatch=[Diagnostics.Stopwatch]::StartNew()}
- $plan=Get-NotchCareWallClockPlan -Now (& $ReadTime) @readiness -PreparedPlan $initial -BudgetLimitMs (Get-NotchCareRunBudget $Run)
+ $plan=Get-NotchCareWallClockPlan -Now (& $ReadTime) -EnabledHour $snapshot.enabledHour -CurrentSlot $snapshot.currentSlot `
+   -ClockSource $snapshot.clockSource -PreparedPlan $initial -BudgetLimitMs (Get-NotchCareRunBudget $Run)
+ if($OwnerError){$plan.reason=$OwnerError}
  $plan | Add-Member -NotePropertyMembers @{
-  processId=$(if($initial){$initial.processId}else{$ProcessId}); hostSnapshot=$SnapshotPath; readinessError=$readinessError
+  processId=$(if($initial){$initial.processId}else{$ProcessId}); hostSnapshot=$(if($SnapshotPath){$SnapshotPath}else{$null}); readinessError=$readinessError
   preparedHostSnapshot=$(if($initial){$initial.hostSnapshot}elseif($plan.status -eq 'RUN'){$SnapshotPath}else{$null})
   recheckedAt=$(if($initial){$plan.now}else{$null}); firstSampleAt=$null
  }
  if($null -eq $initial -and $plan.status -eq 'RUN'){$Run.initialPlan=$plan}
  $Run.plan=$plan
  $Run.snapshot=$snapshot
+}
+
+function Write-NotchCarePlanRecord($Plan,[string]$Path,[switch]$Preparation) {
+ $record=$Plan.PSObject.Copy()
+ if($Preparation -and $Plan.status -eq 'RUN'){$record.status='PREPARED'}
+ $record | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $Path
+}
+
+function Stop-NotchCareUnownedPreparation([hashtable]$Run,[int]$ExitCode,[string]$Operation,[string]$Detail,[string]$RecordPath) {
+ # Exit 86 is the same-page PID check in verify-window-geometry.cjs.
+ if($ExitCode -ne 86 -or !$Run.initialPlan -or $Run.plan.status -ne 'RUN' -or $Run.plan.firstSampleAt){return $false}
+ if(!$Detail){$Detail="The debug endpoint no longer belongs to PID $($Run.initialPlan.processId)."}
+ $reason="The $Operation owner check stopped this attempt before its first native sample. $Detail"
+ Update-NotchCareWallClockPreparation -Run $Run -ProcessId $Run.initialPlan.processId -OwnerError $reason
+ Write-NotchCarePlanRecord $Run.plan $RecordPath
+ return $true
 }
 
 function Read-NotchCareFirstWallClockSample($PreparedPlan,[scriptblock]$ReadRegion,[hashtable]$Run) {

@@ -117,12 +117,20 @@ function readCareSnapshot(page, timeoutMs = SNAPSHOT_TIMEOUT_MS) {
     page.evaluate(() => window.__TAURI_INTERNALS__.invoke('notch_care_snapshot')));
 }
 
+// The PowerShell verifier reserves exit 86 for a confirmed different owner.
+class CarePageOwnerMismatch extends Error {
+  exitCode = 86;
+}
+
 async function assertCarePageOwner(page, expectedProcessId) {
   if (!Number.isSafeInteger(expectedProcessId) || expectedProcessId <= 0)
     throw Error('A positive native process ID is required for a care window action');
   const snapshot = await readCareSnapshot(page);
-  if (snapshot?.processId !== expectedProcessId)
-    throw Error('The debug endpoint does not belong to the isolated process.');
+  const reported = snapshot?.processId;
+  if (!Number.isSafeInteger(reported) || reported <= 0)
+    throw Error('The debug page did not confirm a positive native process ID.');
+  if (reported !== expectedProcessId)
+    throw new CarePageOwnerMismatch(`The debug endpoint does not belong to the isolated process (expected PID ${expectedProcessId}, observed PID ${reported}).`);
 }
 
 // waitForFunction treats an async predicate's Promise as truthy before it resolves.
@@ -270,4 +278,7 @@ async function run() {
     }else throw Error('Unknown check');
   }finally{await browser.close();}
 }
-if (require.main === module) run().catch(e=>{console.error(e.message);process.exitCode=1});
+if (require.main === module) run().catch(error => {
+  console.error(error.message);
+  process.exitCode = error instanceof CarePageOwnerMismatch ? error.exitCode : 1;
+});
