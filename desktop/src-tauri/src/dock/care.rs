@@ -30,6 +30,8 @@ const WALL_CLOCK_RESOLUTION: Duration = Duration::from_millis(1);
 // Routine sampling also allows for small rate corrections between reads.
 const POLL_CLOCK_TOLERANCE: Duration = Duration::from_millis(50);
 const CLOCK_RECHECK_MS: u32 = 100;
+// The notification can arrive after the next regular poll has updated the clock sample.
+const CLOCK_EVIDENCE_AGE: Duration = Duration::from_millis(2 * POLL_MS as u64);
 #[cfg(not(test))]
 const RETRY_DELAY: Duration = Duration::from_millis(POLL_MS as u64);
 #[cfg(test)]
@@ -195,13 +197,14 @@ enum ClockAdjustment {
 struct PendingClockStep {
     before: ClockSample,
     last_observed_at: Instant,
+    offer_wait_started_at: Option<Instant>,
 }
 
 impl PendingClockStep {
-    fn is_recent(&self, clock: &ClockSample, age: Duration) -> bool {
-        clock
-            .monotonic_read
-            .is_some_and(|(_, end)| end.saturating_duration_since(self.last_observed_at) < age)
+    fn has_recent_evidence(&self, clock: &ClockSample) -> bool {
+        clock.monotonic_read.is_some_and(|(_, end)| {
+            end.saturating_duration_since(self.last_observed_at) < CLOCK_EVIDENCE_AGE
+        })
     }
 }
 
@@ -218,7 +221,7 @@ impl Care {
         let precise = matches!(observation, ClockObservation::TimeChange);
         let recent = self
             .pending_clock_step
-            .filter(|step| step.is_recent(&clock, Duration::from_millis(POLL_MS as u64)));
+            .filter(|step| step.has_recent_evidence(&clock));
         let latest_adjustment = self
             .latest_clock
             .as_ref()
@@ -246,6 +249,7 @@ impl Care {
                 .map(|(previous, (_, last_observed_at))| PendingClockStep {
                     before: recent.map_or(previous, |step| step.before),
                     last_observed_at,
+                    offer_wait_started_at: None,
                 })
         } else {
             recent
@@ -259,9 +263,14 @@ impl Care {
         rolled_back
     }
 
-    fn awaiting_clock_change(&self, clock: &ClockSample) -> bool {
+    fn wait_for_clock_change(&mut self, clock: &ClockSample) -> bool {
         self.pending_clock_step
-            .is_some_and(|step| step.is_recent(clock, Duration::from_millis(CLOCK_RECHECK_MS as u64)))
+            .as_mut()
+            .zip(clock.monotonic_read)
+            .is_some_and(|(step, (_, end))| {
+                let started = *step.offer_wait_started_at.get_or_insert(end);
+                end.saturating_duration_since(started) < Duration::from_millis(CLOCK_RECHECK_MS as u64)
+            })
     }
 
     fn claim_offer(&mut self, local_time: String) -> Option<Offer> {
@@ -595,19 +604,14 @@ pub(super) fn tick(hwnd: HWND) {
     }
     let clock = clock_sample();
     let now = clock.as_ref().map(ClockSample::local_time);
-    let Some((rolled_back, awaiting_clock, active)) = CARE.with_borrow_mut(|care| {
+    let Some((rolled_back, active)) = CARE.with_borrow_mut(|care| {
         let care = care.as_mut()?;
         // Observe while expanded, busy or hidden too, so clock correction is
         // not deferred until a later eligible window happens to become idle.
         let rolled_back = clock.zip(now.as_deref()).is_some_and(|(clock, now)| {
             care.observe_clock(clock, now, ClockObservation::Routine)
         });
-        let awaiting_clock = clock.as_ref().is_some_and(|clock| care.awaiting_clock_change(clock));
-        Some((
-            rolled_back,
-            awaiting_clock,
-            care.active_claim.as_ref().map(|claim| claim.claimed_at),
-        ))
+        Some((rolled_back, care.active_claim.as_ref().map(|claim| claim.claimed_at)))
     }) else {
         return;
     };
@@ -622,17 +626,21 @@ pub(super) fn tick(hwnd: HWND) {
         {
             dismiss(hwnd);
         }
-    } else if idle_notch(hwnd) && now.is_some_and(|now| can_offer(hwnd, &now)) {
-        if awaiting_clock {
-            defer_clock_recheck(hwnd);
-        } else {
+    } else if let Some((clock, now)) = clock.zip(now.as_deref()) {
+        if idle_notch(hwnd) && can_offer(hwnd, now) && !defer_clock_recheck(hwnd, &clock) {
             notify(Signal::Ready);
         }
     }
 }
 
-fn defer_clock_recheck(hwnd: HWND) {
-    unsafe { SetTimer(hwnd, CLOCK_RECHECK_TIMER, CLOCK_RECHECK_MS, None) };
+fn defer_clock_recheck(hwnd: HWND, clock: &ClockSample) -> bool {
+    let waiting = CARE.with_borrow_mut(|care| {
+        care.as_mut().is_some_and(|care| care.wait_for_clock_change(clock))
+    });
+    if waiting {
+        unsafe { SetTimer(hwnd, CLOCK_RECHECK_TIMER, CLOCK_RECHECK_MS, None) };
+    }
+    waiting
 }
 
 pub(super) fn recheck_clock(hwnd: HWND) {
@@ -646,20 +654,18 @@ pub fn claim(hwnd: HWND) -> Option<Offer> {
     }
     let clock = clock_sample()?;
     let now = clock.local_time();
-    let (rolled_back, awaiting_clock) = CARE.with_borrow_mut(|care| {
+    let rolled_back = CARE.with_borrow_mut(|care| {
         let care = care.as_mut()?;
-        let rolled_back = care.observe_clock(clock, &now, ClockObservation::Routine);
-        Some((rolled_back, care.awaiting_clock_change(&clock)))
+        Some(care.observe_clock(clock, &now, ClockObservation::Routine))
     })?;
     if rolled_back {
         dismiss(hwnd);
         return None;
     }
-    if awaiting_clock {
-        defer_clock_recheck(hwnd);
-        return None;
-    }
-    if !can_offer(hwnd, &now) || unsafe { SetTimer(hwnd, TIMER, WATCH_MS, None) } == 0 {
+    if !can_offer(hwnd, &now)
+        || defer_clock_recheck(hwnd, &clock)
+        || unsafe { SetTimer(hwnd, TIMER, WATCH_MS, None) } == 0
+    {
         return None;
     }
     CARE.with_borrow_mut(|care| care.as_mut()?.claim_offer(now))
@@ -970,6 +976,8 @@ mod tests {
     #[test]
     fn a_late_timechange_keeps_the_small_rollback_seen_by_the_poll() {
         let window = NativeSchedule::new("2026-12-04T12:59:00+08:00");
+        TEST_IDLE_DESKTOP.set(true);
+        let signals = record_signals();
         let poll = Instant::now();
         window.send_at("2026-12-04T13:01:55+08:00", poll, WM_TIMER, TIMER);
         window.send_at(
@@ -978,10 +986,8 @@ mod tests {
             WM_TIMER,
             TIMER,
         );
-        CARE.with_borrow(|care| {
-            let care = care.as_ref().unwrap();
-            assert!(care.awaiting_clock_change(&care.latest_clock.unwrap()));
-        });
+        assert!(signals.borrow().is_empty());
+        assert!(claim(window.0).is_none());
         window.send_at(
             "2026-12-04T13:02:09.985+08:00",
             poll + Duration::from_millis(15010),
@@ -994,6 +1000,47 @@ mod tests {
             assert!(schedule.claim("2026-12-04T13:02:10+08:00".into()).is_none());
             assert!(schedule.claim("2026-12-04T15:02:00+08:00".into()).is_some());
         });
+    }
+
+    #[test]
+    fn rollback_evidence_survives_the_next_poll_before_a_delayed_timechange() {
+        let window = NativeSchedule::new("2026-12-04T12:59:00+08:00");
+        TEST_IDLE_DESKTOP.set(true);
+        let signals = record_signals();
+        let poll = Instant::now();
+        window.send_at("2026-12-04T13:01:40+08:00", poll, WM_TIMER, TIMER);
+        window.send_at(
+            "2026-12-04T13:01:54.975+08:00",
+            poll + Duration::from_secs(15),
+            WM_TIMER,
+            TIMER,
+        );
+        window.send_at(
+            "2026-12-04T13:02:09.975+08:00",
+            poll + Duration::from_secs(30),
+            WM_TIMER,
+            TIMER,
+        );
+        let ready_before_notice = !signals.borrow().is_empty();
+        let claim_before_notice = claim(window.0).is_some();
+
+        window.send_at(
+            "2026-12-04T13:02:09.980+08:00",
+            poll + Duration::from_millis(30_005),
+            WM_TIMECHANGE,
+            0,
+        );
+        assert_eq!(
+            (snapshot().enabled_hour.as_deref(), ready_before_notice, claim_before_notice),
+            (Some("2026-12-04T13"), false, false)
+        );
+        assert!(claim(window.0).is_none());
+        assert!(!snapshot().current_slot.unwrap().claimed);
+        set_clock(
+            "2026-12-04T15:02:00+08:00",
+            poll + Duration::from_secs(2 * 60 * 60),
+        );
+        assert_eq!(claim(window.0).unwrap().slot_id, "2026-12-04T15");
     }
 
     #[test]
@@ -1048,10 +1095,13 @@ mod tests {
     #[test]
     fn routine_poll_keeps_the_shichen_eligible_for_small_clock_rate_differences() {
         let window = NativeSchedule::new("2026-12-04T12:59:00+08:00");
+        TEST_IDLE_DESKTOP.set(true);
+        let signals = record_signals();
         let poll = Instant::now();
         window.send_at("2026-12-04T13:01:55+08:00", poll, WM_TIMER, TIMER);
         let now = "2026-12-04T13:02:09.990+08:00";
         window.send_at(now, poll + Duration::from_secs(15), WM_TIMER, TIMER);
+        assert!(signals.borrow().is_empty());
         let rechecked = "2026-12-04T13:02:10.090+08:00";
         window.send_at(
             rechecked,
@@ -1059,11 +1109,8 @@ mod tests {
             WM_TIMER,
             CLOCK_RECHECK_TIMER,
         );
-        CARE.with_borrow_mut(|care| {
-            let care = care.as_mut().unwrap();
-            assert!(!care.awaiting_clock_change(&care.latest_clock.unwrap()));
-            assert!(care.schedule.available(rechecked).is_some());
-        });
+        assert!(matches!(signals.borrow().as_slice(), [Signal::Ready]));
+        assert_eq!(claim(window.0).unwrap().slot_id, "2026-12-04T13");
     }
 
     #[test]

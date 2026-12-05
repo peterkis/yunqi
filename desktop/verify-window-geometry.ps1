@@ -454,13 +454,14 @@ if($Phase -eq 'NotchCare'){
    $bmp=[Drawing.Bitmap]::new($canvas.W,(Px 46))
    $graphics=[Drawing.Graphics]::FromImage($bmp)
    $frames=[Collections.Generic.List[object]]::new()
+   $captures=[Collections.Generic.List[Drawing.Bitmap]]::new()
    $lastWidth=0
-   $captureCount=0
    $watcher=$null
    $resultPath=Join-Path $out ('care-native-terminal-'+[guid]::NewGuid().ToString('N')+'.json')
    $requestPath=Join-Path $out 'care-native-request.json'
    $baselinePath=Join-Path $out ('care-native-baseline-'+[guid]::NewGuid().ToString('N')+'.json')
    try {
+     InvokeBoundedCareUi care-watch '' 5000
      # Recheck actual readiness and admission after all interactive preparation.
      if($UseWallClock){
        SetCareWallClockBudget -RestorePanel
@@ -481,11 +482,12 @@ if($Phase -eq 'NotchCare'){
        claimWindow=$claimWindow; clockSource=$clockSource; timeoutMs=$timeout; resultPath=$resultPath} |
        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $requestPath -Encoding UTF8
      $arguments='"{0}" care-native-settled "{1}"' -f (Join-Path $PSScriptRoot 'verify-window-geometry.cjs'),$requestPath
-     $watcher=Start-Process -FilePath (Get-Command node.exe -ErrorAction Stop).Source -ArgumentList $arguments -PassThru -NoNewWindow `
+     $watcher=Start-Process -FilePath (Get-Command node.exe -ErrorAction Stop).Source -ArgumentList $arguments -PassThru -WindowStyle Hidden `
        -RedirectStandardOutput (Join-Path $out 'care-native-watcher.log') -RedirectStandardError (Join-Path $out 'care-native-watcher.err.log')
      $start=[Diagnostics.Stopwatch]::StartNew()
      if(!$UseWallClock){SetCareClock $time}
      do {
+       if(Test-Path -LiteralPath $resultPath){break}
        $frame=[Probe]::RegionBounds($hwnd)
        $sample=[pscustomobject]@{milliseconds=$start.ElapsedMilliseconds; left=$frame.L; right=$frame.R; width=$frame.W; top=$frame.T; height=$frame.H}
        $frames.Add($sample)
@@ -494,11 +496,12 @@ if($Phase -eq 'NotchCare'){
        if($r.L -ne $canvas.L -or $r.T -ne $canvas.T -or $r.W -ne $canvas.W -or $r.H -ne $canvas.H){
          throw 'The native care canvas moved or resized'
        }
+       if(Test-Path -LiteralPath $resultPath){break}
        if($frame.W -ne $lastWidth){
-         if($captureCount -lt 75){
+         if($captures.Count -lt 75){
+           # Saving PNGs can block past the live notice lifetime.
            $graphics.CopyFromScreen($canvas.L,$canvas.T,0,0,$bmp.Size)
-           $bmp.Save((Join-Path $out ('care-frame-{0:D2}.png' -f $captureCount)))
-           $captureCount++
+           $captures.Add($bmp.Clone())
          }
          $lastWidth=$frame.W
        }
@@ -511,6 +514,13 @@ if($Phase -eq 'NotchCare'){
      $terminal=ReadCareEvidence $resultPath
      Require ((Test-NotchCareTerminal $terminal $proc.Id $baseline.frame.epoch) -and $terminal.clockSource -ceq $clockSource -and
        $terminal.activeClaim.slotId -ceq $claimWindow.slotId -and $terminal.activeClaim.localTime -is [string]) 'the host accepted a fresh terminal care frame'
+     # Hold this offer before the exact raster check, CDP confirmation and PNG writes.
+     $hoverY=$canvas.T+(Px 18)
+     $hoverRequestedMs=$start.ElapsedMilliseconds
+     MovePointer $center $hoverY
+     $cursor=[Probe]::Cursor()
+     Require ($cursor.X -eq $center -and $cursor.Y -eq $hoverY -and [Probe]::Hit($cursor.X,$cursor.Y) -eq $hwnd) 'real pointer is over the care body'
+     InvokeBoundedCareUi care-hovered '' ([int][Math]::Min(5000,$timeout-$start.ElapsedMilliseconds))
      $coordinates=[double[]]@($terminal.frame.shape.points | ForEach-Object {$_[0]; $_[1]})
      $raster=[NotchCareRaster]::VerifyWindow($hwnd,$coordinates,$terminal.frame.shape.width)
      $confirmationPath=Join-Path $out ('care-confirmed-'+[guid]::NewGuid().ToString('N')+'.json')
@@ -528,12 +538,19 @@ if($Phase -eq 'NotchCare'){
        $confirmed.frame.epoch -eq $terminal.frame.epoch -and $confirmed.frame.sequence -eq $terminal.frame.sequence -and
        $confirmed.activeClaim.slotId -ceq $claimWindow.slotId -and
        $confirmed.activeClaim.localTime -ceq $terminal.activeClaim.localTime) 'the same accepted care frame is current after raster verification'
-     @{host=$confirmed; signal=$resultPath; confirmation=$confirmationPath; claimWindow=$claimWindow; dpi=$dpi; raster=$raster} | ConvertTo-Json -Depth 10 |
+     @{host=$confirmed; signal=$resultPath; confirmation=$confirmationPath; claimWindow=$claimWindow; dpi=$dpi; raster=$raster;
+       hoverRequestedMs=$hoverRequestedMs; confirmedMs=$start.ElapsedMilliseconds} | ConvertTo-Json -Depth 10 |
        Set-Content -LiteralPath (Join-Path $out 'care-terminal-geometry.json')
      Require $true 'the real native region exactly matches the accepted terminal raster'
    }finally{
-     try{$frames | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'care-frames.json')}
+     try{
+       $frames | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'care-frames.json')
+       for($i=0;$i -lt $captures.Count;$i++){
+         $captures[$i].Save((Join-Path $out ('care-frame-{0:D2}.png' -f $i)))
+       }
+     }
      finally{
+       foreach($capture in $captures){$capture.Dispose()}
        $graphics.Dispose();$bmp.Dispose()
        if($watcher){
          try{
@@ -578,12 +595,6 @@ if($Phase -eq 'NotchCare'){
    }finally{$graphics.Dispose();$bmp.Dispose()}
    $shadow=[Probe]::Shadow($proc.Id)
    Require ($shadow -eq [IntPtr]::Zero -or ![Probe]::IsWindowVisible($shadow)) 'care has no visible native shadow'
-   Ui care-watch
-   MovePointer $center ($canvas.T+(Px 18))
-   $cursor=[Probe]::Cursor()
-   Require ($cursor.X -eq $center -and $cursor.Y -eq $canvas.T+(Px 18) -and
-     [Probe]::Hit($cursor.X,$cursor.Y) -eq $hwnd) 'real pointer is over the care body'
-   Ui care-hovered
    Start-Sleep -Seconds 7
    Ui care-settled
    Require $true 'hover holds care beyond the automatic reading time'
