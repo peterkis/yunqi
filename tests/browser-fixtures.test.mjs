@@ -122,7 +122,7 @@ test('layout fixture retries the complete measurement until all original expecta
 function fusionPage(context, options = {}) {
   const {
     name = 'fusion-orbit', level = 'full', awake = true, running = true,
-    playState = running ? 'running' : 'paused', className = 'fusion-loop',
+    playState = running ? 'running' : 'paused', className = 'fusion-orbit fusion-loop',
     cssAnimation = true, iterations = Infinity, duration = 120000,
     durationCss = duration / 1000 + 's', forcedColors = false,
   } = options;
@@ -195,14 +195,27 @@ for (const [name, changes] of [
   });
 }
 
-for (const [name, duration] of [
-  ['fusion-orbit', 120000],
-  ['fusion-pulse', 2800],
+for (const [name, duration, targetClass] of [
+  ['fusion-orbit', 120000, 'fusion-orbit'],
+  ['fusion-pulse', 2800, 'fusion-progress-pulse'],
+  ['fusion-pulse', 2800, 'fusion-live-halo'],
 ]) {
-  test('ambient duration oracle accepts ' + name + ' at ' + duration + 'ms', async context => {
-    const snapshot = await expectFusionLoops(fusionPage(context, { name, duration }).page);
+  test('ambient duration oracle accepts ' + name + ' on ' + targetClass, async context => {
+    const snapshot = await expectFusionLoops(fusionPage(context, { name, duration, className: targetClass + ' fusion-loop' }).page);
     assert.equal(snapshot.loops.length, 1);
     assert.equal(snapshot.loops[0].duration, duration);
+  });
+}
+
+for (const [name, duration, targetClass] of [
+  ['fusion-pulse', 2800, 'fusion-orbit'],
+  ['fusion-orbit', 120000, 'fusion-progress-pulse'],
+  ['fusion-orbit', 120000, 'fusion-live-halo'],
+]) {
+  test('ambient oracle rejects the swapped target ' + name + ' on ' + targetClass, async context => {
+    const { page } = fusionPage(context, { name, duration, className: targetClass + ' fusion-loop' });
+    await assert.rejects(expectFusionLoops(page), /unapproved animation target/);
+    await assert.rejects(waitForAnimations(page));
   });
 }
 

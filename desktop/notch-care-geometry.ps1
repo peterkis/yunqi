@@ -1,3 +1,12 @@
+# Validate each sampled input region against the compact notch dimensions.
+function Assert-NotchCareSample($Sample,$Initial,[int]$CanvasWidth) {
+ if($Sample.top -ne $Initial.T -or [Math]::Abs($Sample.height-$Initial.H) -gt 1 -or
+   [Math]::Abs($Sample.left+$Sample.right-$CanvasWidth) -gt 2){
+   throw ('A care frame changed height, top or center at {0} ms (width={1}, height={2}, top={3}, left={4}, right={5})' -f
+     $Sample.milliseconds,$Sample.width,$Sample.height,$Sample.top,$Sample.left,$Sample.right)
+ }
+}
+
 # Reject incomplete or stale IPC evidence before using any raster coordinates.
 function Test-NotchCareTerminal($Snapshot,[int]$ProcessId,[long]$BaselineEpoch) {
  function IsFiniteNumber($value) {

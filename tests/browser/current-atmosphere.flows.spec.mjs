@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expectTextContrast } from './visual-assertions.mjs';
 import { test, expect, waitForAnimations } from './fixtures.mjs';
-import { expectFusionLoops } from './fusion-motion-helpers.mjs';
+import { expectFusionLoops, fusionLoopRules, readFusionLoopSnapshot } from './fusion-motion-helpers.mjs';
 import { routeBirthClock } from './test-clock.mjs';
 
 const currentRoot = page => page.locator('.current-overview');
@@ -157,6 +157,29 @@ test('golden fusion uses the fixed balanced strength and real progress in both t
     await waitForAnimations(page);
     expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()).violations).toEqual([]);
     if (motionMode === 'off') await capture(page, testInfo, `fusion-${theme}`);
+  }
+});
+
+test('the fusion loop oracle rejects swapped animation targets in the real rings', async ({ page }) => {
+  await loadAtmosphere(page);
+  await waitForAnimations(page);
+  await expectFusionLoops(page);
+  const mutation = await page.addStyleTag({ content: `
+    .fusion-orbit { animation-name: fusion-pulse !important; animation-duration: 2.8s !important; }
+    .fusion-progress-pulse, .fusion-live-halo { animation-name: fusion-orbit !important; animation-duration: 120s !important; }
+  ` });
+  try {
+    const snapshot = await page.evaluate(readFusionLoopSnapshot, { rules: fusionLoopRules });
+    expect(snapshot.failures).toEqual(expect.arrayContaining([
+      ['fusion-pulse', 'fusion-orbit'],
+      ['fusion-orbit', 'fusion-progress-pulse'],
+      ['fusion-orbit', 'fusion-live-halo'],
+    ].map(([name, target]) => expect.objectContaining({
+      name, target: expect.stringContaining(target), reason: 'Loop uses an unapproved animation target',
+    }))));
+    expect(await page.evaluate(readFusionLoopSnapshot, { rules: fusionLoopRules, settledOnly: true })).toBe(false);
+  } finally {
+    await mutation.evaluate(style => style.remove());
   }
 });
 

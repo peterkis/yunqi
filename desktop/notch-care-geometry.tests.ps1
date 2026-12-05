@@ -31,6 +31,19 @@ function Check([bool]$condition,[string]$message){
  $script:passed++
  Write-Output "PASS $message"
 }
+$initial=[pscustomobject]@{T=0;H=38}
+$stableSample=@{milliseconds=8;left=107;right=309;width=202;top=0;height=38}
+Assert-NotchCareSample ([pscustomobject]$stableSample) $initial 416
+Check $true 'a repeated width with stable geometry remains valid'
+foreach($mutation in @(@{height=42},@{top=4},@{left=112;right=314})){
+ $sample=$stableSample.Clone()
+ foreach($key in $mutation.Keys){$sample[$key]=$mutation[$key]}
+ $failure=$null
+ try{Assert-NotchCareSample ([pscustomobject]$sample) $initial 416}catch{$failure=$_.Exception.Message}
+ Check ($failure -like 'A care frame changed height, top or center*') ('a same-width anomaly is rejected: '+($mutation.Keys -join ', '))
+}
+Write-Output "$passed native sampling assertions passed."
+$passed=0
 $terminalJson=@{processId=42; enabledHour='2026-12-04T09'; claimed=$true;
  frame=@{epoch=8; sequence=3; commit=$true; settledCompact=$false; shape=$shape}} | ConvertTo-Json -Depth 10
 Check (Test-NotchCareTerminal ($terminalJson | ConvertFrom-Json) 42 7) 'complete fresh native terminal evidence is accepted'

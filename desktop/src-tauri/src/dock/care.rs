@@ -25,6 +25,9 @@ use windows_sys::Win32::{
 pub(super) const TIMER: usize = 0x5954;
 pub(super) const RETRY_POLL: u32 = WM_APP + 403;
 const POLL_MS: u32 = 15_000;
+const WALL_CLOCK_RESOLUTION: Duration = Duration::from_millis(1);
+// Routine sampling also allows for small rate corrections between reads.
+const POLL_CLOCK_TOLERANCE: Duration = Duration::from_millis(50);
 #[cfg(not(test))]
 const RETRY_DELAY: Duration = Duration::from_millis(POLL_MS as u64);
 #[cfg(test)]
@@ -163,11 +166,22 @@ struct ActiveClaim {
 }
 
 impl Care {
-    fn observe_clock(&mut self, clock: ClockSample, local_time: &str) {
-        if !self.schedule.enabled_hour.is_empty() {
-            self.latest_clock = Some(clock);
+    fn observe_clock(&mut self, clock: ClockSample, local_time: &str, tolerance: Duration) -> bool {
+        if self.schedule.enabled_hour.is_empty() {
+            return false;
+        }
+        // A timer or claim can observe the correction before WM_TIMECHANGE.
+        let rolled_back = self
+            .latest_clock
+            .as_ref()
+            .is_some_and(|previous| clock.rolled_back_since(previous, tolerance));
+        if rolled_back {
+            self.schedule.enable(local_time);
+        } else {
             self.schedule.observe(local_time);
         }
+        self.latest_clock = Some(clock);
+        rolled_back
     }
 
     fn claim_offer(&mut self, local_time: String) -> Option<Offer> {
@@ -194,8 +208,7 @@ impl Drop for PollRetry {
 #[derive(Clone, Copy)]
 struct ClockSample {
     wall_ms: i64,
-    started: Instant,
-    finished: Instant,
+    monotonic_read: Option<(Instant, Instant)>,
 }
 
 impl ClockSample {
@@ -203,14 +216,18 @@ impl ClockSample {
         yunqi_core::calendar::clock_local_time(self.wall_ms)
     }
 
-    fn rolled_back_since(&self, previous: &Self) -> bool {
+    fn rolled_back_since(&self, previous: &Self, tolerance: Duration) -> bool {
         let Ok(wall_elapsed) = u64::try_from(self.wall_ms.saturating_sub(previous.wall_ms)) else {
             return true;
         };
-        // Bracket both wall reads to exclude scheduling delays, then allow for
-        // the millisecond precision of the wall clock samples.
-        let elapsed = self.started.saturating_duration_since(previous.finished);
-        Duration::from_millis(wall_elapsed).saturating_add(Duration::from_millis(1)) < elapsed
+        let Some(((started, _), (_, previous_finished))) =
+            self.monotonic_read.zip(previous.monotonic_read)
+        else {
+            return false;
+        };
+        // Bracket both wall reads to exclude scheduling delays.
+        let elapsed = started.saturating_duration_since(previous_finished);
+        Duration::from_millis(wall_elapsed).saturating_add(tolerance) < elapsed
     }
 }
 
@@ -235,22 +252,22 @@ fn clock_sample() -> Option<ClockSample> {
     if let Some(sample) = TEST_CLOCK.get() {
         return Some(sample);
     }
-    let started = Instant::now();
-    let wall_ms = wall_clock_ms()?;
-    Some(ClockSample {
-        wall_ms,
-        started,
-        finished: Instant::now(),
-    })
-}
-
-fn wall_clock_ms() -> Option<i64> {
-    // The isolated Windows geometry harness can advance only this clock.
+    // The isolated geometry harness sets a wall clock that may stay frozen.
+    // A backwards file value still resets the slot, independent of real time.
     #[cfg(feature = "notch-care-verification")]
     if let Some(path) = std::env::var_os("YUNQI_TEST_CARE_CLOCK") {
-        return std::fs::read_to_string(path).ok()?.trim().parse().ok();
+        let wall_ms = std::fs::read_to_string(path).ok()?.trim().parse().ok()?;
+        return Some(ClockSample {
+            wall_ms,
+            monotonic_read: None,
+        });
     }
-    Some(yunqi_core::clock_ms())
+    let started = Instant::now();
+    let wall_ms = yunqi_core::clock_ms();
+    Some(ClockSample {
+        wall_ms,
+        monotonic_read: Some((started, Instant::now())),
+    })
 }
 
 pub fn start(
@@ -380,15 +397,8 @@ pub(super) fn clock_changed(hwnd: HWND) {
     if let Some(clock) = clock_sample() {
         let now = clock.local_time();
         CARE.with_borrow_mut(|care| {
-            if let Some(care) = care.as_mut().filter(|care| !care.schedule.enabled_hour.is_empty()) {
-                // Wall time can still be ahead of the last poll after a rollback.
-                // Use elapsed monotonic time and set the boundary in this turn.
-                let previous = care.latest_clock.replace(clock);
-                if previous.is_some_and(|previous| clock.rolled_back_since(&previous)) {
-                    care.schedule.enable(&now);
-                } else {
-                    care.schedule.observe(&now);
-                }
+            if let Some(care) = care {
+                care.observe_clock(clock, &now, WALL_CLOCK_RESOLUTION);
             }
         });
     }
@@ -467,15 +477,24 @@ pub(super) fn tick(hwnd: HWND) {
     }
     let clock = clock_sample();
     let now = clock.as_ref().map(ClockSample::local_time);
-    let active = CARE.with_borrow_mut(|care| {
+    let Some((rolled_back, active)) = CARE.with_borrow_mut(|care| {
         let care = care.as_mut()?;
         // Observe while expanded, busy or hidden too, so clock correction is
         // not deferred until a later eligible window happens to become idle.
-        if let Some((clock, now)) = clock.zip(now.as_deref()) {
-            care.observe_clock(clock, now);
-        }
-        care.active_claim.as_ref().map(|claim| claim.claimed_at)
-    });
+        let rolled_back = clock.zip(now.as_deref()).is_some_and(|(clock, now)| {
+            care.observe_clock(clock, now, POLL_CLOCK_TOLERANCE)
+        });
+        Some((
+            rolled_back,
+            care.active_claim.as_ref().map(|claim| claim.claimed_at),
+        ))
+    }) else {
+        return;
+    };
+    if rolled_back {
+        dismiss(hwnd);
+        return;
+    }
     if let Some(claimed) = active {
         if !window_visible(hwnd)
             || !desktop_allows_notice()
@@ -494,11 +513,14 @@ pub fn claim(hwnd: HWND) -> Option<Offer> {
     }
     let clock = clock_sample()?;
     let now = clock.local_time();
-    CARE.with_borrow_mut(|care| {
-        if let Some(care) = care {
-            care.observe_clock(clock, &now);
-        }
+    let rolled_back = CARE.with_borrow_mut(|care| {
+        care.as_mut()
+            .is_some_and(|care| care.observe_clock(clock, &now, POLL_CLOCK_TOLERANCE))
     });
+    if rolled_back {
+        dismiss(hwnd);
+        return None;
+    }
     if !can_offer(hwnd, &now) || unsafe { SetTimer(hwnd, TIMER, WATCH_MS, None) } == 0 {
         return None;
     }
@@ -525,8 +547,7 @@ mod tests {
             .unwrap();
         TEST_CLOCK.set(Some(ClockSample {
             wall_ms,
-            started: instant,
-            finished: instant,
+            monotonic_read: Some((instant, instant)),
         }));
     }
 
@@ -770,6 +791,56 @@ mod tests {
             assert!(schedule.claim("2026-12-04T13:02:06+08:00".into()).is_none());
             assert!(schedule.claim("2026-12-04T15:02:00+08:00".into()).is_some());
         });
+    }
+
+    #[test]
+    fn a_native_poll_before_the_timechange_message_still_skips_the_corrected_shichen() {
+        let window = NativeSchedule::new("2026-12-04T12:59:00+08:00");
+        let poll = Instant::now();
+        window.send_at("2026-12-04T13:01:55+08:00", poll, WM_TIMER, TIMER);
+        // The wall clock was 13:02:10, then went back seven seconds before the poll.
+        let corrected = "2026-12-04T13:02:03+08:00";
+        window.send_at(corrected, poll + Duration::from_secs(15), WM_TIMER, TIMER);
+        let eligible_before_message = CARE.with_borrow_mut(|care| {
+            care.as_mut().unwrap().schedule.available(corrected).is_some()
+        });
+        window.send_at(
+            "2026-12-04T13:02:03.010+08:00",
+            poll + Duration::from_millis(15010),
+            WM_TIMECHANGE,
+            0,
+        );
+        CARE.with_borrow_mut(|care| {
+            let schedule = &mut care.as_mut().unwrap().schedule;
+            assert!(!eligible_before_message, "the poll could offer before WM_TIMECHANGE");
+            assert_eq!(schedule.enabled_hour, "2026-12-04T13");
+            assert!(schedule.claim("2026-12-04T13:02:04+08:00".into()).is_none());
+            assert!(schedule.claim("2026-12-04T15:02:00+08:00".into()).is_some());
+        });
+    }
+
+    #[test]
+    fn routine_poll_keeps_the_shichen_eligible_for_small_clock_rate_differences() {
+        let window = NativeSchedule::new("2026-12-04T12:59:00+08:00");
+        let poll = Instant::now();
+        window.send_at("2026-12-04T13:01:55+08:00", poll, WM_TIMER, TIMER);
+        let now = "2026-12-04T13:02:09.990+08:00";
+        window.send_at(now, poll + Duration::from_secs(15), WM_TIMER, TIMER);
+        CARE.with_borrow_mut(|care| {
+            let schedule = &mut care.as_mut().unwrap().schedule;
+            assert!(schedule.available(now).is_some());
+        });
+    }
+
+    #[test]
+    fn a_frozen_verification_clock_only_rolls_back_when_its_wall_value_decreases() {
+        let before = ClockSample {
+            wall_ms: 1000,
+            monotonic_read: None,
+        };
+        assert!(!before.rolled_back_since(&before, POLL_CLOCK_TOLERANCE));
+        let earlier = ClockSample { wall_ms: 999, ..before };
+        assert!(earlier.rolled_back_since(&before, POLL_CLOCK_TOLERANCE));
     }
 
     #[test]

@@ -2,8 +2,8 @@ import { expect } from '@playwright/test';
 
 // Independent acceptance values from the approved current-page design.
 export const fusionLoopRules = {
-  'fusion-orbit': { duration: 120000, token: '--fusion-orbit-duration', selector: '[data-current-fusion] .fusion-loop' },
-  'fusion-pulse': { duration: 2800, token: '--fusion-pulse-duration', selector: '[data-current-fusion] .fusion-loop' },
+  'fusion-orbit': { duration: 120000, token: '--fusion-orbit-duration', selector: '[data-current-fusion] .fusion-orbit.fusion-loop' },
+  'fusion-pulse': { duration: 2800, token: '--fusion-pulse-duration', selector: '[data-current-fusion] .fusion-loop:is(.fusion-progress-pulse, .fusion-live-halo)' },
   qiBreathPrimary: { duration: 10000, token: '--fusion-aura-duration', selector: '[data-current-fusion] .fusion-annual-aura > .fusion-aura-primary.fusion-loop' },
   qiBreathSecondary: { duration: 12600, token: '--fusion-aura-secondary-duration', selector: '[data-current-fusion] .fusion-annual-aura > .fusion-aura-secondary.fusion-loop' },
   qiBreathCore: { duration: 9400, token: '--fusion-aura-core-duration', selector: '[data-current-fusion] .fusion-annual-aura > .fusion-aura-core.fusion-loop' },
@@ -19,10 +19,11 @@ export const ambientLoopRules = {
  * The full snapshot separately checks duration, tokens and lifecycle state. */
 export function readFusionLoopSnapshot({ rules, settledOnly = false }) {
   const animations = document.getAnimations();
-  const matchesRule = animation => typeof CSSAnimation === 'function' && animation instanceof CSSAnimation &&
-    animation.effect?.target instanceof Element && !animation.effect.pseudoElement && Object.hasOwn(rules, animation.animationName) &&
+  const hasCssElementTarget = animation => typeof CSSAnimation === 'function' && animation instanceof CSSAnimation &&
+    animation.effect?.target instanceof Element && !animation.effect.pseudoElement;
+  const matchesRule = animation => hasCssElementTarget(animation) && Object.hasOwn(rules, animation.animationName) &&
     animation.effect.target.matches(rules[animation.animationName].selector);
-  const isCandidate = animation => matchesRule(animation) && animation.effect.target.matches('.fusion-loop');
+  const isCandidate = animation => hasCssElementTarget(animation) && animation.effect.target.matches('.fusion-loop');
   if (settledOnly) {
     return animations.every(animation => {
       if (animation.playState === 'finished') return true;
@@ -65,9 +66,13 @@ export function readFusionLoopSnapshot({ rules, settledOnly = false }) {
   }
 
   function specification(target, name, style, record) {
-    const rule = rules[name];
+    const rule = Object.hasOwn(rules, name) ? rules[name] : undefined;
+    if (!rule || !target.matches(rule.selector)) {
+      fail(record, 'Loop uses an unapproved animation target');
+      return undefined;
+    }
     const owner = state(target, record);
-    if (!rule || !owner) return undefined;
+    if (!owner) return undefined;
     const base = milliseconds(style.getPropertyValue(rule.token));
     if (!sameTime(base, rule.duration)) fail(record, 'Loop duration token differs from the approved design');
     return { ...owner, duration: rule.duration };

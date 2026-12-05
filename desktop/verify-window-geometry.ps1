@@ -451,6 +451,7 @@ if($Phase -eq 'NotchCare'){
    $graphics=[Drawing.Graphics]::FromImage($bmp)
    $frames=[Collections.Generic.List[object]]::new()
    $lastWidth=0
+   $captureCount=0
    $watcher=$null
    $resultPath=Join-Path $out ('care-native-terminal-'+[guid]::NewGuid().ToString('N')+'.json')
    $requestPath=Join-Path $out 'care-native-request.json'
@@ -480,16 +481,19 @@ if($Phase -eq 'NotchCare'){
      if(!$UseWallClock){SetCareClock $time}
      do {
        $frame=[Probe]::RegionBounds($hwnd)
+       $sample=[pscustomobject]@{milliseconds=$start.ElapsedMilliseconds; left=$frame.L; right=$frame.R; width=$frame.W; top=$frame.T; height=$frame.H}
+       $frames.Add($sample)
+       Assert-NotchCareSample $sample $initial $canvas.W
+       $r=Bounds
+       if($r.L -ne $canvas.L -or $r.T -ne $canvas.T -or $r.W -ne $canvas.W -or $r.H -ne $canvas.H){
+         throw 'The native care canvas moved or resized'
+       }
        if($frame.W -ne $lastWidth){
-         $r=Bounds
-         if($r.L -ne $canvas.L -or $r.T -ne $canvas.T -or $r.W -ne $canvas.W -or $r.H -ne $canvas.H){
-           throw 'The native care canvas moved or resized'
+         if($captureCount -lt 75){
+           $graphics.CopyFromScreen($canvas.L,$canvas.T,0,0,$bmp.Size)
+           $bmp.Save((Join-Path $out ('care-frame-{0:D2}.png' -f $captureCount)))
+           $captureCount++
          }
-         $graphics.CopyFromScreen($canvas.L,$canvas.T,0,0,$bmp.Size)
-         if($frames.Count -lt 75){
-           $bmp.Save((Join-Path $out ('care-frame-{0:D2}.png' -f $frames.Count)))
-         }
-         $frames.Add([pscustomobject]@{milliseconds=$start.ElapsedMilliseconds; left=$frame.L; right=$frame.R; width=$frame.W; top=$frame.T; height=$frame.H})
          $lastWidth=$frame.W
        }
        if(Test-Path -LiteralPath $resultPath){break}
@@ -535,11 +539,8 @@ if($Phase -eq 'NotchCare'){
        }
      }
    }
-   Require ($frames.Count -gt 2) 'several intermediate widths reach the desktop'
-   foreach($frame in $frames){
-     if($frame.top -ne $initial.T -or [Math]::Abs($frame.height-$initial.H) -gt 1 -or
-       [Math]::Abs($frame.left+$frame.right-$canvas.W) -gt 2){throw 'A care frame changed height, top or center'}
-   }
+   $widths=@($frames | Select-Object -ExpandProperty width -Unique)
+   Require ($widths.Count -gt 2) 'several intermediate widths reach the desktop'
    Require $true 'all sampled regions preserve top, height, and center'
  }
  Ui standard-motion
