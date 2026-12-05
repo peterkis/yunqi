@@ -184,6 +184,12 @@ enum ClockObservation {
     TimeChange,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ClockAdjustment {
+    Backward,
+    Forward,
+}
+
 #[derive(Clone, Copy)]
 struct PendingClockStep {
     before: ClockSample,
@@ -209,34 +215,39 @@ impl Care {
             return false;
         }
         let precise = matches!(observation, ClockObservation::TimeChange);
-        let tolerance = if precise {
-            WALL_CLOCK_RESOLUTION
-        } else {
-            POLL_CLOCK_TOLERANCE
-        };
         let recent = self
             .pending_clock_step
             .filter(|step| step.is_recent(&clock, Duration::from_millis(POLL_MS as u64)));
-        // Keep the pre-poll baseline if the later notification needs to
-        // distinguish a small explicit correction from ordinary clock slew.
-        let rolled_back = self
+        let latest_adjustment = self
             .latest_clock
             .as_ref()
-            .is_some_and(|previous| clock.rolled_back_since(previous, tolerance))
-            || (precise && recent.is_some_and(|step| clock.rolled_back_since(&step.before, tolerance)));
-        self.pending_clock_step = if precise || rolled_back {
-            None
+            .and_then(|previous| clock.adjustment_since(previous, WALL_CLOCK_RESOLUTION));
+        let rolled_back = if precise {
+            // Consult the retained baseline only if the newest interval is inconclusive.
+            latest_adjustment.or_else(|| {
+                recent.and_then(|step| clock.adjustment_since(&step.before, WALL_CLOCK_RESOLUTION))
+            }) == Some(ClockAdjustment::Backward)
         } else {
-            // Each new deviation needs its own wait for WM_TIMECHANGE.
-            // Keep the original baseline for comparing that notification.
+            latest_adjustment == Some(ClockAdjustment::Backward)
+                && self.latest_clock.as_ref().is_some_and(|previous| {
+                    clock.adjustment_since(previous, POLL_CLOCK_TOLERANCE)
+                        == Some(ClockAdjustment::Backward)
+                })
+        };
+        // A poll can establish a forward correction before the notification arrives.
+        let forward_adjustment = latest_adjustment == Some(ClockAdjustment::Forward);
+        self.pending_clock_step = if precise || rolled_back || forward_adjustment {
+            None
+        } else if latest_adjustment == Some(ClockAdjustment::Backward) {
+            // Restart the wait for each new deviation while keeping the original baseline.
             self.latest_clock
-                .filter(|previous| clock.rolled_back_since(previous, WALL_CLOCK_RESOLUTION))
                 .zip(clock.monotonic_read)
                 .map(|(previous, (_, last_observed_at))| PendingClockStep {
                     before: recent.map_or(previous, |step| step.before),
                     last_observed_at,
                 })
-                .or(recent)
+        } else {
+            recent
         };
         if rolled_back {
             self.schedule.enable(local_time);
@@ -292,18 +303,20 @@ impl ClockSample {
         }
     }
 
-    fn rolled_back_since(&self, previous: &Self, tolerance: Duration) -> bool {
+    fn adjustment_since(&self, previous: &Self, tolerance: Duration) -> Option<ClockAdjustment> {
         let Ok(wall_elapsed) = u64::try_from(self.wall_ms.saturating_sub(previous.wall_ms)) else {
-            return true;
+            return Some(ClockAdjustment::Backward);
         };
-        let Some(((started, _), (_, previous_finished))) =
-            self.monotonic_read.zip(previous.monotonic_read)
-        else {
-            return false;
-        };
-        // Bracket both wall reads to exclude scheduling delays.
-        let elapsed = started.saturating_duration_since(previous_finished);
-        Duration::from_millis(wall_elapsed).saturating_add(tolerance) < elapsed
+        let ((started, finished), (previous_started, previous_finished)) =
+            self.monotonic_read.zip(previous.monotonic_read)?;
+        // The wall reads may fall anywhere within their monotonic brackets.
+        let shortest_elapsed = started.saturating_duration_since(previous_finished);
+        let longest_elapsed = finished.saturating_duration_since(previous_started);
+        let wall_elapsed = Duration::from_millis(wall_elapsed);
+        if wall_elapsed.saturating_add(tolerance) < shortest_elapsed {
+            return Some(ClockAdjustment::Backward);
+        }
+        (wall_elapsed > longest_elapsed.saturating_add(tolerance)).then_some(ClockAdjustment::Forward)
     }
 }
 
@@ -1036,14 +1049,45 @@ mod tests {
     }
 
     #[test]
+    fn clock_adjustment_requires_a_direction_outside_the_sampling_bounds() {
+        let start = Instant::now();
+        let before = ClockSample {
+            wall_ms: 1000,
+            monotonic_read: Some((start, start + Duration::from_millis(2))),
+        };
+        for (wall_ms, expected) in [
+            (6, Some(ClockAdjustment::Backward)),
+            (7, None),
+            (15, None),
+            (16, Some(ClockAdjustment::Forward)),
+        ] {
+            let sample = ClockSample {
+                wall_ms: before.wall_ms + wall_ms,
+                monotonic_read: Some((
+                    start + Duration::from_millis(10),
+                    start + Duration::from_millis(14),
+                )),
+            };
+            assert_eq!(
+                sample.adjustment_since(&before, WALL_CLOCK_RESOLUTION),
+                expected,
+                "wall interval: {wall_ms} ms"
+            );
+        }
+    }
+
+    #[test]
     fn a_frozen_verification_clock_only_rolls_back_when_its_wall_value_decreases() {
         let before = ClockSample {
             wall_ms: 1000,
             monotonic_read: None,
         };
-        assert!(!before.rolled_back_since(&before, POLL_CLOCK_TOLERANCE));
+        assert_eq!(before.adjustment_since(&before, POLL_CLOCK_TOLERANCE), None);
         let earlier = ClockSample { wall_ms: 999, ..before };
-        assert!(earlier.rolled_back_since(&before, POLL_CLOCK_TOLERANCE));
+        assert_eq!(
+            earlier.adjustment_since(&before, POLL_CLOCK_TOLERANCE),
+            Some(ClockAdjustment::Backward)
+        );
     }
 
     #[test]
@@ -1079,6 +1123,48 @@ mod tests {
             let schedule = &mut care.as_mut().unwrap().schedule;
             assert!(schedule.claim("2026-12-04T13:02:10+08:00".into()).is_some());
         });
+    }
+
+    #[test]
+    fn a_small_forward_clock_adjustment_after_slew_keeps_the_current_offer() {
+        for recheck_before_notice in [false, true] {
+            let window = NativeSchedule::new("2026-12-04T12:59:00+08:00");
+            TEST_IDLE_DESKTOP.set(true);
+            let poll = Instant::now();
+            window.send_at("2026-12-04T13:01:55+08:00", poll, WM_TIMER, TIMER);
+            window.send_at(
+                "2026-12-04T13:02:09.990+08:00",
+                poll + Duration::from_secs(15),
+                WM_TIMER,
+                TIMER,
+            );
+            assert!(claim(window.0).is_none(), "wait while the clock lag is ambiguous");
+
+            // Either message can be the first to observe the 5 ms forward step.
+            let (notice_time, elapsed_ms) = if recheck_before_notice {
+                window.send_at(
+                    "2026-12-04T13:02:10.095+08:00",
+                    poll + Duration::from_millis(15_100),
+                    WM_TIMER,
+                    CLOCK_RECHECK_TIMER,
+                );
+                ("2026-12-04T13:02:10.105+08:00", 15_110)
+            } else {
+                ("2026-12-04T13:02:10.005+08:00", 15_010)
+            };
+            window.send_at(
+                notice_time,
+                poll + Duration::from_millis(elapsed_ms),
+                WM_TIMECHANGE,
+                0,
+            );
+            let offer = claim(window.0);
+            assert!(
+                offer.is_some_and(|offer| offer.slot_id == "2026-12-04T13"),
+                "a forward adjustment must preserve the offer (recheck ran: {recheck_before_notice})"
+            );
+            assert_eq!(snapshot().enabled_hour.as_deref(), Some("2026-12-04T12"));
+        }
     }
 
     #[test]
