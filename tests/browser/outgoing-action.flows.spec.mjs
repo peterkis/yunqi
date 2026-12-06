@@ -26,8 +26,13 @@ test('ordinary tab navigation also keeps newly available fixed actions outside t
   await expect(page.getByRole('button', { name: '开始体质测评', exact: true })).toBeVisible();
   await page.getByRole('link', { name: '当下运气', exact: true }).click();
   await expect(page.locator('.current-annual-grid')).toBeVisible();
-  await page.getByRole('main').evaluate(main => { main.scrollTop = 360; });
+  await page.locator('.current-all-stages > summary').click();
+  await waitForAnimations(page);
+  await page.getByRole('main').evaluate(main => { main.scrollTop = main.scrollHeight; });
   await expect(page.locator('.panel-shell')).toHaveAttribute('data-header-glass', '');
+  // The old picture must contain the shown floating control, not a pending observer update.
+  await expect(page.locator('.panel-back-to-top')).toHaveAttribute('data-visible', '');
+  await expect(page.getByRole('button', { name: '返回顶部', exact: true })).toBeVisible();
   await waitForAnimations(page);
   if (motionMode === 'full') await holdReturn(page, 'navigation');
   await page.getByRole('link', { name: '先天对照', exact: true }).click();
@@ -79,11 +84,15 @@ for (const [theme, height] of [['light', 640], ['dark', 860]]) {
       await testInfo.attach('return-action-geometry', { body: JSON.stringify({ ...evidence, actionBounds }, null, 2), contentType: 'application/json' });
       expect(evidence.hostOpacity).toBe('1');
       expect(evidence.main.bottom).toBeLessThan(actionBounds.y);
+      const footer = page.locator('.panel-shell__footer');
+      // Settle the independent scroll transition while the outgoing picture is held.
+      await footer.evaluate(element => Promise.allSettled(element.getAnimations().map(animation => animation.finished)));
       const regions = [
         ['action', actionBounds],
         ['header', await page.locator('.panel-shell > .ds-panel-header').boundingBox()],
-        ['footer', await page.locator('.panel-shell__footer').boundingBox()],
       ];
+      if (await footer.getAttribute('inert') === null) regions.push(['footer', await footer.boundingBox()]);
+      else await expect(footer).not.toBeInViewport();
       const withPicture = [];
       for (const [, clip] of regions) withPicture.push(await page.screenshot({ clip }));
       await page.evaluate(() => { document.querySelector('[data-motion-outgoing="slide-fade"]').style.opacity = '0'; });

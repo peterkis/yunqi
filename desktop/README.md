@@ -20,6 +20,8 @@
 
 侧栏收成贴顶感应条、原生窗口最小化，或刘海进入静默终态并持续 10 秒后，宿主会请求 WebView2 降低工作集。刘海开始速览或返回面板时恢复普通内存目标，继续使用原页面、草稿及其摘要。短时收拢会在下一次展开时取消等待。贴顶感应条模式会暂停当下教学和出生参考日期的分钟轮询，返回后按缓存时间补取。0.2.2 的感应条与最小化实测见 [WebView2 内存对照](../docs/webview-memory-2026-11-27.md)。
 
+托盘的「时辰微关怀」默认开启。可见的静默刘海在固定北京时间每个时辰开始后的第 2–8 分钟内，等待键鼠空闲 3 秒再横向显示一次轻语。关闭开关会收回正在显示的提示，重新开启后从下一时辰开始。[刘海交互规范](../docs/design/notch/README.md#时辰微关怀)
+
 ## 构建与验证
 
 构建机需 x64 Windows、MSVC C++ 工具链、Windows SDK、Rust、Node 及根项目锁定的 pnpm。首次获取构建依赖需要联网。默认构建会从微软获取 WebView2 完整离线安装器，也可使用下文已核验的本地文件。用 PowerShell 7 在仓库根目录执行：
@@ -33,6 +35,42 @@
 `verify-installed.cjs` 用于验证安装后的真实 WebView、10 个业务接口、断网事件后的出生对照与量表评分、收起和展开。验证机额外提供与仓库 Playwright 匹配的 `playwright-core`，以调试端点作为命令行参数。桌面程序正常启动无需这些测试工具。
 
 在 Windows 验收机启用贴顶自动隐藏时，可执行 `node desktop/verify-installed.cjs <本机CDP端点> <本次启动的运气通进程PID>`。此模式需要 Python 3，会先展开该测试进程的窗口、核对原生尺寸，再验证工作台。测试完成后恢复光标。
+
+微关怀的原生窗口验证使用 Windows PowerShell 5.1 的 `verify-window-geometry.ps1 -Phase NotchCare`，沿用隔离进程和本机调试端点。两种时钟模式均以 `YUNQI_TEST_EXE` 对应的唯一进程为目标，启动验收前先核对 PID。每条 WebView 窗口操作均在即将执行操作的同一调试页面重新读取 PID。实钟准入跳过后，恢复动作须先确认归属。确定性验收构建指定 Cargo 特性 `notch-care-verification`，将 `YUNQI_TEST_CARE_CLOCK` 指向本次证据目录中的 `care-clock.txt`，启动前写入上一时辰的 Unix 毫秒值。普通 Release 用 `-UseWallClock` 时，须由同一进程的只读 `notch_care_snapshot` 确认调度器实际启用边界早于目标北京时间奇数小时。例如程序在 12:59:59 创建，但调度器到 13:00:01 才启用，本次应为 `NOT_RUN`。启用证据未知、提醒关闭、调试端点属于另一进程时也为 `NOT_RUN`。
+
+实际启用边界合格后，于该奇数小时的第 00–01 分钟内运行脚本。宿主快照须确认目标北京时间日期及时辰的领取状态。实钟模式要求该进程的时钟来源为 `system`，受控模式要求来源为 `file`，两种模式均在采样与二次确认时核对对应来源。
+
+首次实钟预检通过时，`care-wall-clock-plan.json` 记录 `PREPARED`，固定本次验收的北京日期和时辰（`slotId`）、领取窗口及绝对截止时间。首帧前，若待操作的调试页面报告另一有效 PID，脚本将原计划记为 `NOT_RUN`，记录被拒的操作、目标与实测 PID，并跳过窗口恢复。交互准备完成后，脚本重新读取同一进程的宿主快照。若此时已进入其他时辰或日期，本次记为 `NOT_RUN`。记录保留原窗口（`preparedWindow`）和截止时间，同时列出复查所见的 `observedSlotId`。首次和复查快照分别由 `preparedHostSnapshot` 和 `hostSnapshot` 指向。另起一次验收可参考 `nextRunAt` 和 `nextEligibleAt`。
+
+若上次验收退出时面板仍折叠，新一轮通过准入后会在当前调试页面重新核对 PID。脚本等待面板状态稳定，仅在折叠时通过刘海控件展开，每次按键前均再核对归属。面板展开、“当步运”可见且 PID 仍匹配后，就绪检查才通过。展开失败或缺少就绪区域时，脚本以非零状态退出。
+
+观察器启动后，以首次 GDI 窗口区域读回完成的时刻最终判定。首帧必须早于原目标时辰第 02 分钟，恰好到达或晚于边界都记为 `NOT_RUN`。首次准备、复查和首帧时间分别记为 `preparedAt`、`recheckedAt` 和 `firstSampleAt`。原生采样与 WebView 观察器共用目标时辰第 08 分钟后 5 秒的绝对截止时间，首次准备后的耗时均计入同一预算。实际领取须早于第 08 分钟。[2026-12-05 23 时实钟验收记录](../docs/pr36-wall-clock-2026-12-05.md)
+
+在准入窗口外启动、首帧迟到、宿主未确认就绪、来源不符或该时辰已经领取时，脚本输出 `NOT_RUN` 和下次可运行时间，并保留已取得的宿主快照。同一进程于 13:03 领取后，即使回拨到 12:59 并在 13:01 重跑，也等待下一时辰。
+
+若实钟复查已取得快照，但本地写入、重命名或回读失败，计划记为 `FAIL`，保留首次准备凭据、失败路径 `failedSnapshotPath` 和原因，进程非零退出。
+
+需要恢复面板时，先落盘采样决定及 `restoreStatus=PENDING`。恢复成功记为 `PASS`。确认端点属于其他 PID 时停止操作，恢复记为 `NOT_RUN`。已确认归属的面板恢复失败或恢复超时，采样决定仍为 `NOT_RUN`，另存 `restoreStatus=FAIL` 和 `restoreError`，进程非零退出。
+
+原生采样记录每帧区域并核对高度、顶边和中心，原生截图只在宽度变化时留档。采样以宿主实际接受的新 `epoch` 终态 `commit` 结束。首次终态和二次确认均核对宿主在领取时记录的 `slotId` 与北京时间，必须对应计划日期及时辰，并落在第 2 分钟开始至第 8 分钟前。收到终态后，悬停、GDI 栅格比对和二次确认共用单独的 15 秒预算，单次快照与子进程各有超时。脚本按实际轮廓和 DPI 用独立的 25 份像素平移重建期望 GDI 区域，通过 `EqualRgn` 精确核对整块命中区域，再确认提示仍在显示且进程、`epoch/sequence`、领取时间与首次终态一致。当前轮廓在 150%、175%、200% 的实际区域宽度分别为 576、674、770 个物理像素。计划时窗、原始终态快照、二次确认和栅格结果记入 `care-terminal-geometry.json`。时窗回归入口为 `powershell -NoProfile -File desktop/notch-care-wall-clock.tests.ps1`，几何与终态协议回归入口为 `powershell -NoProfile -File desktop/notch-care-geometry.tests.ps1`，两者均进入 Windows CI。
+
+首次 GDI 读取须取得简单或复杂区域及非空边界框，才能按读回时刻判定准入并写入 `firstSampleAt`。观察器启动失败、区域读取失败或边界为空时，记录 `FAIL`、`verificationFailedAt` 和 `verificationError`，保留已准备的时辰及截止时间，`firstSampleAt` 留空。采样决定先于资源清理落盘，此时 `cleanupStatus=PENDING`。采样器随后保存帧、释放图形资源并回收观察器。清理失败会保留 `cleanupStatus=FAIL` 及 `cleanupError`，并继续在当前 WebView 复核 PID 后尝试恢复。错误 PID 的恢复记为 `NOT_RUN`。采样、清理或已确认归属的恢复失败时，进程非零退出。
+
+几何、安装后冒烟、浮动、置顶、托盘和更新界面验收共用按宿主 PID 独占的凭证。入口选定目标后先取得凭证，才读取页面、写计划或调整窗口。子进程核对父轮次并持有同一凭证，直至监听器解绑、窗口或光标恢复。该凭证位于 Windows 本地应用数据目录，切换工作树、证据目录或时钟模式仍使用同一把锁。同一宿主已有验收或仍有旧命令在结束时，竞争者立即非零退出。证据目录中的 `window-verification-admission-<轮次>.json` 单独记录拒绝原因。
+
+每个几何阶段（含 Default、Upgrade 和 Legacy）在操作前从所选 WebView 读取宿主 PID。页面归属与本轮凭证一致后才进入该阶段。对缺少宿主 PID 快照的旧版本，工具会报告无法核验归属并退出。验收多个实例时，用 `YUNQI_TEST_EXE` 指定目标程序；托盘和置顶层级检查要求隔离桌面只有一个运气通实例。
+
+每个 WebView 子命令先打开同一凭证，核对宿主和轮次，直至命令结束才关闭。主脚本在解绑、恢复及最终记录完成后释放凭证，Windows 在最后一个持有者关闭后才允许下一轮进入。页面的 `begin-run` 按取得凭证时签发的单调序号登记，能识别并拒绝迟到的旧轮首次登记。控件就绪后会再次核对 PID 与轮次，视口观察持续到尺寸核对完成。升级前的页面若仍有缺少解绑句柄的匿名监听器，验收会提示使用新的隔离测试页面。
+
+收起请求即使应答超时，窗口也可能已经折叠。验收先保存采样结论与错误时间，再释放观察器和本轮资源，记录清理结果，最后在仍属本轮的原页面确认面板已展开。首次有效采样前的故障记为 `FAIL`；已有有效首帧时保留 `RUN` 和 `firstSampleAt`。二次准入跨过第 02 分钟记为 `NOT_RUN`。清理或已确认归属的恢复失败时，记录相应错误并非零退出。
+
+### 真实输入与点击回执
+
+涉及全局鼠标或键盘的验收使用为本次测试新建的 **Windows Sandbox**。将测试工具及程序放入该来宾，只在其中运行被测程序与测试窗。启动方应记录沙盒实例 ID，并从该实例的 `HKLM:\SYSTEM\CurrentControlSet\Control` 读取 `ContainerId`。两者是不同的标识。[Windows Sandbox CLI](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-cli)
+
+在该来宾的交互式 PowerShell 中，将 `YUNQI_TEST_INPUT_CONTAINER_ID` 设为本次记录的 `ContainerId`，再运行原验收命令。原生输入入口核对 Windows 提供的容器类型和 ID、虚拟机固件、本地 `WDAGUtilityAccount` 身份及当前线程是否在输入桌面。普通桌面、未选定的来宾或非活动桌面会被拒绝。取得宿主凭证后，入口在指定证据目录写 `physical-input-isolation.json`，记录准入状态、宿主 PID 和轮次。锁前拒绝单独写入 `physical-input-isolation-<唯一编号>.json`，并以非零状态报告 `NOT_RUN`。完成后用创建时记录的实例 ID 停止该沙盒。
+
+点击前核对目标 HWND 和光标坐标，随后用一次 `SendInput` 发送带本次标记的按下、抬起。底窗从实际收到的两条窗口消息分别读取 HWND、标记、消息队列屏幕坐标、消息客户区坐标及输入来源。两条消息按序且与目标逐项匹配才通过。结果追加到 `physical-click-receipts.ndjson`。CI 使用输入替身覆盖误投、同窗坐标漂移、旧标记、缺失或重复事件和定向消息。真实穿透回执来自隔离来宾的系统输入队列。[SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) · [Windows 消息来源](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getcurrentinputmessagesource) · [本轮隔离窗口回执](../docs/pr36-sandbox-click-2026-12-06.json)
 
 ### 使用已核验的 WebView2 离线安装器
 

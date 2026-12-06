@@ -26,11 +26,15 @@ describe('constitution result and snapshot', () => {
     expect(result.querySelectorAll('.constitution-tendency-types .ds-relation__chip--favorable')).toHaveLength(2);
     expect(within(result).getByRole('group', { name: '倾向体质' })).not.toHaveTextContent(/\d/);
     const standards = within(result).getByRole('button', { name: '判定标准' });
-    const formula = within(result).getByText(/转化分 = 100/);
+    const formula = within(result).getByText('100 × (原始分 − 条目数)');
     expect(formula).not.toBeVisible();
     await user.click(standards);
     expect(standards).toHaveAttribute('aria-expanded', 'true');
     expect(formula).toBeVisible();
+    expect(formula.parentElement).toHaveTextContent('100 × (原始分 − 条目数) ÷ (4 × 条目数)');
+    expect(within(result).getByRole('heading', { name: '偏颇质判定阈值' })).toBeVisible();
+    expect(within(result).getByText('≥30 且 <40')).toBeVisible();
+    expect(within(result).getByText('本类 ≥60 时，其余八项均 <30 为“是”，均 <40 且未达前项为“基本是”。')).toBeVisible();
     await user.click(standards);
     expect(formula).not.toBeVisible();
     expect(result.querySelector('.constitution-result-navigation')).toBeNull();
@@ -61,10 +65,8 @@ describe('constitution result and snapshot', () => {
     await user.click(screen.getByText('本次对照快照与候选区间'));
     expect(within(screen.getByRole('region', { name: '候选二' })).getByText('可能区间', { exact: true })).toBeVisible();
     expect(screen.getByRole('region', { name: '候选二' }).querySelectorAll('time')).toHaveLength(2);
-    expect(within(result).getByText(dto.summary)).not.toBeVisible();
-    await user.click(within(result).getByText('判定说明与边界'));
-    expect(within(result).getByText(dto.summary)).toBeVisible();
-    expect(within(result).getByText(dto.boundaryNote)).toBeVisible();
+    expect(within(result).queryByText('判定说明与边界')).not.toBeInTheDocument();
+    expect(within(result).queryByText(dto.summary)).not.toBeInTheDocument();
   });
 
   it.each([1, 2, 7])('renders the summary heading for %i matches, listing chips only for mixed types', (count) => {
@@ -166,16 +168,13 @@ describe('constitution result and snapshot', () => {
     expect(screen.queryByText(/所有候选共用/)).not.toBeInTheDocument();
   });
 
-  it('shows only the interval convention when the time disclosure is expanded with a linked snapshot', async () => {
-    const user = userEvent.setup();
+  it('shows one disclosure for the linked snapshots', () => {
     const comparison = mapBirthComparison(createBirthComparisonDto());
     render(<ConstitutionContextDetails context={mapConstitutionContext(comparison.current, comparison)} />);
-    const summary = screen.getByText('精确时刻');
+    const summary = screen.getByText('本次对照快照与候选区间');
     const details = summary.closest('details')!;
     expect(details).not.toHaveAttribute('open');
-    await user.click(summary);
-    expect(details).toHaveAttribute('open');
-    expect(details).toHaveTextContent(/^精确时刻区间起点包含，终点不包含。$/);
-    expect(details.querySelector('time')).toBeNull();
+    expect(document.querySelectorAll('details')).toHaveLength(1);
+    expect(screen.queryByText('精确时刻')).not.toBeInTheDocument();
   });
 });

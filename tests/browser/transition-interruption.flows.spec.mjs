@@ -108,7 +108,7 @@ test('real pointer input follows the visible link and edits the year during succ
       if (document.documentElement.dataset.motionPhase !== 'playing' || !picture || seen.has(picture)) return;
       seen.add(picture);
       for (const animation of document.getAnimations()) {
-        if (animation.animationName === 'theme-circle-reveal' || animation.animationName?.startsWith('workbench-slide-')) {
+        if (['theme-circle-reveal', 'workbench-slide-in', 'workbench-slide-out'].includes(animation.animationName)) {
           animation.pause();
           animation.currentTime = 240;
         }
@@ -146,6 +146,7 @@ test('real pointer input follows the visible link and edits the year during succ
       { trusted: true, target: '年', scope: 'slide-fade' },
     ]);
   } finally {
-    await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'paused').forEach(a => a.play()));
+    await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'paused' &&
+      ['theme-circle-reveal', 'workbench-slide-in', 'workbench-slide-out'].includes(a.animationName)).forEach(a => a.play()));
   }
 });

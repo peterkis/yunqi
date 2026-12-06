@@ -29,7 +29,11 @@ async function completeAssessment(user: ReturnType<typeof userEvent.setup>, form
   expect(screen.queryByRole('button', { name: '查看结果' })).not.toBeInTheDocument();
 }
 
-beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('jest', { advanceTimersByTime: vi.advanceTimersByTime }); vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true }))); });
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal('jest', { advanceTimersByTime: vi.advanceTimersByTime });
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+});
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('birth comparison assessment session', () => {
@@ -258,7 +262,7 @@ describe('birth comparison assessment session', () => {
     await completeAssessment(user, await openAssessment(user));
     const result = await screen.findByRole('region', { name: '体质测评结果' });
     expect(screen.getByRole('button', { name: '核对作答' }).closest('.panel-shell__actions')).not.toBeNull();
-    await user.click(screen.getByRole('button', { name: '返回' }));
+    expect(screen.queryByRole('button', { name: /^返回$/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole('link', { name: '先天对照' }));
     await user.click(screen.getByRole('button', { name: '修改' }));
     expect(result).not.toBeVisible();

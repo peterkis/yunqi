@@ -1,95 +1,130 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { motionMilliseconds } from '../../lib/motion';
-import { useMotionLevel, useMotionPreference } from '../../providers/MotionProvider';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { ArrowUp } from 'lucide-react';
+import { BACK_TO_TOP_REVEAL_PX } from '../../lib/scroll-header';
+import { useMotionLevel } from '../../providers/MotionProvider';
 import { Button } from '../design/Button';
 
-const REVEAL_SCROLL_PX = 240;
-
-function scrollToTop(scroller: HTMLElement, duration: number) {
-  if (!duration) {
-    scroller.scrollTop = 0;
-    return;
-  }
-  if (typeof requestAnimationFrame !== 'function' || typeof cancelAnimationFrame !== 'function') {
-    scroller.setAttribute('data-native-back-to-top', '');
-    scroller.scrollTop = 0;
-    scroller.removeAttribute('data-native-back-to-top');
-    return;
-  }
-  const from = scroller.scrollTop;
-  const listeners = new AbortController();
-  let started: number | undefined;
-  let frame = requestAnimationFrame(advance);
-
-  function cancel() {
-    cancelAnimationFrame(frame);
-    listeners.abort();
-  }
-  function advance(now: number) {
-    started ??= now;
-    const t = Math.min(1, (now - started) / duration);
-    // Ease in and out without handing the movement to the browser's optional
-    // native smooth-scroll animation.
-    scroller.scrollTop = from * (1 - t * t * (3 - 2 * t));
-    if (t < 1) frame = requestAnimationFrame(advance);
-    else listeners.abort();
-  }
-  for (const event of ['wheel', 'pointerdown', 'touchstart', 'keydown', 'focusin', 'visibilitychange']) {
-    document.addEventListener(event, cancel, { capture: true, passive: true, signal: listeners.signal });
-  }
-  return cancel;
-}
+const returnDuration = 780;
+const readingRegion = '[data-panel-scroll]';
+const unavailable = '[hidden], [inert]';
+const clearance = 'data-back-to-top-clearance';
 
 export function BackToTop({ contentRef }: { readonly contentRef: RefObject<HTMLElement | null> }) {
-  const [target, setTarget] = useState<HTMLElement | null>(null);
-  const level = useMotionLevel();
-  const preference = useMotionPreference();
-  const cancel = useRef<(() => void) | undefined>(undefined);
-  const animate = level !== 'off' && preference !== 'reduced';
-  useLayoutEffect(() => () => cancel.current?.(), [animate]);
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const motion = useMotionLevel();
 
   useLayoutEffect(() => {
+    const anchor = anchorRef.current;
+    const button = buttonRef.current;
     const main = contentRef.current;
-    if (!main) return;
+    if (!anchor || !button || !main) return;
+    const doc = main.ownerDocument;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const hasFrames = typeof requestAnimationFrame === 'function' && typeof cancelAnimationFrame === 'function';
+    const listeners = new AbortController();
+    let reader: HTMLElement | undefined;
+    let target: HTMLElement | undefined;
+    let returningTo: HTMLElement | undefined;
+    let updateFrame: number | undefined;
+    let returnFrame: number | undefined;
 
-    function update(scroller: HTMLElement) {
-      setTarget(scroller.scrollTop >= REVEAL_SCROLL_PX ? scroller : null);
-    }
-    function onScroll(event: Event) {
-      const scroller = event.target;
-      if (scroller instanceof HTMLElement && (scroller === main || scroller.hasAttribute('data-panel-scroll'))) {
-        update(scroller);
+    const stopReturn = () => {
+      if (returnFrame === undefined) return;
+      cancelAnimationFrame(returnFrame);
+      returnFrame = undefined;
+      returningTo = undefined;
+      anchor.removeAttribute('data-returning');
+    };
+
+    const update = () => {
+      updateFrame = undefined;
+      const next = reader && reader.scrollTop > BACK_TO_TOP_REVEAL_PX ? reader : main.scrollTop > BACK_TO_TOP_REVEAL_PX ? main : undefined;
+      if (target !== next) {
+        if (!next && doc.activeElement === button) (target?.isConnected && !target.closest(unavailable) ? target : main).focus({ preventScroll: true });
+        if (target && target !== main) target.removeAttribute(clearance);
+        target = next;
+        if (next && next !== main) next.setAttribute(clearance, '');
       }
-    }
-    // Inspect retained readers after the destination and its restored scroll
-    // position have been laid out, before painting the footer control.
-    const readRestoredPosition = () => {
-      const reader = [...main.querySelectorAll<HTMLElement>('[data-panel-scroll]')]
-        .find(node => !node.closest('[hidden]') && node.clientHeight > 0 && node.scrollTop >= REVEAL_SCROLL_PX);
-      update(reader ?? main);
+      anchor.toggleAttribute('data-visible', Boolean(next));
+      anchor.toggleAttribute('inert', !next);
+      if (!next) return;
+      const progress = Math.min(1, next.scrollTop / Math.max(1, next.scrollHeight - next.clientHeight));
+      anchor.style.setProperty('--water-offset', `${(86 - progress * 78).toFixed(1)}%`);
+      anchor.toggleAttribute('data-high-water', progress > 0.56);
     };
-    const initialLayout = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
-      initialLayout?.disconnect();
-      readRestoredPosition();
-    }) : undefined;
-    if (initialLayout) initialLayout.observe(main);
-    else readRestoredPosition();
-    main.addEventListener('scroll', onScroll, { capture: true, passive: true });
-    return () => {
-      initialLayout?.disconnect();
-      main.removeEventListener('scroll', onScroll, true);
-    };
-  }, [contentRef]);
 
-  if (!target) return null;
-  function returnToTop() {
-    if (!target || !contentRef.current?.contains(target)) return;
-    cancel.current?.();
-    target.focus({ preventScroll: true });
-    // A user-requested return may use the shorter animation when Windows
-    // reduces motion. The app's explicit reduced/off settings still win.
-    const duration = level === 'full' ? motionMilliseconds(target, '--motion-emphasis') : 2 * motionMilliseconds(target, '--motion-fast');
-    cancel.current = scrollToTop(target, animate ? duration : 0);
-  }
-  return <Button variant="text" data-back-to-top="" onClick={returnToTop}>返回顶部</Button>;
+    const scheduleUpdate = () => {
+      if (!hasFrames) update();
+      else if (updateFrame === undefined) updateFrame = requestAnimationFrame(update);
+    };
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(scheduleUpdate) : undefined;
+    const syncReader = () => {
+      const next = [...main.querySelectorAll<HTMLElement>(readingRegion)].find(node => !node.closest(unavailable));
+      if (reader !== next) {
+        if (returningTo && returningTo === reader) stopReturn();
+        if (reader) resize?.unobserve(reader);
+        reader = next;
+        if (reader) resize?.observe(reader);
+      }
+      scheduleUpdate();
+    };
+
+    const returnToTop = () => {
+      const scroller = target;
+      if (!scroller || !main.contains(scroller) || scroller.closest(unavailable)) return;
+      stopReturn();
+      scroller.focus({ preventScroll: true });
+      if (motion !== 'full' || reduced?.matches || !hasFrames) {
+        scroller.scrollTop = 0;
+        scheduleUpdate();
+        return;
+      }
+      const start = scroller.scrollTop;
+      const started = performance.now();
+      const advance = (now: number) => {
+        if (!main.contains(scroller) || scroller.closest(unavailable)) return stopReturn();
+        const time = Math.max(0, Math.min(1, (now - started) / returnDuration));
+        scroller.scrollTop = start * (1 - time) ** 5;
+        if (time < 1) returnFrame = requestAnimationFrame(advance);
+        else stopReturn();
+      };
+      returningTo = scroller;
+      anchor.setAttribute('data-returning', '');
+      returnFrame = requestAnimationFrame(advance);
+    };
+
+    const passiveCapture = { capture: true, passive: true, signal: listeners.signal };
+    main.addEventListener('scroll', event => {
+      if (event.target === main || event.target === reader) scheduleUpdate();
+    }, passiveCapture);
+    for (const event of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'focusin', 'visibilitychange']) {
+      doc.addEventListener(event, stopReturn, passiveCapture);
+    }
+    reduced?.addEventListener?.('change', stopReturn, { signal: listeners.signal });
+    button.addEventListener('click', returnToTop, { signal: listeners.signal });
+    resize?.observe(main);
+    const mutations = typeof MutationObserver === 'function' ? new MutationObserver(syncReader) : undefined;
+    mutations?.observe(main, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'inert', 'open'] });
+    syncReader();
+    return () => {
+      listeners.abort();
+      stopReturn();
+      if (updateFrame !== undefined) cancelAnimationFrame(updateFrame);
+      resize?.disconnect();
+      mutations?.disconnect();
+      if (target && target !== main) target.removeAttribute(clearance);
+    };
+  }, [contentRef, motion]);
+
+  return <div className="panel-back-to-top" ref={anchorRef}>
+    <Button ref={buttonRef} variant="icon" aria-label="返回顶部">
+      <span className="panel-back-to-top__liquid" aria-hidden="true">
+        <svg className="panel-back-to-top__wave" viewBox="0 0 240 14" preserveAspectRatio="none">
+          <path d="M0 7C20 14 40 0 60 7S100 0 120 7S160 0 180 7S220 0 240 7V14H0Z" />
+        </svg>
+      </span>
+      <ArrowUp className="panel-back-to-top__arrow" aria-hidden="true" />
+    </Button>
+  </div>;
 }

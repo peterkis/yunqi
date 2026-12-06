@@ -1,6 +1,17 @@
 import { expect, waitForAnimations } from './fixtures.mjs';
+import { ambientLoopRules, expectFusionLoops } from './fusion-motion-helpers.mjs';
 
 export const expectedMotionLevel = mode => mode === 'missing-transition' ? 'reduced' : mode;
+
+export function themeClipGeometry(clip) {
+  if (clip.startsWith('circle(')) {
+    const [, radius, x, y] = clip.match(/^circle\((\S+)px at (\S+)px (\S+)px\)$/);
+    return { radius: Number(radius), x: Number(x), y: Number(y) };
+  }
+  // The hole starts at the leftmost point, then its first curve ends at the top.
+  const [, centerY, centerX, top] = clip.match(/^path\(evenodd, ".*Z M \S+ (\S+) C (?:\S+ ){4}(\S+) (\S+) /);
+  return { radius: Number(centerY) - Number(top), x: Number(centerX), y: Number(centerY) };
+}
 
 /** Literal user-facing copy oracle, independent of the production mapper. */
 export async function expectMotionCopy(page, { level, reason, engine }) {
@@ -82,16 +93,23 @@ export async function expectControlTransitions(page, target, fullOnlyProperty) {
 }
 
 export async function expectMotionDurations(page, testInfo, name = 'motion-durations') {
-  const snapshot = await page.evaluate(() => {
+  const fusionLoops = await expectFusionLoops(page);
+  const snapshot = await page.evaluate(({ loopRules }) => {
     const level = document.querySelector('.theme-root').dataset.motion;
     const allowed = ['opacity', 'color', 'background-color', 'border-color'];
     const samples = [];
     const illegalReduced = [];
     const cssOverBudget = [];
     const budget = { full: 320, reduced: 120, off: 0 }[level];
+    const markedLoop = (target, pseudo, name, iterations, duration) => !pseudo && Object.hasOwn(loopRules, name) &&
+      target?.matches?.(loopRules[name].selector) && iterations === Infinity && duration === loopRules[name].duration;
     // Full-duration component effects are scoped to their exact targets and properties.
     const notchProperties = new Set(['width', 'height', 'border-radius',
       'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius']);
+    const answerColors = new Set(['color', 'background-color', 'backgroundColor', 'border-color',
+      'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color',
+      'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor']);
+    const answerFaceEffects = new Set([...answerColors, 'transform', 'opacity', 'boxShadow', 'box-shadow']);
     function notchBudget(target, pseudo, properties) {
       if (pseudo || !target?.matches?.('.yqt-notch') || !properties.length
         || !properties.every(property => notchProperties.has(property))) return undefined;
@@ -100,7 +118,7 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
       return undefined;
     }
     function componentBudget(target, pseudo, properties, animationName) {
-      if (level !== 'off' && !pseudo && target?.matches?.('.panel-shell__tabs') && properties.length === 1 && properties[0] === 'opacity') {
+      if (level !== 'off' && !pseudo && target?.matches?.('.panel-shell__tabs, .panel-shell__footer') && properties.length === 1 && properties[0] === 'opacity') {
         return { duration: 300, end: 300 };
       }
       if (level === 'full' && !pseudo && target?.matches?.('[data-motion-picture]') && properties.length) {
@@ -110,6 +128,23 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
           && properties.every(key => ['opacity', 'translate', 'transform'].includes(key))) return { duration: 400, end: 400 };
       }
       if (level === 'full' && !pseudo && properties.length) {
+        if (!animationName && target?.matches?.('.panel-back-to-top') &&
+            properties.every(key => ['opacity', 'transform', 'visibility'].includes(key))) return { duration: 380, end: 380 };
+        if (!animationName && target?.matches?.('.panel-back-to-top__liquid') &&
+            properties.every(key => key === 'transform')) return { duration: 420, end: 420 };
+        // The attachment's 2.8× timing applies only to the questionnaire's painted parts.
+        if (!animationName) {
+          if (target?.matches?.('.constitution-question-screen :is(.constitution-question-number, .constitution-question-title)') &&
+              properties.every(key => ['opacity', 'transform'].includes(key))) return { duration: 728, end: 728 };
+          if (target?.matches?.('.constitution-answer-options > .constitution-answer-backdrop') &&
+              properties.every(key => ['opacity', 'transform', 'height'].includes(key))) return { duration: 672, end: 672 };
+          if (target?.matches?.('.constitution-answer-options .ds-scale-option__face') &&
+              properties.every(key => answerFaceEffects.has(key))) return { duration: 560, end: 560 };
+          if (target?.matches?.('.constitution-answer-options :is(.ds-scale-option__key, .ds-scale-option__label, .ds-scale-option__description, .ds-scale-option__degree > span)') &&
+              properties.every(key => answerColors.has(key))) return { duration: 504, end: 504 };
+        }
+        if (target?.matches?.('.constitution-answer-options .ds-scale-option__degree > [data-filled="true"]') &&
+            animationName === 'constitution-dot-hover' && properties.every(key => key === 'transform')) return { duration: 896, end: 1120 };
         if (target?.matches?.('.panel-shell__content') && animationName === 'workbench-slide-in' &&
             properties.every(key => ['opacity', 'translate'].includes(key))) return { duration: 400, end: 400 };
         const sheet = target?.closest?.('.birth-edit-sheet');
@@ -133,10 +168,11 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
       // SVG.className is an SVGAnimatedString and serializes as {}. Preserve
       // the actual element and property when a live downgrade leaves motion.
       return { target: target?.getAttribute?.('class'), tag: target?.tagName, id: target?.id, pseudo: animation.effect?.pseudoElement,
+        ambientLoop: animation instanceof CSSAnimation && markedLoop(target, animation.effect?.pseudoElement, animation.animationName, timing?.iterations, timing?.duration),
         component: componentBudget(target, animation.effect?.pseudoElement, properties, animation.animationName),
         duration: Number(timing?.duration ?? 0), delay: timing?.delay ?? 0, end: Number(end ?? 0), properties };
     });
-    const pageTimelines = timelines.filter(timeline => !timeline.component);
+    const pageTimelines = timelines.filter(timeline => !timeline.component && !timeline.ambientLoop);
     const componentTimelines = timelines.filter(timeline => timeline.component);
     for (const timeline of componentTimelines) {
       if (timeline.duration > timeline.component.duration || timeline.end > timeline.component.end) cssOverBudget.push(timeline);
@@ -150,10 +186,16 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
     for (const element of document.querySelectorAll('*')) {
       for (const pseudo of [null, '::before', '::after', ...(element.tagName === 'DETAILS' ? ['::details-content'] : [])]) {
         const style = getComputedStyle(element, pseudo);
-        const durations = [style.transitionDuration, style.animationDuration].flatMap(value => value.split(',').map(part => Number.parseFloat(part) * (part.trim().endsWith('ms') ? 1 : 1000)));
+        // The exact loop declaration has its own strict duration/state oracle.
+        // Its transitions and every other animation retain the original budget.
+        const durationMs = part => Number.parseFloat(part) * (part.trim().endsWith('ms') ? 1 : 1000);
+        const ambientLoop = style.animationDuration.split(',').length === 1 && markedLoop(element, pseudo, style.animationName,
+          style.animationIterationCount === 'infinite' ? Infinity : NaN, durationMs(style.animationDuration));
+        const durations = [style.transitionDuration, ...(ambientLoop ? [] : [style.animationDuration])].flatMap(value => value.split(',').map(durationMs));
         const properties = style.transitionProperty.split(',').map(value => value.trim());
         const animationProperties = { 'workbench-slide-in': ['opacity', 'translate'],
           'workbench-slide-out': ['opacity', 'translate'], 'theme-circle-reveal': ['clipPath'],
+          'constitution-dot-hover': ['transform'],
           'birth-sheet-dismiss': ['transform'], 'birth-sheet-scrim-dismiss': ['opacity'] }[style.animationName];
         const component = animationProperties
           ? componentBudget(element, pseudo, animationProperties, style.animationName)
@@ -163,12 +205,13 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
           transitionProperty: style.transitionProperty, transitionDuration: style.transitionDuration, animation: style.animationName, animationDuration: style.animationDuration });
         if (level === 'reduced' && !component && durations.some(value => value > 0)) {
           if (properties.some(property => !allowed.includes(property))) illegalReduced.push({ element: element.className, pseudo, properties });
-          if (style.animationName !== 'none') illegalReduced.push({ element: element.className, pseudo, animation: style.animationName });
+          if (style.animationName !== 'none' && !ambientLoop) illegalReduced.push({ element: element.className, pseudo, animation: style.animationName });
         }
       }
     }
     return { level, count: samples.length, maximum: Math.max(...samples), maximumEnd: Math.max(0, ...pageTimelines.map(timeline => timeline.end)), illegalReduced, cssOverBudget, viewTransitions, timelines };
-  });
+  }, { loopRules: ambientLoopRules });
+  snapshot.fusionLoops = fusionLoops;
   if (testInfo) await testInfo.attach(name, { body: JSON.stringify(snapshot), contentType: 'application/json' });
   expect(snapshot.count).toBeGreaterThan(0);
   expect(snapshot.maximum).toBeLessThanOrEqual({ full: 320, reduced: 120, off: 0 }[snapshot.level]);

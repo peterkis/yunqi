@@ -16,7 +16,12 @@ pub struct Reply {
 }
 
 pub fn clock_ms() -> i64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
+    epoch_milliseconds(SystemTime::now())
+}
+
+/// Epoch milliseconds for an already sampled system time.
+pub fn epoch_milliseconds(time: SystemTime) -> i64 {
+    match time.duration_since(UNIX_EPOCH) {
         Ok(elapsed) => elapsed.as_millis() as i64,
         Err(before) => -(before.duration().as_millis() as i64),
     }

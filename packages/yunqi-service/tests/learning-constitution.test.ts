@@ -432,7 +432,7 @@ describe('learning, birth comparison and constitution API with the real calendar
     expect(result.results.find((scale) => scale.id === 'damp_heat')).toMatchObject({ itemCount: 3, rawScore: 3, score: 0 });
     expect(result.matchedTypes).toEqual(['balanced']);
     expect(result.tendencyTypes).toEqual([]);
-    expect(result.boundaryNote).toContain('不等同于诊断');
+    expect(result).not.toHaveProperty('boundaryNote');
     expect(responseContainsKey(result, new Set(['answers', 'patientId', 'patientName', 'birthDate', 'birthTime']))).toBe(false);
   });
 

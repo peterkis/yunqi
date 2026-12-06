@@ -8,6 +8,9 @@ license = "LicenseRef-Proprietary"
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+notch-care-verification = []
+
 [dependencies]
 webview2-com = "0.39"
 windows-core = "0.62"

@@ -11,7 +11,7 @@ import { ANSWER_HOLD_MS } from '../features/constitution/components/Constitution
 import { App } from './App';
 
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('jest', { advanceTimersByTime: vi.advanceTimersByTime }); });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 function ExternalTab() {
   const navigate = useNavigate();
@@ -20,6 +20,8 @@ function ExternalTab() {
 
 describe('tab session retention', () => {
   it('stops hidden current refresh and questionnaire refetch while keeping visible current refresh', async () => {
+    // This polling scenario represents an expanded foreground desktop window.
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const client = createClientStub();
     const queryClient = createWorkbenchQueryClient();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -107,10 +109,13 @@ describe('tab session retention', () => {
     await user.click(screen.getByRole('link', { name: '体质量表' }));
     expect(screen.getByRole('region', { name: '体质测评结果' })).toBe(result);
     expect(result).toHaveAttribute('data-reveal', 'false');
-    await user.click(screen.getByRole('button', { name: '返回' }));
+    await user.click(screen.getByRole('button', { name: '核对作答' }));
+    const list = screen.getByRole('list', { name: '已作答题目' });
+    await user.click(within(list).getByRole('button', { name: /^第 8 题/ }));
     expect(screen.getByRole('heading', { name: '男性适用测试问题？' })).toHaveFocus();
     expect(screen.getByRole('radio', { name: '3 有时（有些）' })).toBeChecked();
-    await answerByKey(user, '3');
+    await user.keyboard('4');
+    await user.click(screen.getByRole('button', { name: '保存并重新计分' }));
     await screen.findByRole('region', { name: '体质测评结果' });
     act(() => { vi.advanceTimersByTime(400); });
     expect(screen.getByRole('region', { name: '体质测评结果' })).toHaveAttribute('data-reveal', 'false');

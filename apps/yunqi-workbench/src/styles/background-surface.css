@@ -1,11 +1,18 @@
 /* The shell and nested reading panes keep their native scrolling and input.
    Higher contrast settings use the platform's scrollbar colors and size. */
 @media (forced-colors: none) and (prefers-contrast: no-preference) {
+  :root { --scrollbar-lightening-surface: var(--surface-page); }
   :root, .theme-root {
-    scrollbar-color: var(--ink-tertiary) transparent;
-    scrollbar-color: color-mix(in srgb, var(--accent) 70%, var(--surface-page)) transparent;
+    --scrollbar-accent-weight: 64%;
+    --scrollbar-thumb-active: color-mix(in srgb, var(--accent) var(--scrollbar-accent-weight), var(--surface-page));
   }
-  :where(:root, .theme-root, .theme-root *) { scrollbar-width: thin; }
+  .theme-root[data-theme="dark"] { --scrollbar-accent-weight: 70%; }
+  :where(:root, .theme-root, .theme-root *) {
+    scrollbar-color: var(--ink-tertiary) transparent;
+    scrollbar-color: color-mix(in srgb, var(--scrollbar-thumb-active) 90%, var(--scrollbar-lightening-surface)) transparent;
+    scrollbar-width: thin;
+  }
+  [data-scrollbar-dragging] { scrollbar-color: var(--scrollbar-thumb-active) transparent; }
 }
 
 /* Local Workbench extension: docs/design/README.md#青玉环境光背景 */
@@ -19,6 +26,8 @@
   --jade-card-edge: transparent;
   --jade-segment-track: rgba(46, 91, 79, 0.10);
   --jade-segment-selected: var(--surface-card);
+  --jade-tabs-glass-active: color-mix(in srgb, var(--jade-segment-selected) 72%, transparent);
+  --jade-tabs-glass-highlight: rgba(255, 255, 255, 0.68);
   --jade-guide-start: #eff8f2;
   --jade-guide-end: #f5faf6;
 
@@ -29,7 +38,8 @@
     radial-gradient(ellipse 112% 46% at 99% 5%, var(--jade-glow-top), transparent 78%),
     radial-gradient(ellipse 124% 56% at -11% 43%, var(--jade-glow-mid), transparent 82%),
     radial-gradient(ellipse 108% 38% at 95% 80%, var(--jade-glow-low), transparent 85%);
-  background-image: var(--jade-backdrop);
+  --panel-backdrop: var(--jade-backdrop);
+  background-image: var(--panel-backdrop);
 }
 
 /* Keep theme specificity equal to the base so contrast preferences win. */
@@ -41,6 +51,7 @@
   --jade-card-color: #202622;
   --jade-segment-track: rgba(127, 179, 162, 0.14);
   --jade-segment-selected: var(--accent-muted);
+  --jade-tabs-glass-highlight: rgba(255, 255, 255, 0.17);
   --jade-guide-start: #26352e;
   --jade-guide-end: #242f29;
   --jade-card-shadow: 0 12px 36px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.10);

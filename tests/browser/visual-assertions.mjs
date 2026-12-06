@@ -210,6 +210,28 @@ export async function expectFocusRings(page, testInfo) {
         checked.push('heading announcement: no outline');
         continue;
       }
+      if (await target.evaluate(element => element.matches('.fusion-ring-hit, .fusion-astrolabe, .fusion-surface[tabindex]'))) {
+        // The current-page fusion controls show focus through their visible text.
+        await expect(target).toHaveCSS('outline-width', '0px');
+        await expect(target).toHaveCSS('outline-style', 'none');
+        await expect(target).toHaveCSS('border-top-width', '0px');
+        await expect.poll(() => target.evaluate(element => {
+          let label = element;
+          if (element.matches('.fusion-surface')) label = element.querySelector('dt, h3, .ds-relation__chip');
+          if (element.matches('.fusion-astrolabe')) label = element.querySelector('.current-year-heading h3');
+          if (element.matches('.fusion-ring-hit')) {
+            const astrolabe = element.closest('.fusion-astrolabe');
+            label = astrolabe.querySelector('.fusion-dial-tooltip__phase');
+            const selected = astrolabe.querySelector('[data-ring="' + element.dataset.kind + '"] > [data-emphasis="inspected"]');
+            if (!selected || selected.dataset.index !== element.dataset.index) return false;
+          }
+          if (!label || !label.checkVisibility({ checkVisibilityCSS: true })) return false;
+          const style = getComputedStyle(label);
+          return style.textDecorationLine.includes('underline') && style.textDecorationThickness === '2px';
+        })).toBe(true);
+        checked.push('borderless: ' + (await target.getAttribute('aria-label') || await target.textContent()));
+        continue;
+      }
       // Keep C1/C5's retrying assertions and exact values after demo CSS removal.
       await expect(target).toHaveCSS('outline-width', '2px');
       await expect(target).toHaveCSS('outline-offset', '2px');

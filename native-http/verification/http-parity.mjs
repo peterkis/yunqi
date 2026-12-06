@@ -9,7 +9,7 @@ import {pathToFileURL} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {readFile, writeFile} from 'node:fs/promises';
 import {parse, stringify} from 'yaml';
-import {withYearElapsedRatio} from '../../native/verification/annual-progress-oracle.mjs';
+import {currentContractBody} from '../../native/verification/current-contract-oracle.mjs';
 import {verifyLocalhostHttp} from './localhost-http.mjs';
 import {verifySwaggerHttp} from './swagger-http.mjs';
 
@@ -57,7 +57,7 @@ try {
     }
     assert.equal(native.status,old.status,label+' status');
     assert.equal(native.headers.get('cache-control'),old.headers.get('cache-control'),label+' caching');
-    assert.deepEqual(value,withYearElapsedRatio(await old.json()),label+' complete body');
+    assert.deepEqual(value,currentContractBody(path,await old.json()),label+' complete body');
     checked.push(label);cases++;
     return value;
   }

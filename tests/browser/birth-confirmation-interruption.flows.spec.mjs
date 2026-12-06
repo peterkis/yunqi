@@ -17,6 +17,63 @@ async function answeredBirthSession(page) {
   await page.getByRole('link', { name: '先天对照', exact: true }).click();
 }
 
+async function observeConfirmationExit(dialog) {
+  await dialog.evaluate(node => {
+    let exitOrder = 0;
+    const exitEvents = [];
+    const readExit = () => {
+      const style = getComputedStyle(node);
+      const animation = node.getAnimations().find(value =>
+        value instanceof CSSTransition && value.transitionProperty === '--birth-modal-amount');
+      const timing = animation?.effect?.getComputedTiming();
+      return {
+        order: exitOrder++, observedAt: performance.now(),
+        connected: node.isConnected, closing: node.dataset.closing === 'true',
+        open: node.open, modal: node.matches(':modal'), inert: node.inert,
+        ariaHidden: node.getAttribute('aria-hidden'), pointerEvents: style.pointerEvents,
+        opacity: Number(getComputedStyle(node.querySelector('.birth-impact__window')).opacity),
+        transition: animation && timing ? {
+          property: animation.transitionProperty, duration: timing.duration, endTime: timing.endTime,
+          iterations: timing.iterations, currentTime: animation.currentTime, progress: timing.progress,
+          pending: animation.pending, playState: animation.playState,
+        } : null,
+      };
+    };
+    const ended = event => {
+      if (event.target !== node || event.propertyName !== '--birth-modal-amount' ||
+          node.dataset.closing !== 'true') return;
+      exitEvents.push({ order: exitOrder++, at: performance.now(), kind: event.type, property: event.propertyName });
+    };
+    node.addEventListener('transitionend', ended);
+    node.addEventListener('transitioncancel', ended);
+    const removed = new MutationObserver(() => {
+      if (node.isConnected) return;
+      exitEvents.push({ order: exitOrder++, at: performance.now(), kind: 'disconnected' });
+      removed.disconnect();
+    });
+    removed.observe(document.documentElement, { childList: true, subtree: true });
+    window.__birthConfirmationExit = { read: readExit, events: exitEvents };
+  });
+}
+
+function isFiniteBirthExit(exit) {
+  const animation = exit?.transition;
+  if (!animation || animation.property !== '--birth-modal-amount' ||
+      animation.duration !== 280 || animation.endTime !== 280 || animation.iterations !== 1 ||
+      animation.playState !== 'running') return false;
+  if (animation.currentTime === null) return animation.pending && animation.progress === null;
+  return Number.isFinite(animation.currentTime) && animation.currentTime >= 0 && animation.currentTime < animation.endTime &&
+    Number.isFinite(animation.progress) && animation.progress >= 0 && animation.progress < 1;
+}
+
+function expectLiveBirthExit(exit) {
+  expect(exit).toMatchObject({ connected: true, closing: true, open: false, modal: false,
+    inert: true, ariaHidden: 'true', pointerEvents: 'none' });
+  expect(exit.opacity).toBeGreaterThan(0);
+  expect(exit.opacity).toBeLessThanOrEqual(1);
+  expect(isFiniteBirthExit(exit), 'The real finite 280ms exit is pending or playing at this event').toBe(true);
+}
+
 async function openConfirmation(page, action) {
   if (action === 'clear') {
     await page.getByRole('button', { name: '清空本次资料', exact: true }).click();
@@ -40,13 +97,14 @@ async function openConfirmation(page, action) {
   expect(geometry.width).toBeCloseTo(280, 0);
   expect(geometry.height).toBeCloseTo(140, 0);
   expect(geometry.buttons.every(button => button.height >= 40)).toBe(true);
+  await observeConfirmationExit(dialog);
   return { dialog, geometry };
 }
 
 async function recordConfirmationFocus(button) {
   await button.evaluate(control => {
     const dialog = control.closest('.birth-impact');
-    const trace = window.__birthConfirmationFocus = { frames: [] };
+    const trace = window.__birthConfirmationFocus = { frames: [], exitEvents: window.__birthConfirmationExit.events };
     control.addEventListener('click', event => {
       trace.trusted = event.isTrusted;
       trace.clickedAt = performance.now();
@@ -63,6 +121,7 @@ async function recordConfirmationFocus(button) {
           entryFocused: active === document.querySelector('.birth-entry--inline input[aria-label="年"]'),
           resultFocused: active === document.querySelector('.birth-results > p[tabindex="-1"]'),
           summary: document.querySelector('.birth-input-summary')?.textContent ?? '',
+          exit: window.__birthConfirmationExit.read(),
         });
         if (elapsed < 700) requestAnimationFrame(sample);
         else trace.done = true;
@@ -80,7 +139,7 @@ function expectReleasedConfirmation(trace, effectiveMotion) {
   expect(retained.every(frame => frame.inert && frame.ariaHidden === 'true' && frame.pointerEvents === 'none')).toBe(true);
   expect(retained.every(frame => frame.text.includes('关联量表已答的 1 题也将清空。'))).toBe(true);
   if (effectiveMotion === 'full') {
-    expect(retained.some(frame => frame.elapsed < 280 && frame.opacity > 0 && frame.opacity < 1)).toBe(true);
+    expect(retained.some(frame => isFiniteBirthExit(frame.exit) && frame.opacity > 0 && frame.opacity < 1)).toBe(true);
   }
 }
 
@@ -96,13 +155,21 @@ for (const action of ['clear', 'replace']) for (const delay of [0, 80]) {
     // Real click delivery is retained. Browser history interrupts independently
     // of the modal's pointer ownership, as in the Windows reproduction.
     await confirmation.evaluate((button, delay) => {
-      const trace = window.__birthConfirmationTrace = { requestedDelay: delay };
+      const trace = window.__birthConfirmationTrace = { requestedDelay: delay, exitEvents: window.__birthConfirmationExit.events };
       button.addEventListener('click', event => {
         trace.trusted = event.isTrusted;
         trace.clickedAt = performance.now();
-        setTimeout(() => history.back(), delay);
+        setTimeout(() => {
+          trace.backCalledAt = performance.now();
+          trace.backExit = window.__birthConfirmationExit.read();
+          history.back();
+        }, delay);
       }, { once: true });
-      window.addEventListener('popstate', () => { trace.poppedAt = performance.now(); }, { once: true });
+      window.addEventListener('popstate', event => {
+        trace.poppedAt = performance.now();
+        trace.popTrusted = event.isTrusted;
+        trace.popExit = window.__birthConfirmationExit.read();
+      }, { once: true, capture: true });
     }, delay);
     try {
       await confirmation.click();
@@ -122,7 +189,17 @@ for (const action of ['clear', 'replace']) for (const delay of [0, 80]) {
       const trace = await page.evaluate(() => window.__birthConfirmationTrace);
       expect(trace.trusted).toBe(true);
       expect(trace.poppedAt - trace.clickedAt).toBeGreaterThanOrEqual(0);
-      if (effectiveMotion === 'full') expect(trace.poppedAt - trace.clickedAt).toBeLessThan(280);
+      if (effectiveMotion === 'full') {
+        expect(trace.popTrusted).toBe(true);
+        expectLiveBirthExit(trace.backExit);
+        expect(trace.popExit.order).toBeGreaterThan(trace.backExit.order);
+        if (trace.popExit.connected) {
+          expect(trace.popExit).toMatchObject({ closing: true, open: false, modal: false,
+            inert: true, ariaHidden: 'true', pointerEvents: 'none' });
+        }
+        expect(trace.exitEvents.every(event => event.order > trace.backExit.order)).toBe(true);
+        expect(trace.exitEvents.some(event => event.kind === 'disconnected')).toBe(true);
+      }
     } finally {
       await testInfo.attach('birth-confirmation-interruption', {
         body: JSON.stringify({ action, effectiveMotion, geometry, trace: await page.evaluate(() => window.__birthConfirmationTrace) }, null, 2),
@@ -175,8 +252,10 @@ test('a fast replacement focuses its result while confirmed pixels finish exitin
     expect(delivered).toBeDefined();
     expect(delivered.resultFocused).toBe(true);
     if (effectiveMotion === 'full') {
-      expect(delivered.elapsed).toBeLessThan(280);
+      expectLiveBirthExit(delivered.exit);
       expect(delivered.connected).toBe(true);
+      expect(delivered.opacity).toBeGreaterThan(0);
+      expect(trace.exitEvents.every(event => event.order > delivered.exit.order)).toBe(true);
     }
     await expect(page.locator('.birth-impact')).toHaveCount(0);
     await expect(page.locator('.birth-results > p[tabindex="-1"]')).toBeFocused();

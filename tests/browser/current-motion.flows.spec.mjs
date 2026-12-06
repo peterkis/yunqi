@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { test, expect, loadCurrent, waitForAnimations, scanAccessibility, expectTypeScale } from './fixtures.mjs';
 import { expectBirthComparison, fillBirthDate } from './birth-helpers.mjs';
 import { expectMotionDurations, expectedMotionLevel, observeOffAction } from './motion-helpers.mjs';
+
+const designTokens = JSON.parse(readFileSync(new URL('../../docs/design/design-system/tokens.json', import.meta.url), 'utf8'));
+const fusionWheelSize = Number.parseFloat(designTokens.size.tokens.find(token => token.name === 'fusion-wheel-size').value);
 
 async function tabTo(page, target) {
   for (let step = 0; step < 80; step += 1) {
@@ -44,10 +48,17 @@ test('M1-d A reserves the wheel from first paint with zero layout shift and draw
     await page.goto('/yunqi/current');
     const reserved = page.locator('.current-loading .current-year-wheel');
     await expect(reserved).toBeVisible();
+    await expect(reserved).toHaveCSS('background-color', 'rgb(239, 237, 231)');
+    const factPlaceholders = page.locator('.current-loading__period .current-loading__block');
+    await expect(factPlaceholders).toHaveCount(2);
+    for (const placeholder of await factPlaceholders.all()) {
+      await expect(placeholder).toBeVisible();
+      await expect(placeholder).toHaveCSS('background-color', 'rgb(239, 237, 231)');
+    }
     await waitForAnimations(page);
     const before = await reserved.boundingBox();
-    expect(before.width).toBe(220);
-    expect(before.height).toBe(220);
+    expect(before.width).toBe(fusionWheelSize);
+    expect(before.height).toBe(fusionWheelSize);
     const response = page.waitForResponse(item => item.url().endsWith('/learning/current'));
     release();
     expect((await response).status()).toBe(200);

@@ -6,7 +6,7 @@ use yunqi_core::dispatch;
 
 const FIXED_NOW: i64 = 1_794_801_600_000;
 const FREEZE: &str =
-    include_str!("../../packages/yunqi-contracts/contract/YQ-API-CONTRACT-1.5.0.freeze.json");
+    include_str!("../../packages/yunqi-contracts/contract/YQ-API-CONTRACT-1.6.0.freeze.json");
 const REGISTRY: &str = include_str!("../../packages/yunqi-contracts/contract/registry.json");
 
 fn validator(contract: &Value, schema: &Value) -> jsonschema::Validator {
@@ -32,7 +32,7 @@ fn check(schema: &jsonschema::Validator, value: &Value, context: &str) {
 fn every_frozen_operation_validates_its_native_request_and_serialized_response() {
     let contract: Value = serde_json::from_str(FREEZE).unwrap();
     let registry: Value = serde_json::from_str(REGISTRY).unwrap();
-    assert_eq!(contract["contractId"], "YQ-API-CONTRACT-1.5.0");
+    assert_eq!(contract["contractId"], "YQ-API-CONTRACT-1.6.0");
     assert_eq!(
         registry["contractIds"].as_array().unwrap().last(),
         Some(&contract["contractId"])
@@ -135,6 +135,12 @@ fn every_frozen_operation_validates_its_native_request_and_serialized_response()
             serde_json::from_slice(&serde_json::to_vec(&reply.body).unwrap()).unwrap();
         let response = response_validator("200");
         check(&response, &decoded, &path);
+        if template == "/api/v1/constitution/assess" {
+            assert!(decoded["data"].get("boundaryNote").is_none());
+            let mut legacy_shape = decoded.clone();
+            legacy_shape["data"]["boundaryNote"] = json!("retired field");
+            assert!(!response.is_valid(&legacy_shape));
+        }
         // Prove that closed envelopes and linked nested DTO constraints are enforced.
         let mut extra_field = decoded.clone();
         extra_field["unexpected"] = json!(true);

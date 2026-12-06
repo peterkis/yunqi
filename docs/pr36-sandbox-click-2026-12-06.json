@@ -1,0 +1,72 @@
+{
+    "passed":  true,
+    "desktop":  "YunQiReceipt-61f14e6c5e364896bbe1493515e32b94",
+    "container":  "9b44ce17-11c8-4647-b046-c7582571b911",
+    "session":  1,
+    "source":  "SendInput in an exclusive private desktop inside Windows Sandbox",
+    "cover":  66292,
+    "covered":  {
+                    "ExpectedHwnd":  262722,
+                    "Marker":  "1AC8ADD9",
+                    "ExpectedScreen":  {
+                                           "IsEmpty":  false,
+                                           "X":  180,
+                                           "Y":  160
+                                       },
+                    "ExpectedClient":  {
+                                           "IsEmpty":  false,
+                                           "X":  50,
+                                           "Y":  50
+                                       },
+                    "Down":  null,
+                    "Up":  null,
+                    "Error":  "Click point changed before sending",
+                    "Passed":  false
+                },
+    "aperture":  {
+                     "ExpectedHwnd":  262722,
+                     "Marker":  "1AC8ADDA",
+                     "ExpectedScreen":  {
+                                            "IsEmpty":  false,
+                                            "X":  180,
+                                            "Y":  160
+                                        },
+                     "ExpectedClient":  {
+                                            "IsEmpty":  false,
+                                            "X":  50,
+                                            "Y":  50
+                                        },
+                     "Down":  {
+                                  "Hwnd":  262722,
+                                  "Marker":  "1AC8ADDA",
+                                  "Screen":  {
+                                                 "IsEmpty":  false,
+                                                 "X":  180,
+                                                 "Y":  160
+                                             },
+                                  "Client":  {
+                                                 "IsEmpty":  false,
+                                                 "X":  50,
+                                                 "Y":  50
+                                             },
+                                  "InjectedMouse":  true
+                              },
+                     "Up":  {
+                                "Hwnd":  262722,
+                                "Marker":  "1AC8ADDA",
+                                "Screen":  {
+                                               "IsEmpty":  false,
+                                               "X":  180,
+                                               "Y":  160
+                                           },
+                                "Client":  {
+                                               "IsEmpty":  false,
+                                               "X":  50,
+                                               "Y":  50
+                                           },
+                                "InjectedMouse":  true
+                            },
+                     "Error":  null,
+                     "Passed":  true
+                 }
+}

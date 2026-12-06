@@ -76,7 +76,8 @@
 @media (prefers-reduced-motion: no-preference) {
   [data-motion-outgoing="theme"] > [data-motion-picture] {
     mix-blend-mode: normal;
-    animation: theme-circle-reveal var(--theme-circle-duration, 600ms) cubic-bezier(0.4, 0, 0.2, 1) both;
+    will-change: clip-path;
+    animation: theme-circle-reveal var(--theme-circle-duration, 600ms) cubic-bezier(0.4, 0, 0.2, 1) var(--theme-circle-direction, normal) both;
   }
 }
 @keyframes theme-circle-reveal {

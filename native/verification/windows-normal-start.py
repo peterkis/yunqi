@@ -10,6 +10,7 @@ import json
 import os
 import platform
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 import re
 import shutil
@@ -30,6 +31,11 @@ win.GetClassNameW.argtypes = (W.HWND, W.LPWSTR, C.c_int)
 win.IsWindowVisible.argtypes = (W.HWND,)
 win.GetCursorPos.argtypes = (C.POINTER(W.POINT),)
 win.SetCursorPos.argtypes = (C.c_int, C.c_int)
+win.GetThreadDesktop.argtypes = (W.DWORD,)
+win.GetThreadDesktop.restype = W.HANDLE
+win.GetUserObjectInformationW.argtypes = (W.HANDLE, C.c_int, W.LPVOID, W.DWORD, C.POINTER(W.DWORD))
+thread_id = C.windll.kernel32.GetCurrentThreadId
+thread_id.restype = W.DWORD
 win.GetWindowRect.argtypes = (W.HWND, C.POINTER(W.RECT))
 win.ShowWindowAsync.argtypes = (W.HWND, C.c_int)
 win.IsIconic.argtypes = (W.HWND,)
@@ -153,6 +159,28 @@ def cursor_pos():
     return point.x, point.y
 
 
+@lru_cache(maxsize=1)
+def require_input_guest(container_id):
+    if not container_id:
+        raise RuntimeError("NOT_RUN: physical input requires the selected Windows Sandbox test guest")
+    shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    gate = here.parents[1] / "desktop/require-isolated-input.ps1"
+    subprocess.run([str(shell), "-NoProfile", "-NonInteractive", "-File", str(gate)], check=True)
+
+
+def require_input_desktop():
+    require_input_guest(os.environ.get("YUNQI_TEST_INPUT_CONTAINER_ID"))
+    active, needed = W.BOOL(), W.DWORD()
+    if not win.GetUserObjectInformationW(win.GetThreadDesktop(thread_id()), 6, C.byref(active),
+                                         C.sizeof(active), C.byref(needed)) or not active.value:
+        raise RuntimeError("NOT_RUN: the verifier thread is not on the guest input desktop")
+
+
+def move_cursor(x, y):
+    require_input_desktop()
+    return win.SetCursorPos(x, y)
+
+
 def hover_panel(pid, deadline):
     while time.perf_counter() < deadline:
         candidates = [w for w in windows({pid}) if w["class"] == "Tauri Window"
@@ -162,7 +190,7 @@ def hover_panel(pid, deadline):
             if not win.GetWindowRect(candidates[0]["hwnd"], C.byref(rect)):
                 raise C.WinError(C.get_last_error())
             target = (rect.left + (rect.right - rect.left) // 2, rect.top + 2)
-            if not win.SetCursorPos(*target):
+            if not move_cursor(*target):
                 raise C.WinError(C.get_last_error())
             return target
         time.sleep(0.05)
@@ -170,6 +198,8 @@ def hover_panel(pid, deadline):
 
 
 def run(exe, lifecycle, expanded):
+    if expanded:
+        require_input_desktop()
     active = subprocess.check_output(["tasklist", "/FI", "IMAGENAME eq yunqi-sidebar.exe", "/FO", "CSV"])
     if b"yunqi-sidebar.exe" in active.lower():
         raise RuntimeError("An existing YunQi session is active")
@@ -214,7 +244,7 @@ def run(exe, lifecycle, expanded):
                 proc.terminate()  # Popen holds the original host handle.
         proc.wait(timeout=10)
         if pointer is not None and cursor_pos() == pointer:
-            if not win.SetCursorPos(*initial_cursor):
+            if not move_cursor(*initial_cursor):
                 raise C.WinError(C.get_last_error())
         for _ in range(8):
             try:
@@ -226,6 +256,7 @@ def run(exe, lifecycle, expanded):
 
 
 def with_expanded_window(pid, command):
+    require_input_desktop()
     rows = tree.sample(pid)
     if rows[0]["name"].lower() != "yunqi-sidebar.exe":
         raise ValueError("Expected the owned YunQi desktop PID")
@@ -242,7 +273,7 @@ def with_expanded_window(pid, command):
                     raise C.WinError(C.get_last_error())
                 offset = (rect.right - rect.left) // 2
                 pointer = (rect.left + offset, rect.top + 2)
-                if not win.SetCursorPos(*pointer):
+                if not move_cursor(*pointer):
                     raise C.WinError(C.get_last_error())
                 # The child HWND can receive the first move before the page has
                 # installed its pointer listener. Deliver the same native move
@@ -257,7 +288,7 @@ def with_expanded_window(pid, command):
         print("Owned panel geometry:", panels[0]["size"], flush=True)
         return subprocess.run(command).returncode
     finally:
-        if cursor_pos() == pointer and not win.SetCursorPos(*original):
+        if cursor_pos() == pointer and not move_cursor(*original):
             raise C.WinError(C.get_last_error())
 
 
@@ -303,7 +334,10 @@ def main():
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--with-expanded-window"]:
-        if len(sys.argv) < 4:
-            raise SystemExit("Expected --with-expanded-window <owned PID> <test command> [arguments]")
-        raise SystemExit(with_expanded_window(int(sys.argv[2]), sys.argv[3:]))
+        from windows_verification_ticket import hold_window_ticket
+        if len(sys.argv) < 5:
+            raise SystemExit("Expected --with-expanded-window <owned PID> <issued run ID> <test command> [arguments]")
+        pid = int(sys.argv[2])
+        with hold_window_ticket(pid, sys.argv[3]):
+            raise SystemExit(with_expanded_window(pid, sys.argv[4:]))
     main()

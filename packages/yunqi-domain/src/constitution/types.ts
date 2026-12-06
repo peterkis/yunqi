@@ -66,5 +66,4 @@ export interface ConstitutionAssessment {
   readonly matchedTypes: readonly ConstitutionTypeId[];
   readonly tendencyTypes: readonly ConstitutionTypeId[];
   readonly summary: string;
-  readonly boundaryNote: string;
 }

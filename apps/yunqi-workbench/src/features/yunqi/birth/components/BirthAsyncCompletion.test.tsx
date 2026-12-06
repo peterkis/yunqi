@@ -63,19 +63,19 @@ describe('birth response completion across history navigation', () => {
     await screen.findByRole('region', { name: '出生与当前运气对照结果' });
     await user.click(excerpts().getByRole('link', { name: /读原文.*旧资料年度摘句/ }));
     expect(readings().getByRole('heading', { name: '旧资料年度摘句' })).toHaveFocus();
-    const oldKey = screen.getByLabelText('测试历史键').textContent;
+    const oldKey = history.getByLabelText('测试历史键').textContent;
     await user.click(returnButton());
     const summary = within(screen.getByRole('group', { name: '出生资料摘要' }));
     await user.click(summary.getByRole('button', { name: '修改' }));
     await confirmDate(user, '1991-06-01');
     await waitFor(() => expect(client.compareBirth).toHaveBeenCalledTimes(2));
     await user.click(back);
-    expect(screen.getByLabelText('测试历史键')).toHaveTextContent(oldKey!);
+    expect(history.getByLabelText('测试历史键')).toHaveTextContent(oldKey!);
     expect(readings().getByRole('button', { name: '全年' })).toHaveAttribute('aria-pressed', 'true');
     expect(readings().getByRole('heading', { name: '旧资料年度摘句' })).toBeVisible();
 
     await act(async () => { resolveReplacement(response('新资料')); });
-    expect(screen.getByLabelText('测试历史键')).toHaveTextContent(oldKey!);
+    expect(history.getByLabelText('测试历史键')).toHaveTextContent(oldKey!);
     expect(readings().getByRole('button', { name: '出生阶段' })).toHaveAttribute('aria-pressed', 'true');
     expect(readings().getByRole('heading', { name: '新资料阶段摘句' })).toBeVisible();
     expect(readings().queryByRole('heading', { name: '新资料年度摘句' })).not.toBeInTheDocument();
@@ -83,17 +83,17 @@ describe('birth response completion across history navigation', () => {
 
     await user.click(returnButton());
     await user.click(excerpts().getByRole('link', { name: /读原文.*新资料年度摘句/ }));
-    const newKey = screen.getByLabelText('测试历史键').textContent;
+    const newKey = history.getByLabelText('测试历史键').textContent;
     expect(newKey).not.toBe(oldKey);
     expect(readings().getByRole('heading', { name: '新资料年度摘句' })).toHaveFocus();
     await user.click(back);
     await user.click(back);
-    expect(screen.getByLabelText('测试历史键')).toHaveTextContent(oldKey!);
+    expect(history.getByLabelText('测试历史键')).toHaveTextContent(oldKey!);
     expect(readings().getByRole('button', { name: '出生阶段' })).toHaveAttribute('aria-pressed', 'true');
     expect(readings().getByRole('heading', { name: '新资料阶段摘句' })).toBeVisible();
     await user.click(forward);
     await user.click(forward);
-    expect(screen.getByLabelText('测试历史键')).toHaveTextContent(newKey!);
+    expect(history.getByLabelText('测试历史键')).toHaveTextContent(newKey!);
     expect(readings().getByRole('heading', { name: '新资料年度摘句' })).toHaveFocus();
     expect(client.compareBirth).toHaveBeenNthCalledWith(2, { birthDate: '1991-06-01' });
     expect(client.compareBirth).toHaveBeenCalledTimes(2);

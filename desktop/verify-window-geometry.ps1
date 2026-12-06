@@ -1,108 +1,109 @@
 # Only for the interactive, isolated Windows test desktop.
-param([Parameter(Mandatory)][ValidateSet('Legacy','Upgrade','Default','Restore','RestoreEdge','Colors','Notch')][string]$Phase)
+param(
+ [Parameter(Mandatory)][ValidateSet('Legacy','Upgrade','Default','Restore','RestoreEdge','Colors','Notch','NotchCare')][string]$Phase,
+ [switch]$UseWallClock
+)
 $ErrorActionPreference='Stop'
 $out=$env:YUNQI_TEST_EVIDENCE
-$exe = if ($env:YUNQI_TEST_EXE) { (Resolve-Path $env:YUNQI_TEST_EXE).Path } else { (Resolve-Path (Join-Path $PSScriptRoot 'src-tauri/target/release/yunqi-sidebar.exe')).Path }
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing -TypeDefinition @'
-using System;
-using System.Diagnostics;
-using System.Threading;
-using System.Windows.Forms;
-using System.Runtime.InteropServices;
-public sealed class InputBackdrop : Form {
- public int Presses {get; private set;}
- protected override bool ShowWithoutActivation {get{return true;}}
- protected override void OnMouseDown(MouseEventArgs e){
-   if(e.Button==MouseButtons.Left)Presses++;
-   base.OnMouseDown(e);
+$darkBg=[Drawing.Color]::FromArgb(42,30,78)
+$brightBg=[Drawing.Color]::FromArgb(215,188,228)
+$probeSources=@('isolated-test-input.cs','window-geometry-probe.cs','window-click-receipt.cs','window-backdrop-click.cs') |
+ ForEach-Object {Join-Path $PSScriptRoot $_}
+$probeReferences=@('System.Windows.Forms','System.Drawing')
+if($PSVersionTable.PSEdition -eq 'Core'){
+ $windowsDesktop=Split-Path -Parent ([Windows.Forms.Form].Assembly.Location)
+ $probeReferences=@((Get-ChildItem -LiteralPath (Join-Path $PSHOME 'ref') -Filter '*.dll').FullName)+
+   @([Drawing.Bitmap].Assembly.Location)+@((Get-ChildItem -LiteralPath $windowsDesktop -Filter 'System.Windows.Forms*.dll').FullName)+
+   @((Get-ChildItem -LiteralPath $windowsDesktop -Filter 'System.Private.Windows*.dll').FullName)
+}
+Add-Type -Path $probeSources -ReferencedAssemblies $probeReferences
+$inputAdmission=& (Join-Path $PSScriptRoot 'require-isolated-input.ps1') -DeferAdmittedEvidence
+. (Join-Path $PSScriptRoot 'window-verification-lease.ps1')
+function Ui($op,$argPath){
+ if($op -in @('begin-run','watch-viewport','check-viewport')){
+   InvokeCareUi $op $argPath 5000
+   return
+ }
+ if($Phase -eq 'NotchCare'){
+   InvokeCareUi $op $argPath
+   return
+ }
+ $arguments=@($op)
+ if($argPath){$arguments+=$argPath}
+ $arguments+=@(Get-WindowVerificationLeaseArguments)
+ & (Get-Command node.exe -ErrorAction Stop).Source "$PSScriptRoot\verify-window-geometry.cjs" @arguments
+ if($LASTEXITCODE){throw "WebView check failed: $op"}
+}
+function InvokeCareUi([string]$op,[string]$argPath,[int]$timeoutMs){
+ $bounded=$PSBoundParameters.ContainsKey('timeoutMs')
+ if($bounded -and $timeoutMs -le 0){throw "No time left for WebView check: $op"}
+ $arguments='"{0}" {1} "{2}" {3}' -f (Join-Path $PSScriptRoot 'verify-window-geometry.cjs'),$op,$argPath,(@(Get-WindowVerificationLeaseArguments) -join ' ')
+ $temporaryLog=!$argPath -and !$out
+ $errorLog=if($argPath){"$argPath.stderr.log"}elseif($out){Join-Path $out "care-$op.stderr.log"}else{[IO.Path]::GetTempFileName()}
+ $budget=[Diagnostics.Stopwatch]::StartNew()
+ $child=$null
+ try {
+   $child=Start-Process -FilePath (Get-Command node.exe -ErrorAction Stop).Source -ArgumentList $arguments `
+     -WindowStyle Hidden -PassThru -RedirectStandardError $errorLog
+   # Windows PowerShell can lose ExitCode for a redirected child without its handle.
+   $null=$child.Handle
+   $remaining=if($bounded){[int][Math]::Max(0,$timeoutMs-$budget.ElapsedMilliseconds)}else{[Threading.Timeout]::Infinite}
+   if(!$child.WaitForExit($remaining)){throw "WebView check timed out: $op"}
+   if($child.ExitCode -ne 0){
+     $detail=([string](Get-Content -LiteralPath $errorLog -Raw -Encoding UTF8)).Trim()
+     # The old page is unreachable on this connection. A later owned run retires its observers.
+     if($child.ExitCode -eq 86 -and $op -in @('care-unwatch','care-unwatch-input','stop-viewport','end-run')){return}
+     if($Phase -ne 'NotchCare'){throw "WebView check failed: $op. $detail"}
+     throw (New-NotchCareUiException $child.ExitCode "WebView check failed: $op. $detail")
+   }
+ }finally{
+   try{
+     if($child -and !$child.HasExited){
+       try{$child.Kill()}catch{if(!$child.HasExited){throw}}
+       if(!$child.WaitForExit(1000)){throw "The owned WebView check did not exit: $op"}
+     }
+   }finally{
+     if($child){$child.Dispose()}
+     if($temporaryLog){[IO.File]::Delete($errorLog)}
+   }
  }
 }
-public static class Probe {
- [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L,T,R,B; public int W{get{return R-L;}}public int H{get{return B-T;}} }
- [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Rect r);
- [DllImport("user32.dll")] static extern int GetWindowRgn(IntPtr h,IntPtr region);
- [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l,int t,int r,int b);
- [DllImport("gdi32.dll")] static extern int GetRgnBox(IntPtr region,out Rect bounds);
- [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr handle);
- [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,uint flags);
- [DllImport("user32.dll", SetLastError=true)] static extern IntPtr SendMessageTimeout(IntPtr h,uint message,UIntPtr w,IntPtr l,uint flags,uint timeout,out UIntPtr result);
- [DllImport("dwmapi.dll")] static extern int DwmFlush();
- public static void PlaceBeneath(IntPtr backdrop,IntPtr main){
-   if(!SetWindowPos(backdrop,main,0,0,0,0,0x13))throw new Exception("Cannot place test backdrop");
-   DwmFlush();
+function ReadCareEvidence([string]$path){
+ $json=Get-Content -LiteralPath $path -Raw -Encoding UTF8
+ if((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')){
+   return ConvertFrom-Json -InputObject $json -DateKind String
  }
- public static void ActivateNonClient(IntPtr h,int active){
-   UIntPtr result;
-   if(SendMessageTimeout(h,0x86,new UIntPtr((uint)active),IntPtr.Zero,2,2000,out result)==IntPtr.Zero)throw new Exception("Notch did not process WM_NCACTIVATE");
-   DwmFlush();
- }
- public static Rect RegionBounds(IntPtr hwnd){
-   var region=CreateRectRgn(0,0,0,0);
-   if(region==IntPtr.Zero)throw new Exception("Cannot allocate region probe");
-   try{
-     Rect bounds;
-     if(GetWindowRgn(hwnd,region)<=1 || GetRgnBox(region,out bounds)<=1)return new Rect();
-     return bounds;
-   }finally{DeleteObject(region);}
- }
- [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a,uint n,out Rect r,uint f);
- [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
- [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
- [StructLayout(LayoutKind.Sequential)] public struct Pt { public int X,Y; public Pt(int x,int y){X=x;Y=y;} }
- [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Pt point);
- [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string name,string title);
- [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint process);
- [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
- public static IntPtr Shadow(int expectedProcess){
-   var hwnd=FindWindow("STATIC","YunQi Notch Shadow");
-   uint owner;
-   return hwnd!=IntPtr.Zero && GetWindowThreadProcessId(hwnd,out owner)!=0 && owner==expectedProcess ? hwnd : IntPtr.Zero;
- }
- public static bool ClickReaches(InputBackdrop back,int x,int y){
-   var before=back.Presses;
-   if(!SetCursorPos(x,y))throw new Exception("Cannot move pointer to backdrop probe");
-   mouse_event(2,0,0,0,UIntPtr.Zero);
-   try{
-     var sw=Stopwatch.StartNew();
-     while(back.Presses==before && sw.ElapsedMilliseconds<750){Application.DoEvents();Thread.Sleep(1);}
-     return back.Presses==before+1;
-   }finally{mouse_event(4,0,0,0,UIntPtr.Zero);Application.DoEvents();}
- }
- [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h,uint flags);
- public static IntPtr Hit(int x,int y){return GetAncestor(WindowFromPoint(new Pt(x,y)),2);}
- [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
- [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint data,UIntPtr extra);
- [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
- public static Rect Bounds(IntPtr h){Rect r;if(!GetWindowRect(h,out r))throw new Exception("No window");return r;}
- public static Rect Work(){Rect r;if(!SystemParametersInfo(48,0,out r,0))throw new Exception("No work area");return r;}
- public static void Drag(int x,int y,int endX,int endY){
-   SetCursorPos(x,y);Thread.Sleep(120);mouse_event(2,0,0,0,UIntPtr.Zero);
-   try{Thread.Sleep(250);for(int i=1;i<=18;i++){SetCursorPos(x+(endX-x)*i/18,y+(endY-y)*i/18);Thread.Sleep(16);}}finally{mouse_event(4,0,0,0,UIntPtr.Zero);}
-   Thread.Sleep(220);
- }
- public static double Sample(IntPtr hwnd,int outsideX,int outsideY,int strip,bool click){
-   var sw=Stopwatch.StartNew();
-   SetCursorPos(outsideX,outsideY);
-   if(click)mouse_event(2,0,0,0,UIntPtr.Zero);
-   try {
-     while(sw.ElapsedMilliseconds<1600){if(Bounds(hwnd).H==strip)return sw.Elapsed.TotalMilliseconds;Application.DoEvents();Thread.Sleep(1);}
-     throw new Exception("Fold deadline missed");
-   }finally{if(click)mouse_event(4,0,0,0,UIntPtr.Zero);}
- }
+ ConvertFrom-Json -InputObject $json
 }
-'@
-$null=[Probe]::SetThreadDpiAwarenessContext([IntPtr](-4))
-function Ui($op,$argPath){ & (Get-Command node.exe -ErrorAction Stop).Source "$PSScriptRoot\verify-window-geometry.cjs" $op $argPath; if($LASTEXITCODE){throw "WebView check failed: $op"} }
-if($Phase -ne 'RestoreEdge'){Ui ready}
-$end=(Get-Date).AddSeconds(20)
-do {
- $proc=Get-Process -Name yunqi-sidebar -ErrorAction SilentlyContinue | Where-Object Path -eq $exe
- if(!$proc -or !$proc.MainWindowHandle.ToInt64()){ Start-Sleep -Milliseconds 100 }
-}while((!$proc -or !$proc.MainWindowHandle.ToInt64()) -and (Get-Date) -lt $end)
-$hwnd=$proc.MainWindowHandle
-$work=[Probe]::Work()
-$dpi=[Probe]::GetDpiForWindow($hwnd)
+function ReadCareSnapshot([string]$path){
+ InvokeCareUi care-snapshot $path 5000
+ $snapshot=ReadCareEvidence $path
+ $reported=$snapshot.processId
+ if(($reported -isnot [int] -and $reported -isnot [long]) -or $reported -le 0){
+   throw [IO.InvalidDataException]::new("The published care snapshot has no valid process ID: $path")
+ }
+ $snapshot
+}
+function ReadOwnedCareSnapshot([string]$path){
+ $snapshot=ReadCareSnapshot $path
+ if(!(Test-NotchCareSnapshotOwner $snapshot $careProcessId)){
+   throw (New-NotchCareUiException 87 'The debug endpoint does not confirm ownership by the isolated process.')
+ }
+ $snapshot
+}
+$selectGeometryWindow={
+ $null=[Probe]::SetThreadDpiAwarenessContext([IntPtr](-4))
+ $end=(Get-Date).AddSeconds(20)
+ do {
+  $proc.Refresh()
+  if($proc.HasExited){throw 'The selected window verification process exited'}
+  if(!$proc -or !$proc.MainWindowHandle.ToInt64()){ Start-Sleep -Milliseconds 100 }
+ }while((!$proc -or !$proc.MainWindowHandle.ToInt64()) -and (Get-Date) -lt $end)
+ $hwnd=$proc.MainWindowHandle
+ $work=[Probe]::Work()
+ $dpi=[Probe]::GetDpiForWindow($hwnd)
+}
 function Px([double]$dip){[int][Math]::Round($dip*$dpi/96)}
 function Bounds { [Probe]::Bounds($hwnd) }
 function Require([bool]$ok,[string]$message){if(!$ok){throw $message};Write-Output "PASS $message"}
@@ -152,27 +153,6 @@ function Picture($tag,$theme,$bg,$requireClean){
       }
    }finally{$g.Dispose();$bmp.Dispose()}
  }finally{$fixture.Close();$fixture.Dispose()}
-}
-$darkBg=[Drawing.Color]::FromArgb(42,30,78)
-$brightBg=[Drawing.Color]::FromArgb(215,188,228)
-if($Phase -eq 'Colors'){
- DragTitle ($work.L+(Px 345)) ($work.T+2)
- Picture 'after-alternate' light $brightBg $true
- Picture 'after-alternate' dark $darkBg $true
- Enter;Ui light
- DragTitle ($work.L+(Px 110)) ($work.T+(Px 45))
- exit
-}
-if($Phase -eq 'Legacy') {
- Ui legacy-collapse
- DragPill ($work.L+(Px 150)) ($work.T+(Px 80))
- $pill=Bounds
- $visual=[pscustomobject]@{Left=$pill.L+(Px 12);Top=$pill.T+(Px 10)}
- $visual | ConvertTo-Json | Set-Content "$out\old-pill.json"
- Ui legacy-expand; DragTitle ($work.L+(Px 320)) ($work.T+2)
- Picture 'before' light $darkBg $false; Picture 'before' dark $brightBg $false
- Enter; Ui light; DragTitle ($work.L+(Px 100)) ($work.T+(Px 45))
- exit
 }
 function RequireNotch([ValidateSet('compact','preview')][string]$state) {
  Ui "$state-settled"
@@ -227,9 +207,15 @@ function TestNotchActivationFringe {
  } finally {$back.Close();$back.Dispose()}
 }
 function RequirePassThrough([InputBackdrop]$back,[int]$x,[int]$y,[string]$label) {
- Require ([Probe]::ClickReaches($back,$x,$y)) "$label delivered a physical mouse-down to the known backdrop"
+ try{$passed=[Probe]::ClickReaches($back,$x,$y)}finally{
+   if($back.LastReceipt){
+     $line=[ordered]@{check=$label;receipt=$back.LastReceipt} | ConvertTo-Json -Depth 6 -Compress
+     [IO.File]::AppendAllText((Join-Path $out 'physical-click-receipts.ndjson'),$line+[Environment]::NewLine)
+   }
+ }
+ Require $passed "$label delivered the marked physical down/up pair to the requested point on the backdrop"
 }
-if($Phase -eq 'Notch'){
+function TestNativeNotch {
  $panel=Bounds
  $screen=[Windows.Forms.Screen]::FromHandle($hwnd).Bounds
  $center=$screen.Left+[int]($screen.Width/2)
@@ -239,12 +225,14 @@ if($Phase -eq 'Notch'){
  $back.Bounds=[Drawing.Rectangle]::new($center-(Px 275),$screen.Top,(Px 550),(Px 250))
  Ui standard-motion
  Ui collapse
+ $viewportPending=$false
  try{
    RequireNotch compact
    TestNotchActivationFringe
    $back.Show()
    [Windows.Forms.Application]::DoEvents()
    $canvas=Bounds
+   $viewportPending=$true
    Ui watch-viewport
    foreach($state in @('compact','preview','compact')){
      if($state -eq 'preview'){
@@ -296,7 +284,10 @@ if($Phase -eq 'Notch'){
      }
    }
    Ui check-viewport
- }finally{$back.Close();$back.Dispose();Ui expand}
+   $viewportPending=$false
+ }finally{
+   try{if($viewportPending){InvokeCareUi stop-viewport '' 5000}}finally{$back.Close();$back.Dispose();Ui expand}
+ }
  foreach($point in @(@(85,30),@(208,83),@(330,142),@(21,1))){
    MovePointer ($center+(Px 230)) ($screen.Top+(Px 110))
    Ui collapse
@@ -305,61 +296,113 @@ if($Phase -eq 'Notch'){
    $r=Bounds
    $x=$r.L+(Px $point[0]); $y=$r.T+(Px $point[1])
    Require ([Probe]::Hit($x,$y) -eq $hwnd) "painted surface receives input at $($point -join ',') DIP"
-   MovePointer $x $y
-   [Probe]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
-   [Probe]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+   Require ([Probe]::ClickWindow($hwnd,$x,$y)) 'the notch still owns the click point'
    Ui restored
  }
  $r=Bounds
  Require ($r.L -eq $panel.L -and $r.T -eq $panel.T -and $r.W -eq $panel.W -and $r.H -eq $panel.H) 'restored original panel bounds'
- exit
 }
-if($Phase -eq 'Upgrade'){
- Ui collapse;RequireNotch compact
- Ui expand;exit
+$exe = if ($env:YUNQI_TEST_EXE) { (Resolve-Path $env:YUNQI_TEST_EXE).Path } else { (Resolve-Path (Join-Path $PSScriptRoot 'src-tauri/target/release/yunqi-sidebar.exe')).Path }
+if($Phase -eq 'NotchCare'){
+ . (Join-Path $PSScriptRoot 'notch-care-wall-clock.ps1')
+ . (Join-Path $PSScriptRoot 'notch-care-frames.ps1')
+ . (Join-Path $PSScriptRoot 'notch-care-phase.ps1')
+ . (Join-Path $PSScriptRoot 'notch-care-geometry.ps1')
 }
-if($Phase -eq 'Default'){
- $r=Bounds;$max=[Math]::Min((Px 1020),$work.H)
- Require ($r.W -eq (Px 400) -and $r.H -eq $max) "fresh default height $max width $($r.W)"
- if($work.H -le (Px 1020)){Require ($r.T -eq $work.T) 'default fills available work area from top'}
- Ui collapse;RequireNotch compact
- Ui expand
- $r=Bounds; $min=[Math]::Min((Px 680),$work.H)
- Resize ($min-(Px 80));$r=Bounds
- Require ($r.H -eq $min -and $r.W -eq (Px 400)) "manual minimum $min"
- $preferred=[Math]::Min((Px 720),$work.B-$r.T)
- Resize $preferred;$r=Bounds
- Require ([Math]::Abs($r.H-$preferred) -le 2) "bottom-edge resized to $preferred"
- exit
-}
-if($Phase -eq 'Restore'){
- $r=Bounds; Require ([Math]::Abs($r.H-(Px 720)) -le 2) 'manual height restored'
- Ui collapse;RequireNotch compact
- Ui expand;DragTitle ($work.L+(Px 310)) ($work.T+2)
- Resize (Px 700);Require ([Math]::Abs((Bounds).H-(Px 700)) -le 2) 'can resize while docked'
- Picture 'after' light $darkBg $true; Picture 'after' dark $brightBg $true
- Picture 'after-alternate' light $brightBg $true; Picture 'after-alternate' dark $darkBg $true
- Enter;Ui light
- $samples=@()
- for($i=0;$i -lt 30;$i++){
-   Enter
-   $samples+=[Probe]::Sample($hwnd,$work.L+20,$work.T+55,(Px 6),($i -eq 4))
-   Start-Sleep -Milliseconds 35
+# Select once. Every native phase, including the legacy checks, holds the same
+# host lease before readiness, shared evidence or desktop work.
+$startup=[Diagnostics.Stopwatch]::StartNew()
+do{
+ $targets=@(Get-Process -Name yunqi-sidebar -ErrorAction SilentlyContinue | Where-Object Path -eq $exe)
+ if($targets.Count -or $Phase -eq 'NotchCare'){break}
+ Start-Sleep -Milliseconds 100
+}while($startup.ElapsedMilliseconds -lt 20000)
+if($targets.Count -ne 1){throw 'Window verification needs exactly one isolated process at YUNQI_TEST_EXE'}
+$proc=$targets[0]
+$null=$proc.Handle
+$careProcessId=$proc.Id
+
+function Invoke-GeometryPhase {
+ if($Phase -ne 'RestoreEdge'){Ui ready}
+ . $selectGeometryWindow
+ if($Phase -eq 'Colors'){
+  DragTitle ($work.L+(Px 345)) ($work.T+2)
+  Picture 'after-alternate' light $brightBg $true
+  Picture 'after-alternate' dark $darkBg $true
+  Enter;Ui light
+  DragTitle ($work.L+(Px 110)) ($work.T+(Px 45))
+  return
  }
- $sorted=@($samples|Sort-Object);$p95=$sorted[[Math]::Ceiling(.95*$sorted.Count)-1]
- [pscustomobject]@{milliseconds=$samples;min=$sorted[0];p95=$p95;max=$sorted[-1]} | ConvertTo-Json -Depth 3 | Set-Content "$out\hide-times.json"
- Require ($sorted[0] -ge 400 -and $p95 -le 450) "30 real exits min=$($sorted[0]) P95=$p95 max=$($sorted[-1])"
- Enter; MovePointer ($work.L+20) ($work.T+55);Start-Sleep -Milliseconds 350
- $r=Bounds; Require ($r.H -gt (Px 6)) 'still open during the 350 ms excursion'
- MovePointer ($r.L+45) ($work.T+25);Start-Sleep -Milliseconds 550
- Require ((Bounds).H -gt (Px 6)) 're-entry cancelled hide'
- for($i=0;$i -lt 5;$i++){
-    MovePointer ($work.L+20) ($work.T+55);Start-Sleep -Milliseconds 80
-    MovePointer ($r.L+45) ($work.T+25);Start-Sleep -Milliseconds 75
-    if((Bounds).H -le (Px 6)){throw 'False fold while repeatedly crossing the boundary'}
+ if($Phase -eq 'Legacy') {
+  Ui legacy-collapse
+  DragPill ($work.L+(Px 150)) ($work.T+(Px 80))
+  $pill=Bounds
+  $visual=[pscustomobject]@{Left=$pill.L+(Px 12);Top=$pill.T+(Px 10)}
+  $visual | ConvertTo-Json | Set-Content "$out\old-pill.json"
+  Ui legacy-expand; DragTitle ($work.L+(Px 320)) ($work.T+2)
+  Picture 'before' light $darkBg $false; Picture 'before' dark $brightBg $false
+  Enter; Ui light; DragTitle ($work.L+(Px 100)) ($work.T+(Px 45))
+  return
  }
- Leave;exit
+ if($Phase -eq 'Notch'){
+  TestNativeNotch
+  return
+ }
+ if($Phase -eq 'Upgrade'){
+  Ui collapse;RequireNotch compact
+  Ui expand;return
+ }
+ if($Phase -eq 'Default'){
+  $r=Bounds;$max=[Math]::Min((Px 1020),$work.H)
+  Require ($r.W -eq (Px 400) -and $r.H -eq $max) "fresh default height $max width $($r.W)"
+  if($work.H -le (Px 1020)){Require ($r.T -eq $work.T) 'default fills available work area from top'}
+  Ui collapse;RequireNotch compact
+  Ui expand
+  $r=Bounds; $min=[Math]::Min((Px 680),$work.H)
+  Resize ($min-(Px 80));$r=Bounds
+  Require ($r.H -eq $min -and $r.W -eq (Px 400)) "manual minimum $min"
+  $preferred=[Math]::Min((Px 720),$work.B-$r.T)
+  Resize $preferred;$r=Bounds
+  Require ([Math]::Abs($r.H-$preferred) -le 2) "bottom-edge resized to $preferred"
+  return
+ }
+ if($Phase -eq 'Restore'){
+  $r=Bounds; Require ([Math]::Abs($r.H-(Px 720)) -le 2) 'manual height restored'
+  Ui collapse;RequireNotch compact
+  Ui expand;DragTitle ($work.L+(Px 310)) ($work.T+2)
+  Resize (Px 700);Require ([Math]::Abs((Bounds).H-(Px 700)) -le 2) 'can resize while docked'
+  Picture 'after' light $darkBg $true; Picture 'after' dark $brightBg $true
+  Picture 'after-alternate' light $brightBg $true; Picture 'after-alternate' dark $darkBg $true
+  Enter;Ui light
+  $samples=@()
+  for($i=0;$i -lt 30;$i++){
+    Enter
+    $samples+=[Probe]::Sample($hwnd,$work.L+20,$work.T+55,(Px 6),($i -eq 4))
+    Start-Sleep -Milliseconds 35
+  }
+  $sorted=@($samples|Sort-Object);$p95=$sorted[[Math]::Ceiling(.95*$sorted.Count)-1]
+  [pscustomobject]@{milliseconds=$samples;min=$sorted[0];p95=$p95;max=$sorted[-1]} | ConvertTo-Json -Depth 3 | Set-Content "$out\hide-times.json"
+  Require ($sorted[0] -ge 400 -and $p95 -le 450) "30 real exits min=$($sorted[0]) P95=$p95 max=$($sorted[-1])"
+  Enter; MovePointer ($work.L+20) ($work.T+55);Start-Sleep -Milliseconds 350
+  $r=Bounds; Require ($r.H -gt (Px 6)) 'still open during the 350 ms excursion'
+  MovePointer ($r.L+45) ($work.T+25);Start-Sleep -Milliseconds 550
+  Require ((Bounds).H -gt (Px 6)) 're-entry cancelled hide'
+  for($i=0;$i -lt 5;$i++){
+     MovePointer ($work.L+20) ($work.T+55);Start-Sleep -Milliseconds 80
+     MovePointer ($r.L+45) ($work.T+25);Start-Sleep -Milliseconds 75
+     if((Bounds).H -le (Px 6)){throw 'False fold while repeatedly crossing the boundary'}
+  }
+  Leave;return
+ }
+ Leave;Enter
+ Require ([Math]::Abs((Bounds).H-(Px 700)) -le 2) 'fold and restart preserve chosen height'
+ DragTitle ($work.L+(Px 100)) ($work.T+(Px 50));return
 }
-Leave;Enter
-Require ([Math]::Abs((Bounds).H-(Px 700)) -le 2) 'fold and restart preserve chosen height'
-DragTitle ($work.L+(Px 100)) ($work.T+(Px 50));exit
+
+Invoke-WithWindowVerificationLease -ProcessId $proc.Id -EvidenceDirectory $out -Verify {
+ Write-WindowInputAdmission $inputAdmission $out $windowWatchRun
+ if($Phase -eq 'NotchCare'){Invoke-NotchCareAcceptance;return}
+ # Allow the installed WebView its ordinary startup wait before bounded registration.
+ Ui check-owner
+ try{Ui begin-run; Invoke-GeometryPhase}finally{InvokeCareUi end-run '' 5000}
+}

@@ -152,21 +152,23 @@ export async function expectCurrentStageFacts(page, data) {
   const ratio = data.facts.currentStepProgress.elapsedRatio;
   const wheel = page.locator('.current-year-wheel').getByRole('img');
   await expect(wheel).toHaveAccessibleName(`年轮：外环六步气，当前第${data.facts.currentStep.index}步${data.facts.currentStep.name}，已过约 ${Math.round(ratio * 100)}%；内环五步运，当前第${data.currentMovement.index}运${data.currentMovement.name}，已过约 ${Math.round(data.currentMovementProgress.elapsedRatio * 100)}%`);
-  await expect(wheel.locator('[data-ring="qi"] path')).toHaveCount(6);
-  await expect(wheel.locator('[data-ring="movement"] path')).toHaveCount(5);
+  await expect(wheel.locator('[data-ring="qi"] .fusion-sector__shape')).toHaveCount(6);
+  await expect(wheel.locator('[data-ring="movement"] .fusion-sector__shape')).toHaveCount(5);
   for (const [ring, index, token] of [
-    ['qi', data.facts.currentStep.index, '--accent'],
-    ['movement', data.currentMovement.index, '--relation-favorable-fg'],
+    ['qi', data.facts.currentStep.index, '--fusion-qi-active'],
+    ['movement', data.currentMovement.index, '--fusion-movement-active'],
   ]) {
     const current = wheel.locator(`[data-ring="${ring}"] .is-current`);
     await expect(current).toHaveCount(1);
     await expect(current).toHaveAttribute('data-index', String(index));
-    const path = ring === 'qi' ? current.locator('path') : current;
+    const path = current.locator('.current-wheel-reveal');
+    await expect(path).toHaveCount(1);
+    await expect(path).toHaveCSS('fill', 'none');
     const colors = await path.evaluate((element, token) => {
       const swatch = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      swatch.style.fill = `var(${token})`;
+      swatch.style.stroke = `var(${token})`;
       element.parentElement.append(swatch);
-      const values = [getComputedStyle(element).fill, getComputedStyle(swatch).fill];
+      const values = [getComputedStyle(element).stroke, getComputedStyle(swatch).stroke];
       swatch.remove();
       return values;
     }, token);
@@ -183,10 +185,16 @@ export async function expectCurrentPeriodAlignment(page) {
   const grid = page.locator('.current-period-grid');
   await expect(grid).toHaveCSS('display', 'grid');
   await expect(grid.locator('.current-period-cell')).toHaveCount(12);
+  await expect(grid.locator('.current-period-grid__divider')).toBeVisible();
   const qi = grid.getByRole('region', { name: '当步气', exact: true });
   const movement = grid.getByRole('region', { name: '当步运', exact: true });
-  await expect(qi).toHaveCSS('display', 'contents');
-  await expect(movement).toHaveCSS('display', 'contents');
+  const fused = await grid.evaluate(node => Boolean(node.closest('.current-overview[data-current-fusion]')));
+  await expect(qi).toHaveCSS('display', fused ? 'grid' : 'contents');
+  await expect(movement).toHaveCSS('display', fused ? 'grid' : 'contents');
+  if (fused) for (const column of [qi, movement]) {
+    await expect(column).toHaveCSS('grid-template-rows', /^subgrid/);
+    await expect(column.locator(':scope > .fusion-surface__body')).toHaveCSS('grid-template-rows', /^subgrid/);
+  }
   await waitForAnimations(page);
   await expect(async () => {
     const columns = await grid.locator('.current-period-column').evaluateAll(regions => regions.map(region => {
@@ -195,14 +203,21 @@ export async function expectCurrentPeriodAlignment(page) {
       const badge = region.querySelector('.current-period-cell--remaining').getBoundingClientRect();
       const heading = region.querySelector('h3').getBoundingClientRect();
       const center = header.left + header.width / 2;
-      const offsets = [...region.querySelectorAll('.current-period-cell--range, .current-meta, .ds-element, .ds-relation__chip, .ds-relation__explanation')].map(node => {
+      const readingGroups = '.current-period-cell--range, .current-meta, .ds-element, .ds-relation__chip, .ds-relation__explanation';
+      const offsets = [...region.querySelectorAll(readingGroups)].map(node => {
         // Measure the text itself for full-width blocks, and the dot/chip as a group.
         const range = document.createRange();
         range.selectNodeContents(node);
         const rect = node.matches('.ds-element, .ds-relation__chip') ? node.getBoundingClientRect() : range.getBoundingClientRect();
         return { text: node.textContent, offset: Math.abs(rect.left + rect.width / 2 - center) };
       });
-      return { rowTops, badgeTop: badge.top, headingTop: heading.top, rightGap: header.right - badge.right,
+      const values = [...region.querySelectorAll('.current-period-cell--value')].map(cell => {
+        const label = cell.querySelector('.current-meta').getBoundingClientRect();
+        const value = cell.querySelector('.ds-element').getBoundingClientRect();
+        const box = cell.getBoundingClientRect();
+        return label.bottom <= value.top + 1 && value.left >= box.left - 1 && value.right <= box.right + 1;
+      });
+      return { rowTops, values, badgeTop: badge.top, headingTop: heading.top, rightGap: header.right - badge.right,
         leftGap: heading.left - header.left, fits: heading.right <= badge.left && badge.right <= header.right + 1, offsets };
     }));
     for (const column of columns) expect(column.rowTops).toHaveLength(6);
@@ -216,6 +231,7 @@ export async function expectCurrentPeriodAlignment(page) {
     expect(Math.abs(columns[0].headingTop - columns[1].headingTop), 'Headings share a row').toBeLessThanOrEqual(1);
     for (const column of columns) {
       expect(column.fits).toBe(true);
+      expect(column.values, 'Both host/guest values fit below their labels').toEqual([true, true]);
       expect(Math.abs(column.leftGap)).toBeLessThanOrEqual(1);
       expect(Math.abs(column.headingTop - column.badgeTop)).toBeLessThanOrEqual(1);
       expect(Math.abs(column.rightGap)).toBeLessThanOrEqual(1);

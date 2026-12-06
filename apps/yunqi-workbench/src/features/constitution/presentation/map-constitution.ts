@@ -112,7 +112,6 @@ export interface ConstitutionAssessmentViewModel {
   readonly referenceLabel: string;
   readonly matchedTypes: readonly { readonly id: string; readonly name: string; readonly shortName: string; readonly score: number }[];
   readonly tendencyTypes: readonly { readonly id: string; readonly name: string; readonly shortName: string }[];
-  readonly boundaryNote: string;
   readonly results: readonly {
     readonly id: string;
     readonly name: string;
@@ -196,7 +195,6 @@ export function mapAssessment(value: ConstitutionAssessmentDto): ConstitutionAss
   return { questionnaireId: value.questionnaireId, version: value.version, summary: value.summary,
     sexLabel: value.sex === 'male' ? '男性版' : '女性版',
     decision, referenceSummary, referenceLeaders, referenceTendency, referenceLabel, matchedTypes, tendencyTypes,
-    boundaryNote: value.boundaryNote,
     results: ranked.map((result) => ({
       id: result.id, name: result.name, shortName: result.name.replace(/质$/, ''), label: result.label, status: result.status, score: result.score,
       displayScore: result.score.toFixed(1), rawScore: result.rawScore, itemCount: result.itemCount,

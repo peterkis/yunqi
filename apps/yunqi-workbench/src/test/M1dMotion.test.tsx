@@ -111,7 +111,7 @@ describe('M1-d wheel and changed columns', () => {
     for (const path of screen.getByRole('img').querySelectorAll('.current-wheel-reveal')) {
       expect(path).toHaveAttribute('stroke-dashoffset', '0');
       expect(path).toHaveAttribute('stroke-dasharray', '1');
-      expect(path).toHaveStyle({ fillOpacity: '0' });
+      expect(Number(path.getAttribute('stroke-width'))).toBeGreaterThan(0);
     }
   });
 
@@ -157,20 +157,23 @@ describe('M1-d wheel and changed columns', () => {
   it('keeps the current highlights visible if writing the session marker or calling WAAPI fails', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('read-only'); });
     Reflect.deleteProperty(Element.prototype, 'animate');
-    render(<YunQiWheel viewModel={learning.annualWheel} />);
+    render(<YunQiWheel viewModel={changedLearning().annualWheel} />);
     const svg = screen.getByRole('img');
-    expect(svg.firstElementChild).toHaveStyle({ fill: 'var(--surface-sunken)' });
-    expect(svg.firstElementChild?.querySelectorAll('path')).toHaveLength(11);
+    expect(svg.querySelectorAll('.fusion-sector__shape')).toHaveLength(11);
     expect(svg.querySelectorAll('linearGradient, clipPath, mask, [mask], [clip-path]')).toHaveLength(0);
-    expect(svg.querySelector('[data-ring="qi"] .is-current > path')).toHaveStyle({ stroke: 'var(--accent)', fillOpacity: '0' });
-    expect(svg.querySelector('[data-ring="movement"] .is-current')).toHaveStyle({ stroke: 'var(--relation-favorable-fg)', fillOpacity: '0' });
-    for (const path of svg.querySelectorAll('.current-wheel-reveal')) expect(path).toHaveAttribute('stroke-dashoffset', '0');
+    for (const ring of ['qi', 'movement']) {
+      const reveal = svg.querySelector('[data-ring="' + ring + '"] .is-current .current-wheel-reveal');
+      expect(reveal).toHaveAttribute('stroke-dashoffset', '0');
+      expect(Number(reveal?.getAttribute('stroke-width'))).toBeGreaterThan(0);
+    }
     expect(effects).toEqual([]);
     svg.style.setProperty('--test-seconds', '0.12s');
     expect(motionMilliseconds(svg, '--test-seconds')).toBe(120);
   });
 
   it('refreshes the visible view at the real polling interval, while focus alone does not fetch', async () => {
+    // This polling scenario represents an expanded foreground desktop window.
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const client = createClientStub();
     const view = render(<CurrentYunQiView />, { wrapper: createTestWrapper(client) });
     try {

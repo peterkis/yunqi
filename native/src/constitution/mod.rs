@@ -323,7 +323,6 @@ pub fn assess(body: &Value) -> Result<Value, Value> {
         "matchedTypes":matched.iter().map(|s| &s.id).collect::<Vec<_>>(),
         "tendencyTypes":tendencies.iter().map(|s| &s.id).collect::<Vec<_>>(),
         "summary":summary,
-        "boundaryNote":"结果基于近一年自报体验及所选量表规则，供医师复核；不等同于诊断、先天禀赋或个人疾病风险，不能替代四诊与临床评估。",
     }))
 }
 

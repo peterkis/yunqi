@@ -54,24 +54,25 @@ describe('ConstitutionForm', () => {
     expect(document.querySelector('.constitution-destroy-ghost')).toBeNull();
   });
 
-  it.each(['full', 'reduced', 'off'])('keeps the 240ms hold and immediate selection in %s, including a keyboard reselection', (level) => {
+  it.each(['full', 'reduced', 'off'])('confirms immediately and keeps the first keyboard choice for 300ms in %s', (level) => {
     vi.stubGlobal('CSS', { supports: () => true });
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })));
     localStorage.setItem('yunqi-motion', level);
     renderForm();
     expect(document.querySelector('.theme-root')).toHaveAttribute('data-motion', level);
-    expect(ANSWER_HOLD_MS).toBe(240);
+    expect(ANSWER_HOLD_MS).toBe(300);
     fireEvent.click(screen.getByRole('radio', { name: '男性量表' }));
     const heading = screen.getByRole('heading', { name: '测试问题 1？' });
     fireEvent.keyDown(heading, { key: '1' });
     expect(screen.getByRole('radio', { name: '1 没有（根本不）' })).toBeChecked();
-    act(() => { vi.advanceTimersByTime(239); });
+    expect(screen.getByRole('radiogroup')).toHaveAttribute('aria-disabled', 'true');
+    act(() => { vi.advanceTimersByTime(299); });
     expect(heading).toBeVisible();
     expect(screen.getAllByRole('heading', { level: 3 })).toEqual([heading]);
     expect(screen.getAllByRole('img', { name: /当前第 .* 题/ })).toHaveLength(1);
     fireEvent.keyDown(heading, { key: '5' });
-    expect(screen.getByRole('radio', { name: '5 总是（非常）' })).toBeChecked();
-    act(() => { vi.advanceTimersByTime(239); });
+    expect(screen.getByRole('radio', { name: '1 没有（根本不）' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: '5 总是（非常）' })).not.toBeChecked();
     expect(heading).toBeVisible();
     act(() => { vi.advanceTimersByTime(1); });
     expect(screen.getByRole('heading', { name: '测试问题 2？' })).toHaveFocus();
@@ -79,6 +80,7 @@ describe('ConstitutionForm', () => {
     expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1);
     expect(screen.getAllByRole('img', { name: /当前第 .* 题/ })).toHaveLength(1);
     expect(screen.getAllByRole('radiogroup')).toHaveLength(1);
+    expect(screen.getByRole('radiogroup')).not.toHaveAttribute('aria-disabled');
     expect(document.querySelector('.constitution-question-screen')).toHaveAttribute('data-direction', 'forward');
   });
 
@@ -163,7 +165,7 @@ describe('ConstitutionForm', () => {
     expect(client.assessConstitution).toHaveBeenCalledWith(expect.objectContaining({ answers: expect.objectContaining({ q8m: 3 }) }));
   });
 
-  it('orders the shared disclosures and moves the readonly assessment version into the source first line', async () => {
+  it('keeps the source citation on entry and only the snapshot disclosure in the result', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const dto = { ...createAssessmentDto(), sex: 'female' as const };
     const client = createClientStub({ assessConstitution: vi.fn().mockResolvedValue(dto) });
@@ -171,24 +173,26 @@ describe('ConstitutionForm', () => {
     render(<ConstitutionForm questionnaire={questionnaire} context={mapConstitutionContext(mapLearning(createLearningDto()))} />,
       { wrapper: createTestWrapper(client, '/yunqi/constitution') });
     const summaries = () => [...document.querySelectorAll('.constitution-notes > details > summary')].map((summary) => summary.textContent);
-    expect(summaries()).toEqual(['量表来源与适用说明', '精确时刻', '本次对照快照与候选区间']);
+    expect(summaries()).toEqual(['量表来源与适用说明', '本次对照快照与候选区间']);
     await user.click(screen.getByText('本次对照快照与候选区间'));
     expect(screen.getByText('尚未填写先天对照，暂无出生候选区间。')).toBeVisible();
     await user.click(screen.getByText('量表来源与适用说明'));
-    expect(document.querySelector('.constitution-source > p')).toHaveTextContent(`${questionnaire.title} · ${questionnaire.version}`);
-    await complete(user, '女');
-    await screen.findByRole('region', { name: '体质测评结果' });
-    expect(summaries()).toEqual(['判定说明与边界', '量表来源与适用说明', '精确时刻', '本次对照快照与候选区间']);
-    expect(screen.queryByText('本次量表版本')).not.toBeInTheDocument();
-    await user.click(screen.getByText('量表来源与适用说明'));
-    const version = screen.getByText(`女性版 · ${dto.questionnaireId} · ${dto.version}`);
-    expect(version).toBeVisible();
-    expect(version).toBe(document.querySelector('.constitution-source > p'));
-    expect(screen.getAllByText(/女性版/)).toHaveLength(1);
-    const citation = screen.getByTitle(`${questionnaire.standard} · ${questionnaire.title}`);
+    const source = document.querySelector('.constitution-source')!;
+    expect([...source.querySelectorAll('p')].map(paragraph => paragraph.textContent?.replaceAll('\u202f', ' '))).toEqual([
+      `${questionnaire.title} · ${questionnaire.version}`, questionnaire.sourceNote,
+    ]);
+    for (const instruction of questionnaire.instructions) expect(within(source as HTMLElement).queryByText(instruction)).not.toBeInTheDocument();
+    const citation = within(source as HTMLElement).getByTitle(`${questionnaire.standard} · ${questionnaire.title}`);
     expect(citation).toHaveTextContent(questionnaire.standard);
     expect(citation).not.toHaveAttribute('href');
-    expect(citation.closest('.constitution-source')?.querySelector('a, [role="link"]')).toBeNull();
+    expect(source.querySelector('a, [role="link"]')).toBeNull();
+    await complete(user, '女');
+    const result = await screen.findByRole('region', { name: '体质测评结果' });
+    expect(summaries()).toEqual(['本次对照快照与候选区间']);
+    expect(within(result).queryByText(questionnaire.sourceNote, { exact: true })).not.toBeInTheDocument();
+    expect(within(result).queryByText(questionnaire.standard, { exact: true })).not.toBeInTheDocument();
+    expect(within(result).queryByText(`女性版 · ${dto.questionnaireId} · ${dto.version}`)).not.toBeInTheDocument();
+    for (const instruction of questionnaire.instructions) expect(within(result).queryByText(instruction)).not.toBeInTheDocument();
   });
 
   it('combines the context and nine dimensions, counts shared answers, and keeps only the question and hint in the header', async () => {
@@ -255,15 +259,18 @@ describe('ConstitutionForm', () => {
     expect(document.querySelector('.panel-shell__content + .panel-shell__actions + .panel-shell__footer')).not.toBeNull();
     const tabs = screen.getByRole('navigation', { name: '工作台导航' });
     expect(within(tabs).getByRole('link', { name: '体质量表' })).toHaveAttribute('aria-current', 'page');
-    expect(within(screen.getByRole('region', { name: '页面导航' })).getByRole('heading', { name: '体质测评结果' })).toBeVisible();
-    await user.click(screen.getByRole('button', { name: '返回' }));
+    expect(screen.queryByRole('region', { name: '页面导航' })).not.toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveAccessibleName('体质测评结果');
+    expect(document.title).toBe('体质测评结果 · 运气通');
+    await user.click(edit);
+    await user.click(within(screen.getByRole('list', { name: '已作答题目' })).getByRole('button', { name: /^第 8 题/ }));
     expect(screen.queryByRole('region', { name: '体质测评结果' })).not.toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: '工作台导航' })).toBeVisible();
-    await answerByKey(user, '3');
+    await user.keyboard('4');
+    await user.click(screen.getByRole('button', { name: '保存并重新计分' }));
     await screen.findByRole('region', { name: '体质测评结果' });
-    await user.click(screen.getByRole('button', { name: '返回' }));
-    await user.click(screen.getByRole('button', { name: '更换' }));
-    await user.click(screen.getByRole('button', { name: '确认' }));
+    await user.click(destroy()[0]);
+    await user.click(screen.getByRole('button', { name: '确认销毁' }));
     await user.click(screen.getByRole('radio', { name: '女性量表' }));
     expect(destroy()).toHaveLength(1);
     expect(screen.queryByRole('region', { name: '体质测评结果' })).not.toBeInTheDocument();
@@ -299,20 +306,20 @@ describe('ConstitutionForm', () => {
     expect(within(result).getByRole('region', { name: '与运气互参' })).toHaveTextContent('未填写');
     expect(client.assessConstitution).toHaveBeenCalledExactlyOnceWith({ questionnaireId: questionnaire.id, sex: 'male', answers: { q1: 1, q2: 2, q3: 3, q4: 4, q5: 5, q6: 1, q7: 2, q8m: 3 } });
     expect(screen.queryByRole('button', { name: '更换' })).not.toBeInTheDocument();
-    await user.click(screen.getByText('量表来源与适用说明'));
-    expect(screen.getByText('男性版 · GBT46939-2025 · test-1')).toBeVisible();
-    expect(screen.getAllByText(/test-1/)).toHaveLength(1);
-    await user.click(screen.getByText('量表来源与适用说明'));
-    const citation = screen.getByTitle(`${questionnaire.standard} · ${questionnaire.title}`);
-    expect(citation).toHaveTextContent(questionnaire.standard);
-    expect(citation).not.toHaveAttribute('href');
-    expect(citation.closest('.constitution-source')?.querySelector('a, [role="link"]')).toBeNull();
-    await user.click(screen.getByRole('button', { name: '返回' }));
+    expect(within(result).queryByText(questionnaire.sourceNote, { exact: true })).not.toBeInTheDocument();
+    expect(within(result).queryByText(/test-1/)).not.toBeInTheDocument();
+    expect(within(result).queryByTitle(`${questionnaire.standard} · ${questionnaire.title}`)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '核对作答' }));
+    const answerList = () => within(screen.getByRole('list', { name: '已作答题目' }));
+    await user.click(answerList().getByRole('button', { name: /^第 8 题/ }));
     expect(screen.queryByRole('region', { name: '体质测评结果' })).not.toBeInTheDocument();
-    expect(document.querySelector('.constitution-sex-summary')).toHaveTextContent('体质维度男性版更换');
     expect(screen.getByRole('radio', { name: '3 有时（有些）' })).toBeChecked();
-    await user.click(screen.getByRole('button', { name: '上一题' }));
+    await user.click(screen.getByRole('button', { name: '返回' }));
+    await user.click(answerList().getByRole('button', { name: /^第 7 题/ }));
     expect(screen.getByRole('radio', { name: '2 很少（有一点）' })).toBeChecked();
+    await user.click(screen.getByRole('button', { name: '取消修改' }));
+    expect(await screen.findByRole('region', { name: '体质测评结果' })).toBeVisible();
+    expect(client.assessConstitution).toHaveBeenCalledOnce();
     await user.click(screen.getByRole('button', { name: '结束并销毁' }));
     await user.click(screen.getByRole('button', { name: '确认销毁' }));
     expect(screen.getByRole('radio', { name: '男性量表' })).not.toBeChecked();
@@ -380,7 +387,7 @@ describe('ConstitutionForm', () => {
     expect(screen.getByRole('img', { name: /当前第 4 题/ })).toBeVisible();
   });
 
-  it('holds the latest choice for 240ms, restarts the hold on reselection and cancels advancement on previous, sex change and unmount', () => {
+  it('blocks clicks during confirmation and cancels advancement on previous, sex change and unmount', () => {
     vi.useFakeTimers();
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })));
     const { unmount, client } = renderForm();
@@ -388,8 +395,8 @@ describe('ConstitutionForm', () => {
     fireEvent.click(screen.getByRole('radio', { name: '3 有时（有些）' }));
     act(() => { vi.advanceTimersByTime(ANSWER_HOLD_MS - 1); });
     fireEvent.click(screen.getByRole('radio', { name: '5 总是（非常）' }));
-    expect(screen.getByRole('radio', { name: '5 总是（非常）' })).toBeChecked();
-    act(() => { vi.advanceTimersByTime(ANSWER_HOLD_MS - 1); });
+    expect(screen.getByRole('radio', { name: '3 有时（有些）' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: '5 总是（非常）' })).not.toBeChecked();
     expect(screen.getByRole('img', { name: /当前第 1 题/ })).toBeVisible();
     act(() => { vi.advanceTimersByTime(1); });
     expect(screen.getByRole('img', { name: /当前第 2 题/ })).toBeVisible();
@@ -397,7 +404,7 @@ describe('ConstitutionForm', () => {
     fireEvent.click(screen.getByRole('button', { name: '上一题' }));
     act(() => { vi.advanceTimersByTime(ANSWER_HOLD_MS); });
     expect(screen.getByRole('img', { name: /当前第 1 题/ })).toBeVisible();
-    expect(screen.getByRole('radio', { name: '5 总是（非常）' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: '3 有时（有些）' })).toBeChecked();
     fireEvent.click(screen.getByRole('radio', { name: '3 有时（有些）' }));
     fireEvent.click(screen.getByRole('button', { name: '更换' }));
     fireEvent.click(screen.getByRole('button', { name: '确认' }));
@@ -413,7 +420,50 @@ describe('ConstitutionForm', () => {
     expect(client.assessConstitution).not.toHaveBeenCalled();
   });
 
-  it('does not pull focus back to the next question when focus left the form during the 240ms hold', async () => {
+  it('preserves disclosure focus moved between the answer timer and question commit', () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })));
+    renderForm();
+    fireEvent.click(screen.getByRole('radio', { name: '男性量表' }));
+    const heading = screen.getByRole('heading', { name: '测试问题 1？' });
+    const choice = screen.getByRole('radio', { name: '3 有时（有些）' });
+    const source = document.querySelector<HTMLElement>('.constitution-source > summary')!;
+    expect(screen.getByRole('form')).not.toContainElement(source);
+    choice.focus();
+    fireEvent.click(choice);
+    expect(choice).toHaveFocus();
+
+    act(() => {
+      vi.advanceTimersByTime(ANSWER_HOLD_MS);
+      // The timer sampled the answer; the next question has not committed yet.
+      expect(heading).toBeInTheDocument();
+      source.focus();
+      expect(source).toHaveFocus();
+    });
+
+    expect(screen.getByRole('img', { name: /当前第 2 题/ })).toBeVisible();
+    expect(source).toHaveFocus();
+  });
+
+  it('focuses the next question when focus remains in the form through the answer timer commit', () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })));
+    renderForm();
+    fireEvent.click(screen.getByRole('radio', { name: '男性量表' }));
+    const heading = screen.getByRole('heading', { name: '测试问题 1？' });
+    const choice = screen.getByRole('radio', { name: '3 有时（有些）' });
+    choice.focus();
+    fireEvent.click(choice);
+
+    act(() => {
+      vi.advanceTimersByTime(ANSWER_HOLD_MS);
+      expect(heading).toBeInTheDocument();
+      expect(choice).toHaveFocus();
+    });
+
+    expect(screen.getByRole('img', { name: /当前第 2 题/ })).toBeVisible();
+    expect(screen.getByRole('heading', { name: '测试问题 2？' })).toHaveFocus();
+  });
+
+  it('does not pull focus back to the next question when focus left the form during confirmation', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })));
     renderForm();
@@ -439,18 +489,18 @@ describe('ConstitutionForm', () => {
     outside.remove();
   });
 
-  it('clears answers and results on sex change and sends only the applicable item', async () => {
+  it('clears answers on an in-progress sex change and sends only the applicable item after correction', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { client } = renderForm();
-    await complete(user);
-    await screen.findByRole('region', { name: '体质测评结果' });
-    expect(screen.queryByRole('button', { name: '更换' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '返回' }));
+    await user.click(screen.getByRole('radio', { name: '男性量表' }));
+    for (let index = 0; index < 7; index += 1) await answerByKey(user, String(index % 5 + 1));
+    await user.keyboard('3');
     expect(screen.getByRole('radio', { name: '3 有时（有些）' })).toBeChecked();
     await user.click(screen.getByRole('button', { name: '更换' }));
     expect(screen.getByRole('alertdialog', { name: '更换将清空已作答的 8 题' })).toBeVisible();
     expect(screen.queryByRole('region', { name: '体质测评结果' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '确认' }));
+    expect(client.assessConstitution).not.toHaveBeenCalled();
     expect(screen.queryByRole('img', { name: /已答/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: '女性量表' }));
     expect(screen.queryByRole('region', { name: '体质测评结果' })).not.toBeInTheDocument();
@@ -458,10 +508,12 @@ describe('ConstitutionForm', () => {
     expect(within(screen.getByRole('radiogroup')).getAllByRole('radio', { checked: false })).toHaveLength(5);
     for (let index = 0; index < 8; index += 1) await answerByKey(user, String(index % 5 + 1));
     await screen.findByRole('region', { name: '体质测评结果' });
-    await user.click(screen.getByRole('button', { name: '返回' }));
+    await user.click(screen.getByRole('button', { name: '核对作答' }));
+    await user.click(within(screen.getByRole('list', { name: '已作答题目' })).getByRole('button', { name: /^第 8 题/ }));
     expect(screen.getByRole('heading', { name: '女性适用测试问题？' })).toBeVisible();
     expect(screen.queryByText('男性适用测试问题？')).not.toBeInTheDocument();
-    await answerByKey(user, '5');
+    await user.keyboard('5');
+    await user.click(screen.getByRole('button', { name: '保存并重新计分' }));
     await screen.findByRole('region', { name: '体质测评结果' });
     expect(client.assessConstitution).toHaveBeenLastCalledWith({ questionnaireId: 'GBT46939-2025', sex: 'female', answers: { q1: 1, q2: 2, q3: 3, q4: 4, q5: 5, q6: 1, q7: 2, q8f: 5 } });
   });

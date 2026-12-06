@@ -137,6 +137,7 @@ test('Contract 1.2.0 freezes all five added endpoints and exactly their new reac
   assert.deepEqual(registry.contractIds, [
     'YQ-API-CONTRACT-1.0.0', 'YQ-API-CONTRACT-1.1.0', 'YQ-API-CONTRACT-1.2.0',
     'YQ-API-CONTRACT-1.3.0', 'YQ-API-CONTRACT-1.4.0', 'YQ-API-CONTRACT-1.5.0',
+    'YQ-API-CONTRACT-1.6.0',
   ]);
 });
 
@@ -217,12 +218,35 @@ test('Contract 1.5 adds only the optional input-relative year fraction', () => {
   expected.schemas.YunQiCalculationDto.properties.yearElapsedRatio = { type: 'number', minimum: 0, exclusiveMaximum: 1 };
   const frozen = readFrozenContract(expected.contractId);
   assert.deepEqual(frozen, expected);
+  assertContractProjectionMatchesFreeze(frozen, createContractProjection(readFrozenDocument(frozen.contractId)));
+});
+
+test('Contract 1.6 retires only the assessment boundary note', () => {
+  const expected = readFrozenContract('YQ-API-CONTRACT-1.5.0');
+  expected.contractId = 'YQ-API-CONTRACT-1.6.0';
+  expected.documentVersion = '1.8.0';
+  const assessment = expected.schemas.ConstitutionAssessmentDto;
+  delete assessment.properties.boundaryNote;
+  assessment.required = assessment.required.filter(name => name !== 'boundaryNote');
+  const frozen = readFrozenContract(expected.contractId);
+  assert.deepEqual(frozen, expected);
   assertContractProjectionMatchesFreeze(frozen, createContractProjection(readProductionDocument()));
 });
 
-for (const version of ['1.2.0', '1.3.0', '1.4.0', '1.5.0']) {
+test('the root README lists the contract packages at their manifest versions', () => {
+  const table = readFileSync(join(repositoryRoot, 'README.md'), 'utf8')
+    .split(/\r?\n/).find(line => line.startsWith('| TypeScript 工程包 |'));
+  assert.ok(table, 'missing TypeScript package version row in README.md');
+  const listed = new Set(table.match(/@yunqi\/[\w-]+@[\w.+-]+/g) ?? []);
+  for (const pkg of ['yunqi-domain', 'yunqi-service', 'yunqi-contracts', 'yunqi-client']) {
+    const { name, version } = JSON.parse(readFileSync(join(repositoryRoot, 'packages', pkg, 'package.json'), 'utf8'));
+    assert.ok(listed.has(`${name}@${version}`), `missing current ${name}@${version} in README.md`);
+  }
+});
+
+for (const version of ['1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0']) {
   const contractId = `YQ-API-CONTRACT-${version}`;
-  const currentDocument = () => version === '1.5.0'
+  const currentDocument = () => version === '1.6.0'
     ? readProductionDocument() : readFrozenDocument(contractId);
 
 test(`Contract ${version} requires every added path instead of silently projecting only the legacy API`, () => {
@@ -1088,6 +1112,8 @@ test('GitHub quality-gates workflow contains the required ordered gates', () => 
     'pnpm install --frozen-lockfile',
     'pnpm --filter "@yunqi/workbench..." run build',
     'cargo test --release --locked --manifest-path desktop/src-tauri/Cargo.toml',
+    './desktop/notch-care-wall-clock.tests.ps1',
+    './desktop/notch-care-geometry.tests.ps1',
     'node --test desktop/update-service.test.mjs',
   ]);
   const visit = (node) => {

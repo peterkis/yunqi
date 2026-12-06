@@ -1,0 +1,174 @@
+function NativeCareFrames([string]$time){
+  $bmp=$null
+  $graphics=$null
+  $frames=[Collections.Generic.List[object]]::new()
+  $captures=[Collections.Generic.List[Drawing.Bitmap]]::new()
+  $lastWidth=0
+  $watcher=$null
+  $capturePlan=$null
+  try {
+    $resultPath=Join-Path $out ('care-native-terminal-'+[guid]::NewGuid().ToString('N')+'.json')
+    $requestPath=Join-Path $out 'care-native-request.json'
+    $baselinePath=Join-Path $out ('care-native-baseline-'+[guid]::NewGuid().ToString('N')+'.json')
+    $initial=[Probe]::RegionBounds($hwnd)
+    $bmp=[Drawing.Bitmap]::new($canvas.W,(Px 46))
+    $graphics=[Drawing.Graphics]::FromImage($bmp)
+    $windowWatchRun.observers=$true
+    InvokeCareUi care-watch '' 5000
+    # Recheck actual readiness and admission after all interactive preparation.
+    if($UseWallClock){
+      SetCareWallClockBudget
+      if($careWallClockRun.plan.status -eq 'NOT_RUN'){return}
+      if($careWallClockRun.plan.status -eq 'FAIL'){throw $careWallClockRun.plan.reason}
+      $baseline=$careWallClockRun.snapshot
+      $targetPlan=$careWallClockRun.initialPlan
+      $claimWindow=$targetPlan.claimWindow
+      $clockSource=$careWallClockRun.plan.clockSource
+      # This total budget and stopwatch both start at the initial preparation.
+      $captureTimeout=$targetPlan.timeoutMs
+      $captureDeadlineMs=$targetPlan.captureDeadlineMs
+      $start=$careWallClockRun.stopwatch
+      $baseline | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $baselinePath
+    }else{
+      $baseline=ReadOwnedCareSnapshot $baselinePath
+      $claimWindow=(Get-NotchCareHour ([DateTimeOffset]::Parse($time))).claimWindow
+      $clockSource='file'
+      $captureTimeout=23000
+    }
+    Require ($baseline.processId -eq $proc.Id -and $baseline.clockSource -ceq $clockSource -and !$baseline.claimed -and $null -ne $baseline.frame -and
+      $baseline.frame.commit -eq $true -and $baseline.frame.settledCompact -eq $true) 'sampling begins at the owner-confirmed compact frame'
+    $request=@{baselineEpoch=$baseline.frame.epoch; baselineSnapshot=$baselinePath; processId=$proc.Id;
+      claimWindow=$claimWindow; clockSource=$clockSource; timeoutMs=$captureTimeout; resultPath=$resultPath}
+    if($UseWallClock){
+      $request.captureDeadlineMs=$captureDeadlineMs
+      $remaining=$captureDeadlineMs-[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+      $request.timeoutMs=[Math]::Max(0L,[Math]::Min($captureTimeout-$start.ElapsedMilliseconds,$remaining))
+    }
+    $request | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $requestPath -Encoding UTF8
+    $arguments='"{0}" care-native-settled "{1}" {2}' -f (Join-Path $PSScriptRoot 'verify-window-geometry.cjs'),$requestPath,(@(Get-WindowVerificationLeaseArguments) -join ' ')
+    $watcher=Start-Process -FilePath (Get-Command node.exe -ErrorAction Stop).Source -ArgumentList $arguments -PassThru -WindowStyle Hidden `
+      -RedirectStandardOutput (Join-Path $out 'care-native-watcher.log') -RedirectStandardError (Join-Path $out 'care-native-watcher.err.log')
+    if($null -eq $watcher){throw 'The native terminal watcher did not start'}
+    if(!$UseWallClock){
+      $start=[Diagnostics.Stopwatch]::StartNew()
+      SetCareClock $time
+    }
+    while($true){
+      # Wall-clock runs must record their first real region even if the
+      # watcher already published or exited while the observer was starting.
+      if(!$UseWallClock -or $frames.Count -gt 0){
+        $published=Test-Path -LiteralPath $resultPath
+        $terminalAtMs=$start.ElapsedMilliseconds
+        if($published -and !$UseWallClock){break}
+        if($terminalAtMs -ge $captureTimeout -or ($UseWallClock -and [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -ge $captureDeadlineMs)){
+          throw 'No accepted native care terminal evidence arrived before the deadline'
+        }
+        if($published){break}
+      }
+      if($UseWallClock -and $frames.Count -eq 0){
+        $first=Read-NotchCareFirstWallClockSample $careWallClockRun.plan { [Probe]::ReadTimedRegion($hwnd) } -Run $careWallClockRun
+        $frame=$first.Region
+        $capturePlan=$first.Plan
+        $careWallClockRun.plan=$capturePlan
+        Write-NotchCarePendingCleanup $capturePlan $carePlanPath -RestoreOnSuccess
+      }else{$frame=[Probe]::RegionBounds($hwnd)}
+      $sample=[pscustomobject]@{milliseconds=$start.ElapsedMilliseconds; left=$frame.L; right=$frame.R; width=$frame.W; top=$frame.T; height=$frame.H}
+      if($capturePlan -and $frames.Count -eq 0){$sample | Add-Member -NotePropertyName sampledAt -NotePropertyValue $capturePlan.firstSampleAt}
+      $frames.Add($sample)
+      Assert-NotchCareSample $sample $initial $canvas.W
+      if($capturePlan -and $capturePlan.status -eq 'NOT_RUN'){return}
+      $r=Bounds
+      if($r.L -ne $canvas.L -or $r.T -ne $canvas.T -or $r.W -ne $canvas.W -or $r.H -ne $canvas.H){
+        throw 'The native care canvas moved or resized'
+      }
+      if(Test-Path -LiteralPath $resultPath){continue}
+      if($frame.W -ne $lastWidth){
+        if($captures.Count -lt 75){
+          # Saving PNGs can block past the live notice lifetime.
+          $graphics.CopyFromScreen($canvas.L,$canvas.T,0,0,$bmp.Size)
+          $captures.Add($bmp.Clone())
+        }
+        $lastWidth=$frame.W
+      }
+      if($watcher.HasExited){
+        if(Test-Path -LiteralPath $resultPath){continue}
+        throw 'The native terminal watcher ended without a fresh accepted care commit; see care-native-watcher.err.log'
+      }
+      if(Test-Path -LiteralPath $resultPath){continue}
+      [Windows.Forms.Application]::DoEvents()
+      Start-Sleep -Milliseconds 8
+    }
+    $terminal=ReadCareEvidence $resultPath
+    Require ((Test-NotchCareTerminal $terminal $proc.Id $baseline.frame.epoch) -and $terminal.clockSource -ceq $clockSource -and
+      $terminal.activeClaim.slotId -ceq $claimWindow.slotId -and $terminal.activeClaim.localTime -is [string]) 'the host accepted a fresh terminal care frame'
+    # Hold this offer before the exact raster check, CDP confirmation and PNG writes.
+    $hoverY=$canvas.T+(Px 18)
+    $hoverRequestedMs=$start.ElapsedMilliseconds
+    MovePointer $center $hoverY
+    $cursor=[Probe]::Cursor()
+    Require ($cursor.X -eq $center -and $cursor.Y -eq $hoverY -and [Probe]::Hit($cursor.X,$cursor.Y) -eq $hwnd) 'real pointer is over the care body'
+    InvokeCareUi care-hovered '' (Get-NotchCareGeometryTimeout $terminalAtMs $start.ElapsedMilliseconds 5000)
+    $coordinates=[double[]]@($terminal.frame.shape.points | ForEach-Object {$_[0]; $_[1]})
+    $raster=[NotchCareRaster]::VerifyWindow($hwnd,$coordinates,$terminal.frame.shape.width)
+    $confirmationPath=Join-Path $out ('care-confirmed-'+[guid]::NewGuid().ToString('N')+'.json')
+    $confirmationRequest=Join-Path $out 'care-confirm-request.json'
+    $snapshotTimeout=Get-NotchCareGeometryTimeout $terminalAtMs $start.ElapsedMilliseconds 2500
+    @{baselineEpoch=$baseline.frame.epoch; processId=$proc.Id; epoch=$terminal.frame.epoch;
+      sequence=$terminal.frame.sequence; claimWindow=$claimWindow; clockSource=$clockSource; claimLocalTime=$terminal.activeClaim.localTime;
+      resultPath=$confirmationPath; timeoutMs=$snapshotTimeout} | ConvertTo-Json -Depth 4 |
+      Set-Content -LiteralPath $confirmationRequest -Encoding UTF8
+    InvokeCareUi care-confirm $confirmationRequest (Get-NotchCareGeometryTimeout $terminalAtMs $start.ElapsedMilliseconds 5000)
+    $confirmed=ReadCareEvidence $confirmationPath
+    Require ((Test-NotchCareTerminal $confirmed $proc.Id $baseline.frame.epoch) -and $confirmed.clockSource -ceq $clockSource -and
+      $confirmed.frame.epoch -eq $terminal.frame.epoch -and $confirmed.frame.sequence -eq $terminal.frame.sequence -and
+      $confirmed.activeClaim.slotId -ceq $claimWindow.slotId -and
+      $confirmed.activeClaim.localTime -ceq $terminal.activeClaim.localTime) 'the same accepted care frame is current after raster verification'
+    $confirmedMs=$start.ElapsedMilliseconds
+    $null=Get-NotchCareGeometryTimeout $terminalAtMs $confirmedMs
+    @{host=$confirmed; signal=$resultPath; confirmation=$confirmationPath; claimWindow=$claimWindow; dpi=$dpi; raster=$raster;
+      terminalAtMs=$terminalAtMs; hoverRequestedMs=$hoverRequestedMs; confirmedMs=$confirmedMs} | ConvertTo-Json -Depth 10 |
+      Set-Content -LiteralPath (Join-Path $out 'care-terminal-geometry.json')
+    Require $true 'the real native region exactly matches the accepted terminal raster'
+    $widths=@($frames | Select-Object -ExpandProperty width -Unique)
+    Require ($widths.Count -gt 2) 'several intermediate widths reach the desktop'
+    Require $true 'all sampled regions preserve top, height, and center'
+  }finally{
+    $windowWatchRun.capture=@{frames=$frames;captures=$captures;graphics=$graphics;bitmap=$bmp;watcher=$watcher}
+  }
+}
+
+
+function Close-NotchCareResources {
+  $releaseErrors=[Collections.Generic.List[string]]::new()
+  $capture=$windowWatchRun.capture
+  if($capture){
+    try{
+      ConvertTo-Json -InputObject $capture.frames -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'care-frames.json')
+      for($i=0;$i -lt $capture.captures.Count;$i++){
+        $capture.captures[$i].Save((Join-Path $out ('care-frame-{0:D2}.png' -f $i)))
+      }
+    }catch{$releaseErrors.Add($_.Exception.Message)}
+    foreach($resource in $capture.captures){try{$resource.Dispose()}catch{$releaseErrors.Add($_.Exception.Message)}}
+    foreach($resource in @($capture.graphics,$capture.bitmap)){if($null -ne $resource){try{$resource.Dispose()}catch{$releaseErrors.Add($_.Exception.Message)}}}
+    if($capture.watcher){
+      try{
+        $graceMs=if($UseWallClock -and $careWallClockRun.plan.status -ne 'RUN'){0}else{2000}
+        if(!$capture.watcher.WaitForExit($graceMs)){
+          try{$capture.watcher.Kill()}catch{if(!$capture.watcher.HasExited){throw}}
+          if(!$capture.watcher.WaitForExit(2000)){throw 'The owned native terminal watcher did not exit'}
+        }
+      }catch{$releaseErrors.Add($_.Exception.Message)}
+      try{$capture.watcher.Dispose()}catch{$releaseErrors.Add($_.Exception.Message)}
+    }
+    $windowWatchRun.capture=$null
+  }
+  if($windowWatchRun.observers){
+    try{InvokeCareUi care-unwatch '' 5000; $windowWatchRun.observers=$false}catch{$releaseErrors.Add($_.Exception.Message)}
+  }
+  if($windowWatchRun.backdrop){
+    try{$windowWatchRun.backdrop.Close()}catch{$releaseErrors.Add($_.Exception.Message)}
+    try{$windowWatchRun.backdrop.Dispose()}catch{$releaseErrors.Add($_.Exception.Message)}
+    $windowWatchRun.backdrop=$null
+  }
+  if($releaseErrors.Count){throw ($releaseErrors -join ' | ')}
+}

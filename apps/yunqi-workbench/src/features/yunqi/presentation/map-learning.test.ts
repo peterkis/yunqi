@@ -42,7 +42,7 @@ describe('learning reading context', () => {
       currentMovement: { ...dto.currentMovement, startLabel: '立冬后4日', endLabel: '大寒' },
       currentMovementProgress: { elapsedRatio: 0.095, remainingCalendarDays: 63, endsOnInputDate: false },
     });
-    expect(result.currentMovementProgress).toEqual({ rangeLabel: '立冬后4日 → 大寒', remainingLabel: '还有 63 天', subtitle: '立冬后4日 → 大寒 · 还有 63 天', elapsedWidth: '9.5%', elapsedLabel: '已过约 10%' });
+    expect(result.currentMovementProgress).toEqual({ elapsedRatio: 0.095, rangeLabel: '立冬后4日 → 大寒', remainingLabel: '还有 63 天', subtitle: '立冬后4日 → 大寒 · 还有 63 天', elapsedWidth: '9.5%', elapsedLabel: '已过约 10%' });
     expect(result.facts.currentStepProgress.subtitle).toBe('小满 → 大暑 · 还有 34 天');
   });
 

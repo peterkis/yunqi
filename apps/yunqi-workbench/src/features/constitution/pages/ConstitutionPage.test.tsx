@@ -30,7 +30,8 @@ describe('ConstitutionPage', () => {
     await user.click(retries[1]);
     await screen.findByRole('form', { name: '中医体质量表' });
     await user.click(screen.getByRole('button', { name: '重试' }));
-    expect(await screen.findByText('精确时刻')).toBeVisible();
+    expect(await screen.findByText('本次对照快照与候选区间')).toBeVisible();
+    expect(screen.queryByText('精确时刻')).not.toBeInTheDocument();
     expect(client.assessConstitution).not.toHaveBeenCalled();
   });
 });

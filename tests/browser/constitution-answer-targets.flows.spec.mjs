@@ -1,4 +1,54 @@
 import { test, expect, waitForAnimations } from './fixtures.mjs';
+import { openConstitutionAnswerEdit } from './constitution-helpers.mjs';
+
+for (const from of [1, 25]) {
+  test(`a press held across question ${from} cannot answer the next question`, async ({ page }) => {
+    const scores = [];
+    page.on('request', request => {
+      if (request.url().endsWith('/constitution/assess')) scores.push(request.postDataJSON());
+    });
+    await page.goto('/yunqi/constitution');
+    await page.getByRole('radio', { name: '男性量表' }).click();
+    const form = page.getByRole('form', { name: '中医体质量表' });
+    const position = form.locator('.constitution-position');
+    const options = form.locator('.constitution-answer-options').getByRole('radio');
+    await page.evaluate(() => document.fonts.ready);
+    await waitForAnimations(page);
+    await page.clock.install();
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    for (let n = 1; n < from; n++) {
+      await page.keyboard.press('1');
+      await page.clock.runFor(300);
+    }
+    await expect(position).toHaveAttribute('aria-label', new RegExp(`当前第 ${from} 题$`));
+    const box = await options.nth(1).boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.keyboard.press('1');
+    await expect(options.first()).toBeChecked();
+    await page.mouse.down();
+    await page.clock.runFor(300);
+    await expect(position).toHaveAttribute('aria-label', new RegExp(`当前第 ${from + 1} 题$`));
+    await page.mouse.up();
+    await page.clock.runFor(301);
+    await expect(position).toHaveText(`已答 ${from} / 26`);
+    await expect(options.nth(1)).not.toBeChecked();
+    expect(scores).toHaveLength(0);
+
+    // A fresh complete click at the same point still selects the new question.
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(options.nth(1)).toBeChecked();
+    await page.clock.runFor(300);
+    if (from === 25) {
+      await expect(page.getByRole('region', { name: '体质测评结果', exact: true })).toBeVisible();
+      expect(scores).toHaveLength(1);
+      expect(Object.values(scores[0].answers).filter(value => value === 2)).toHaveLength(1);
+    } else {
+      await expect(position).toHaveAttribute('aria-label', /当前第 3 题$/);
+      await page.keyboard.press('3');
+      await expect(options.nth(2)).toBeChecked();
+    }
+  });
+}
 
 async function readingBounds(viewport) {
   return viewport.evaluate(n => {
@@ -6,6 +56,46 @@ async function readingBounds(viewport) {
     return { top: bounds.top + (parseFloat(getComputedStyle(n).scrollPaddingTop) || 0), bottom: bounds.bottom };
   });
 }
+
+test('dimension progress follows available height until the clinician chooses a disclosure state', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 860 });
+  await page.goto('/yunqi/constitution');
+  await page.getByRole('radio', { name: '男性量表', exact: true }).click();
+
+  const form = page.getByRole('form', { name: '中医体质量表' });
+  const toggle = form.getByRole('button', { name: '体质维度作答进度' });
+  const grid = form.getByRole('list', { name: '九种体质作答进度' });
+  const viewport = page.locator('.panel-shell__content');
+  const fifth = form.getByRole('radio', { name: '5 总是（非常）', exact: true });
+  await page.evaluate(() => document.fonts.ready);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await waitForAnimations(page);
+  const reading = await readingBounds(viewport);
+  expect((await grid.boundingBox()).y).toBeGreaterThanOrEqual(reading.top);
+  const last = await fifth.boundingBox();
+  expect(last.y + last.height).toBeLessThanOrEqual(reading.bottom);
+
+  await page.setViewportSize({ width: 400, height: 820 });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(grid).toBeHidden();
+  await page.setViewportSize({ width: 400, height: 640 });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(grid).toBeHidden();
+  await page.setViewportSize({ width: 400, height: 860 });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(grid).toBeVisible();
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await page.setViewportSize({ width: 400, height: 640 });
+  await page.setViewportSize({ width: 400, height: 860 });
+  await waitForAnimations(page);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+  await form.getByRole('button', { name: '更换', exact: true }).click();
+  await form.getByRole('radio', { name: '女性量表', exact: true }).click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+});
 
 for (const [width, height, edition] of [[400, 860, '男性量表'], [400, 640, '男性量表'], [320, 640, '女性量表']]) {
   test(`question and five stationary answer targets remain visible at ${width}×${height}`, async ({ page }) => {
@@ -46,18 +136,14 @@ for (const [width, height, edition] of [[400, 860, '男性量表'], [400, 640, '
       await expect(heading).toBeFocused();
       questionHeights.add((await heading.boundingBox()).height);
       expect(await expectReadable()).toEqual(targets);
-      await clickFifth(targets);
+      if (number < 26) await clickFifth(targets);
     }
     expect(questionHeights.size).toBeGreaterThan(1);
 
-    await page.getByRole('button', { name: '返回', exact: true }).click();
-    await expect(position).toHaveAttribute('aria-label', /当前第 26 题$/);
-    await expect(choices.last()).toBeChecked();
-    await expect(heading).toBeFocused();
-    const editing = await expectReadable();
     await page.keyboard.press('ArrowLeft');
     await expect(position).toHaveAttribute('aria-label', /当前第 25 题$/);
-    expect(await expectReadable()).toEqual(editing);
+    await expect(choices.last()).toBeChecked();
+    expect(await expectReadable()).toEqual(targets);
 
     if (height === 640) {
       // The clinician may scroll further down to the notes, then answer again.
@@ -70,6 +156,15 @@ for (const [width, height, edition] of [[400, 860, '男性量表'], [400, 640, '
       await expect(position).toHaveAttribute('aria-label', /当前第 25 题$/);
       expect(await expectReadable()).toEqual(corrected);
     }
+
+    await clickFifth(await expectReadable());
+    await expect(position).toHaveAttribute('aria-label', /当前第 26 题$/);
+    await clickFifth(await expectReadable());
+    await expect(form.getByRole('region', { name: '体质测评结果', exact: true })).toBeVisible();
+    await openConstitutionAnswerEdit(page, 26);
+    await expect(form.locator('.constitution-question-number')).toHaveText('第 26 / 26 题');
+    await expect(choices.last()).toBeChecked();
+    await expect(heading).toBeFocused();
   });
 }
 

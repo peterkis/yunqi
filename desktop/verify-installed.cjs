@@ -1,25 +1,10 @@
 // Installed-WebView smoke test. The test kit supplies playwright-core, outside the installer.
-const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
-const { waitForNotch, watchNotchViewport, checkNotchViewport } = require('./verify-window-geometry.cjs');
-const fs = require('node:fs');
-const { setTimeout: delay } = require('node:timers/promises');
+const {runInstalledVerification} = require('./window-verification-entry.cjs');
+const {waitForNotch, updateWindowWatch, checkNotchViewport} = require('./verify-window-geometry.cjs');
 
-async function verify() {
-  const endpoint = process.argv[2];
-  let browser;
-  for (let i=0; i<100 && !browser; i++) {
-    try { browser = await chromium.connectOverCDP(endpoint, {timeout:2000}); }
-    catch { await delay(400); }
-  }
-  assert.ok(browser, 'installed WebView2 did not start');
-  let page;
+async function checkInstalledPage(page, ticket) {
   try {
-    for (let i=0; i<100 && !page; i++) {
-      page = browser.contexts().flatMap(c => c.pages()).find(p => new URL(p.url()).hostname === 'tauri.localhost');
-      if (!page) await delay(300);
-    }
-    assert.ok(page, 'local application page');
     page.setDefaultTimeout(20000);
     page.on('pageerror', e => console.log('WebView error:',e.message));
     const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
@@ -65,11 +50,11 @@ async function verify() {
     for (const state of ['compact','preview']) {
       if (state==='preview') await page.getByRole('button',{name:/^速览运气通/}).press('Enter');
       await waitForNotch(page,state);
-      if (state==='compact') await watchNotchViewport(page);
+      if (state==='compact') await updateWindowWatch(page, 'viewport', ticket.processId, ticket.runId);
       console.log(`notch ${state} client dimensions`,await size());
       if (process.env.YUNQI_TEST_EVIDENCE) await page.screenshot({path:`${process.env.YUNQI_TEST_EVIDENCE}/notch-${state}.png`});
     }
-    await checkNotchViewport(page);
+    await checkNotchViewport(page, ticket.runId, ticket.processId);
     await page.getByRole('button',{name:/^展开运气通/}).press('Enter');
     await page.waitForFunction(()=>Math.abs(innerWidth-400)<=1 && innerHeight>100);
     await page.locator('.current-all-stages > summary').click();
@@ -108,18 +93,17 @@ async function verify() {
     if (process.env.YUNQI_TEST_EVIDENCE) await page.screenshot({path:process.env.YUNQI_TEST_EVIDENCE+'/current.png'});
     console.log('Offline UI timeline, specified-time keypad, birth comparison, 26 synthetic responses, scoring and destruction passed');
   } catch(error) {
-    if(page) console.error('Page state:',(await page.locator('body').innerText().catch(()=>'' )).slice(0,1200));
+    console.error('Page state:',(await page.locator('body').innerText().catch(()=>'' )).slice(0,1200));
     throw error;
-  } finally { await browser.close(); }
+  }
 }
-if (process.argv[3]) {
-  const { spawnSync } = require('node:child_process');
-  const path = require('node:path');
-  const helper = path.resolve(__dirname, '../native/verification/windows-normal-start.py');
-  const run = spawnSync('python', ['-u', helper, '--with-expanded-window', process.argv[3],
-    process.execPath, __filename, process.argv[2]], { stdio: 'inherit', windowsHide: true });
-  if (run.error) console.error(run.error.message);
-  process.exitCode = run.status ?? 1;
-} else {
-  verify().catch(error=>{console.error(error.message);process.exitCode=1;});
+
+function verify(args, drivers) {
+  return runInstalledVerification('verify-installed', args, checkInstalledPage, drivers);
 }
+
+module.exports = {verify};
+if (require.main === module) verify(process.argv.slice(2)).catch(error => {
+  console.error(error.message);
+  process.exitCode = error.exitCode ?? 1;
+});

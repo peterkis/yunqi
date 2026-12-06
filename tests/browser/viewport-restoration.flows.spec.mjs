@@ -113,7 +113,7 @@ test('the incoming page stays within the desktop viewport throughout forward and
       if (slide && !observed.has(slide)) {
         observed.add(slide);
         for (const animation of document.getAnimations()) {
-          if (animation.animationName?.startsWith('workbench-slide-')) {
+          if (['workbench-slide-in', 'workbench-slide-out'].includes(animation.animationName)) {
             animation.pause(); animation.currentTime = 0;
           }
         }
@@ -137,7 +137,8 @@ test('the incoming page stays within the desktop viewport throughout forward and
         expect(extent.footer.x).toBe(Math.max(0, extent.width - 400));
         expect(extent.footer.right).toBe(extent.width);
       } finally {
-        await page.evaluate(() => document.getAnimations().forEach(animation => animation.play()));
+        await page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'paused' &&
+          ['workbench-slide-in', 'workbench-slide-out'].includes(animation.animationName)).forEach(animation => animation.play()));
       }
     } else {
       expect(await page.evaluate(() => document.scrollingElement.scrollWidth)).toBe(page.viewportSize().width);

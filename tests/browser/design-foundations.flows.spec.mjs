@@ -1,12 +1,57 @@
 import { expectControlTransitions, foundationControlTransitions } from './motion-helpers.mjs';
 import { readFileSync } from 'node:fs';
 import { test, expect, settle, screenshot, scanAccessibility, waitForAnimations } from './fixtures.mjs';
+import { answerConstitution } from './constitution-helpers.mjs';
 
 const tokens = JSON.parse(readFileSync('docs/design/design-system/tokens.json', 'utf8'));
 const surface = tokens.color.tokens.find(token => token.name === 'surface-page');
 const metalRing = tokens.color.tokens.find(token => token.name === 'element-metal-ring');
 const metalFill = tokens.color.tokens.find(token => token.name === 'element-metal-fill');
 const rgb = hex => `rgb(${[1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16)).join(', ')})`;
+
+test('opening the constitution standards uses the common fonts on a cold page', async ({ page }, testInfo) => {
+  const fontRequests = [];
+  page.on('request', request => {
+    if (request.resourceType() === 'font') fontRequests.push(new URL(request.url()).pathname);
+  });
+  await page.goto('/yunqi/constitution');
+  const request = await answerConstitution(page);
+  expect((await request.response()).status()).toBe(200);
+  const result = page.getByRole('region', { name: '体质测评结果', exact: true });
+  await expect(result).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const beforeOpen = fontRequests.length;
+  await result.getByRole('button', { name: '判定标准', exact: true }).click();
+  await expect(result.getByText('偏颇质判定阈值', { exact: true })).toBeVisible();
+  await expect(result.getByText('ƒx', { exact: true })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+
+  const cdp = await page.context().newCDPSession(page);
+  const painted = {};
+  try {
+    await cdp.send('DOM.enable');
+    await cdp.send('CSS.enable');
+    const { root } = await cdp.send('DOM.getDocument');
+    for (const [selector, style] of [
+      ['.constitution-standards > div:first-child h5', 'Sans'],
+      ['.constitution-standards__formula-mark', 'Serif'],
+    ]) {
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+      const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+      painted[style] = fonts;
+      expect.soft(fonts).toEqual([expect.objectContaining({
+        isCustomFont: true, postScriptName: expect.stringMatching(new RegExp('^YunQiUI' + style + '(?:-|$)')),
+      })]);
+    }
+    expect(fontRequests.slice(beforeOpen).filter(path => /\/Noto(?:Sans|Serif)SC-VF\.woff2$/.test(path))).toEqual([]);
+  } finally {
+    await cdp.detach();
+    await testInfo.attach('standards-fonts', {
+      body: JSON.stringify({ beforeOpen: fontRequests.slice(0, beforeOpen), afterOpen: fontRequests.slice(beforeOpen), painted }),
+      contentType: 'application/json',
+    });
+  }
+});
 
 for (const theme of ['light', 'dark']) {
   test(`design foundations: ${theme} tokens, local fonts, keyboard and accessibility`, async ({ page, diagnostics }, testInfo) => {
