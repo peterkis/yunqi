@@ -5,6 +5,21 @@ const {join} = require('node:path');
 const {tmpdir} = require('node:os');
 const {runWindowCheck} = require('./verify-window-geometry.cjs');
 const {withWindowVerificationLease} = require('./window-verification-lease.cjs');
+const {runNativeChild} = require('./window-verification-entry.cjs');
+
+test('delegated native checks forward the parent host and run with their original phase arguments', () => {
+  for (const [script, args] of [['verify-pin-z.ps1',['pinned']], ['verify-floating.ps1',['-Phase','Hover']], ['verify-edge-menu.ps1',['-Action','AssertOn']]]) {
+    let calls = 0;
+    runNativeChild({processId:42, runId:'owner'}, script, args, 45000, (command, argv, options) => {
+      calls++;
+      assert.equal(command, 'powershell.exe');
+      assert.deepEqual(argv.slice(argv.indexOf('-File') + 1), [join(__dirname, script), ...args, '-VerificationHostId','42','-VerificationRunId','owner']);
+      assert.equal(options.timeout, 45000);
+      return 'recorded child';
+    });
+    assert.equal(calls, 1);
+  }
+});
 
 test('a geometry command holds the issued host ticket before reaching any page callback', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'yunqi-lease-'));

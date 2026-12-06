@@ -6,6 +6,8 @@ param(
 $ErrorActionPreference='Stop'
 $out=$env:YUNQI_TEST_EVIDENCE
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+$darkBg=[Drawing.Color]::FromArgb(42,30,78)
+$brightBg=[Drawing.Color]::FromArgb(215,188,228)
 $probeSources=@('isolated-test-input.cs','window-geometry-probe.cs','window-click-receipt.cs','window-backdrop-click.cs') |
  ForEach-Object {Join-Path $PSScriptRoot $_}
 $probeReferences=@('System.Windows.Forms','System.Drawing')
@@ -18,14 +20,6 @@ if($PSVersionTable.PSEdition -eq 'Core'){
 Add-Type -Path $probeSources -ReferencedAssemblies $probeReferences
 $inputAdmission=& (Join-Path $PSScriptRoot 'require-isolated-input.ps1') -DeferAdmittedEvidence
 . (Join-Path $PSScriptRoot 'window-verification-lease.ps1')
-function GetCareOwnerArgument([string]$op){
- Get-WindowVerificationLeaseArguments
- if($Phase -eq 'NotchCare' -and $op -notin @('care-snapshot','care-confirm')){
-  $owner=$careProcessId
- }elseif($Phase -eq 'Notch' -and $op -ne 'ready'){$owner=$proc.Id}else{return}
- if($owner -le 0){throw 'No selected process for the WebView action'}
- "--care-owner-pid=$owner"
-}
 function Ui($op,$argPath){
  if($op -in @('begin-run','watch-viewport','check-viewport')){
    InvokeCareUi $op $argPath 5000
@@ -37,19 +31,21 @@ function Ui($op,$argPath){
  }
  $arguments=@($op)
  if($argPath){$arguments+=$argPath}
- $arguments+=@(GetCareOwnerArgument $op)
+ $arguments+=@(Get-WindowVerificationLeaseArguments)
  & (Get-Command node.exe -ErrorAction Stop).Source "$PSScriptRoot\verify-window-geometry.cjs" @arguments
  if($LASTEXITCODE){throw "WebView check failed: $op"}
 }
 function InvokeCareUi([string]$op,[string]$argPath,[int]$timeoutMs){
  $bounded=$PSBoundParameters.ContainsKey('timeoutMs')
  if($bounded -and $timeoutMs -le 0){throw "No time left for WebView check: $op"}
- $arguments='"{0}" {1} "{2}" {3}' -f (Join-Path $PSScriptRoot 'verify-window-geometry.cjs'),$op,$argPath,(@(GetCareOwnerArgument $op) -join ' ')
- $errorLog=if($argPath){"$argPath.stderr.log"}else{Join-Path $out "care-$op.stderr.log"}
+ $arguments='"{0}" {1} "{2}" {3}' -f (Join-Path $PSScriptRoot 'verify-window-geometry.cjs'),$op,$argPath,(@(Get-WindowVerificationLeaseArguments) -join ' ')
+ $temporaryLog=!$argPath -and !$out
+ $errorLog=if($argPath){"$argPath.stderr.log"}elseif($out){Join-Path $out "care-$op.stderr.log"}else{[IO.Path]::GetTempFileName()}
  $budget=[Diagnostics.Stopwatch]::StartNew()
- $child=Start-Process -FilePath (Get-Command node.exe -ErrorAction Stop).Source -ArgumentList $arguments `
-   -WindowStyle Hidden -PassThru -RedirectStandardError $errorLog
+ $child=$null
  try {
+   $child=Start-Process -FilePath (Get-Command node.exe -ErrorAction Stop).Source -ArgumentList $arguments `
+     -WindowStyle Hidden -PassThru -RedirectStandardError $errorLog
    # Windows PowerShell can lose ExitCode for a redirected child without its handle.
    $null=$child.Handle
    $remaining=if($bounded){[int][Math]::Max(0,$timeoutMs-$budget.ElapsedMilliseconds)}else{[Threading.Timeout]::Infinite}
@@ -63,11 +59,14 @@ function InvokeCareUi([string]$op,[string]$argPath,[int]$timeoutMs){
    }
  }finally{
    try{
-     if(!$child.HasExited){
+     if($child -and !$child.HasExited){
        try{$child.Kill()}catch{if(!$child.HasExited){throw}}
        if(!$child.WaitForExit(1000)){throw "The owned WebView check did not exit: $op"}
      }
-   }finally{$child.Dispose()}
+   }finally{
+     if($child){$child.Dispose()}
+     if($temporaryLog){[IO.File]::Delete($errorLog)}
+   }
  }
 }
 function ReadCareEvidence([string]$path){
@@ -323,17 +322,7 @@ $proc=$targets[0]
 $null=$proc.Handle
 $careProcessId=$proc.Id
 
-Invoke-WithWindowVerificationLease -ProcessId $proc.Id -EvidenceDirectory $out -Verify {
- if($out){
-  $file=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath((Join-Path $out 'physical-input-isolation.json'))
-  [IO.File]::WriteAllText($file,($inputAdmission | ConvertTo-Json))
- }
- $darkBg=[Drawing.Color]::FromArgb(42,30,78)
- $brightBg=[Drawing.Color]::FromArgb(215,188,228)
- if($Phase -eq 'NotchCare'){
-  Invoke-NotchCareAcceptance
-  return
- }
+function Invoke-GeometryPhase {
  if($Phase -ne 'RestoreEdge'){Ui ready}
  . $selectGeometryWindow
  if($Phase -eq 'Colors'){
@@ -356,7 +345,7 @@ Invoke-WithWindowVerificationLease -ProcessId $proc.Id -EvidenceDirectory $out -
   return
  }
  if($Phase -eq 'Notch'){
-  try{Ui begin-run; TestNativeNotch}finally{InvokeCareUi end-run '' 5000}
+  TestNativeNotch
   return
  }
  if($Phase -eq 'Upgrade'){
@@ -408,4 +397,12 @@ Invoke-WithWindowVerificationLease -ProcessId $proc.Id -EvidenceDirectory $out -
  Leave;Enter
  Require ([Math]::Abs((Bounds).H-(Px 700)) -le 2) 'fold and restart preserve chosen height'
  DragTitle ($work.L+(Px 100)) ($work.T+(Px 50));return
+}
+
+Invoke-WithWindowVerificationLease -ProcessId $proc.Id -EvidenceDirectory $out -Verify {
+ Write-WindowInputAdmission $inputAdmission $out $windowWatchRun
+ if($Phase -eq 'NotchCare'){Invoke-NotchCareAcceptance;return}
+ # Allow the installed WebView its ordinary startup wait before bounded registration.
+ Ui check-owner
+ try{Ui begin-run; Invoke-GeometryPhase}finally{InvokeCareUi end-run '' 5000}
 }

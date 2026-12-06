@@ -1,6 +1,55 @@
 import { test, expect, waitForAnimations } from './fixtures.mjs';
 import { openConstitutionAnswerEdit } from './constitution-helpers.mjs';
 
+for (const from of [1, 25]) {
+  test(`a press held across question ${from} cannot answer the next question`, async ({ page }) => {
+    const scores = [];
+    page.on('request', request => {
+      if (request.url().endsWith('/constitution/assess')) scores.push(request.postDataJSON());
+    });
+    await page.goto('/yunqi/constitution');
+    await page.getByRole('radio', { name: '男性量表' }).click();
+    const form = page.getByRole('form', { name: '中医体质量表' });
+    const position = form.locator('.constitution-position');
+    const options = form.locator('.constitution-answer-options').getByRole('radio');
+    await page.evaluate(() => document.fonts.ready);
+    await waitForAnimations(page);
+    await page.clock.install();
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    for (let n = 1; n < from; n++) {
+      await page.keyboard.press('1');
+      await page.clock.runFor(300);
+    }
+    await expect(position).toHaveAttribute('aria-label', new RegExp(`当前第 ${from} 题$`));
+    const box = await options.nth(1).boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.keyboard.press('1');
+    await expect(options.first()).toBeChecked();
+    await page.mouse.down();
+    await page.clock.runFor(300);
+    await expect(position).toHaveAttribute('aria-label', new RegExp(`当前第 ${from + 1} 题$`));
+    await page.mouse.up();
+    await page.clock.runFor(301);
+    await expect(position).toHaveText(`已答 ${from} / 26`);
+    await expect(options.nth(1)).not.toBeChecked();
+    expect(scores).toHaveLength(0);
+
+    // A fresh complete click at the same point still selects the new question.
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(options.nth(1)).toBeChecked();
+    await page.clock.runFor(300);
+    if (from === 25) {
+      await expect(page.getByRole('region', { name: '体质测评结果', exact: true })).toBeVisible();
+      expect(scores).toHaveLength(1);
+      expect(Object.values(scores[0].answers).filter(value => value === 2)).toHaveLength(1);
+    } else {
+      await expect(position).toHaveAttribute('aria-label', /当前第 3 题$/);
+      await page.keyboard.press('3');
+      await expect(options.nth(2)).toBeChecked();
+    }
+  });
+}
+
 async function readingBounds(viewport) {
   return viewport.evaluate(n => {
     const bounds = n.getBoundingClientRect();

@@ -64,8 +64,9 @@ export function ConstitutionChoices({ questionKey, labelId, helpId, options, sel
     onPointerDown={event => { if (confirming) event.preventDefault(); }}
     onPointerLeave={() => setHovered(undefined)} onPointerCancel={() => setHovered(undefined)}>
     <span ref={backdropRef} className="constitution-answer-backdrop" aria-hidden="true" />
+    {/* A release after advancing must not complete a press on the previous question. */}
     {options.map((option, index) => (
-      <ScaleOption key={option.value} shortcut={option.value} label={option.label} description={option.description} showDegree
+      <ScaleOption key={`${questionKey}:${option.value}`} shortcut={option.value} label={option.label} description={option.description} showDegree
         checked={selectedValue === option.value} disabled={disabled}
         pointerHovered={activeHover === String(option.value)}
         tabIndex={selectedValue === option.value || (selectedValue === undefined && index === 0) ? 0 : -1}

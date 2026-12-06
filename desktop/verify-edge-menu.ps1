@@ -1,7 +1,9 @@
 # Exercise the actual notification-area menu in the Windows Sandbox user session.
-param([ValidateSet('Roundtrip','AssertOn','AssertOff','Enable','Disable')][string]$Action='Roundtrip')
+param([ValidateSet('Roundtrip','AssertOn','AssertOff','Enable','Disable')][string]$Action='Roundtrip',
+ [int]$VerificationHostId,[string]$VerificationRunId)
 $ErrorActionPreference='Stop'
-& (Join-Path $PSScriptRoot 'require-isolated-input.ps1')
+. (Join-Path $PSScriptRoot 'window-verification-lease.ps1')
+Invoke-IsolatedWindowVerification -ProcessId $VerificationHostId -ParentRunId $VerificationRunId -SingleInstance -Verify {
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms
 Add-Type @'
 using System;
@@ -63,10 +65,11 @@ function Use-Menu([bool]$expectChecked,[bool]$toggle) {
 # The previous test left the panel floating. Disable, try a top-edge drag, then enable.
 if($Action -ne 'Roundtrip') {
     Use-Menu ($Action -in @('AssertOn','Disable')) ($Action -in @('Enable','Disable'))
-    Write-Output "PASS tray $Action";exit
+    Write-Output "PASS tray $Action";return
 }
 Use-Menu $true $true
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\verify-floating.ps1" -Phase Disabled
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\verify-floating.ps1" -Phase Disabled -VerificationHostId $windowWatchRun.processId -VerificationRunId $windowWatchRun.id
 if($LASTEXITCODE -ne 0){throw 'Disabled setting did not keep the panel visible'}
 Use-Menu $false $true
 'PASS notification-area setting changed in both directions'
+}

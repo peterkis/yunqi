@@ -1,34 +1,14 @@
-// Installed desktop regression. Drive the actual header, Explorer tray menu, and Windows cursor.
-const { chromium } = require('playwright-core');
-const { execFileSync } = require('node:child_process');
-const { join } = require('node:path');
-const { setTimeout: delay } = require('node:timers/promises');
+// Installed desktop regression. Drive the header, tray menu and cursor in the isolated guest.
+const {join} = require('node:path');
 const assert = require('node:assert/strict');
+const {runInstalledVerification, runNativeChild} = require('./window-verification-entry.cjs');
 
-function native(script, ...args) {
-  const log = execFileSync('powershell.exe', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', join(__dirname, script), ...args],
-    {encoding: 'utf8', windowsHide: true, timeout: 45000});
-  console.log(log.trim());
-}
-const mouse = phase => native('verify-floating.ps1', '-Phase', phase);
-const tray = action => native('verify-edge-menu.ps1', '-Action', action);
-const stack = mode => native('verify-pin-z.ps1', mode);
-
-async function main() {
-  const phase = process.argv[2];
-  let browser;
-  for (let i=0; i<100 && !browser; i++) {
-    try { browser=await chromium.connectOverCDP('http://127.0.0.1:19382',{timeout:2000}); }
-    catch {await delay(250);}
-  }
-  assert.ok(browser);
-  try {
-    let page;
-    for(let i=0;i<100&&!page;i++){
-      page=browser.contexts().flatMap(c=>c.pages()).find(p=>new URL(p.url()).hostname==='tauri.localhost');
-      if(!page) await delay(200);
-    }
-    assert.ok(page); page.setDefaultTimeout(8000);
+function verify(args, drivers) {
+  return runInstalledVerification('verify-pin-return', args, async (page, ticket) => {
+    const phase = ticket.argument;
+    const mouse = action => runNativeChild(ticket, 'verify-floating.ps1', ['-Phase', action], 45000);
+    const tray = action => runNativeChild(ticket, 'verify-edge-menu.ps1', ['-Action', action], 45000);
+    const stack = mode => runNativeChild(ticket, 'verify-pin-z.ps1', [mode], 45000);
     const button=page.getByRole('button',{name:'窗口置顶',exact:true});
     const pressed=value=>page.waitForFunction(v=>{
       const b=document.querySelector('button[aria-label="窗口置顶"]');
@@ -82,6 +62,11 @@ async function main() {
       tray('Enable'); await pressed(false); mouse('WaitHidden'); mouse('Hover'); mouse('Undock');
       console.log('PASS moved position across restart, both floating origins, explicit tray override and re-docking');
     } else throw new Error('Unknown test phase');
-  } finally {await browser.close();}
+  }, drivers);
 }
-main().catch(error=>{console.error(error);process.exitCode=1;});
+
+module.exports = {verify};
+if (require.main === module) verify(process.argv.slice(2)).catch(error => {
+  console.error(error.message);
+  process.exitCode = error.exitCode ?? 1;
+});

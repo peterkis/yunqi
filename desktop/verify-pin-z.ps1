@@ -1,7 +1,9 @@
 # Run only inside the interactive test desktop. The foreground fixture overlaps the sidebar.
-param([Parameter(Mandatory)][ValidateSet('pinned','normal')] [string]$Mode)
+param([Parameter(Mandatory)][ValidateSet('pinned','normal')] [string]$Mode,[int]$VerificationHostId,[string]$VerificationRunId)
 $ErrorActionPreference = 'Stop'
-& (Join-Path $PSScriptRoot 'require-isolated-input.ps1')
+. (Join-Path $PSScriptRoot 'window-verification-lease.ps1')
+Invoke-IsolatedWindowVerification -ProcessId $VerificationHostId -ParentRunId $VerificationRunId -SingleInstance -Verify {
+param($sidebar)
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type @'
 using System;
@@ -18,8 +20,6 @@ public class PinTestWindows {
 }
 '@
 $null=[PinTestWindows]::SetThreadDpiAwarenessContext([IntPtr](-4))
-$sidebar=Get-Process -Name yunqi-sidebar -ErrorAction Stop
-if (@($sidebar).Count -ne 1) { throw 'Expected one sidebar in the isolated desktop' }
 $window=$sidebar.MainWindowHandle
 $r=New-Object PinTestWindows+Rect
 if (![PinTestWindows]::GetWindowRect($window,[ref]$r)) { throw 'Cannot read sidebar bounds' }
@@ -46,3 +46,4 @@ try {
     if($front -ne $expected){throw "Unexpected window at overlap in $Mode mode: $front, expected $expected"}
     Write-Output "PASS $Mode (WS_EX_TOPMOST=$isTopmost, foreground=fixture, overlap verified)"
 } finally { $rival.Close(); $rival.Dispose() }
+}

@@ -27,7 +27,7 @@ function retainedPage() {
     context.argument = arg;
     return vm.runInContext('(' + fn.toString() + ')(' + (handle ? 'window, ' : '') + 'argument)', context);
   };
-  const region = { waitFor: async () => {} };
+  const region = { waitFor: async () => { await host.onControlWait?.(); } };
   const viewHandle = () => ({
     evaluate(fn, arg) {
       const result = evaluate(fn, arg, true);
@@ -51,9 +51,9 @@ function retainedPage() {
     return commandArgs([op, '--care-owner-pid=42', '--watch-run=' + run]);
   };
   tickets.issue('standalone');
-  const standalone = op => commandArgs([op, '--host-pid=42', '--watch-run=standalone']);
+  const standalone = (op, run = 'standalone') => commandArgs([op, '--host-pid=42', '--watch-run=' + run]);
   return {
-    host, context, command, commandArgs, standalone, issue: tickets.issue,
+    host, context, page, command, commandArgs, standalone, issue: tickets.issue,
     count: () => [...listeners.values()].reduce((sum, handlers) => sum + handlers.size, 0),
     event(name) { for (const fn of listeners.get(name)?.keys() ?? []) fn({ type: name, target: { tagName: 'BUTTON' } }); },
     async install(run) { await command('begin-run', run); await command('watch-viewport', run); await command('care-watch', run); },
@@ -180,12 +180,39 @@ test('standalone controls work on an idle page and cannot bypass an active run',
   const view = retainedPage();
   let clicks = 0;
   view.host.click = async () => { clicks++; };
+  await assert.rejects(view.standalone('collapse'), {exitCode: 86});
+  await view.standalone('begin-run');
   await view.standalone('collapse');
+  await view.standalone('end-run');
   await view.install('owned');
   await assert.rejects(view.standalone('collapse'), {exitCode: 86});
   await view.command('end-run','owned');
-  await view.standalone('collapse');
+  await assert.rejects(view.standalone('begin-run'), {exitCode: 86});
+  view.issue('next');
+  await view.standalone('begin-run','next');
+  await view.standalone('collapse','next');
+  await view.standalone('end-run','next');
   assert.equal(clicks, 2);
+});
+
+test('all geometry phases verify the selected page PID before reading phase evidence or touching a control', async () => {
+  const view = retainedPage();
+  let clicks = 0;
+  view.host.click = () => { clicks++; };
+  await view.standalone('begin-run');
+  for (const pid of [99, undefined]) {
+    view.host.pid = pid;
+    for (const op of ['begin-run','ready','collapse','expand','legacy-collapse','legacy-expand','standard-motion','light','dark',
+      'restored','watch-viewport','check-viewport','stop-viewport','end-run','check-owner']) {
+      await assert.rejects(view.standalone(op), pid ? {exitCode: 86} : /process ID/);
+    }
+  }
+  assert.equal(clicks, 0);
+  assert.equal(view.count(), 0);
+  view.host.pid = 42;
+  await view.standalone('collapse');
+  assert.equal(clicks, 1);
+  await view.standalone('end-run');
 });
 
 test('a never-registered earlier begin cannot replace the newer run or revive after it ends', async () => {
@@ -227,4 +254,58 @@ test('the first registration also checks issuance order after an asynchronous PI
   assert.equal(view.count(), 9);
   await view.command('end-run','B');
   assert.equal(view.count(), 0);
+});
+
+test('installed, floating-panel integrations, pin and update checks use the same host ticket as geometry', async t => {
+  const {withWindowVerificationLease} = require('./window-verification-lease.cjs');
+  const {mkdtempSync, writeFileSync, unlinkSync, rmdirSync} = require('node:fs');
+  const {join} = require('node:path');
+  const dir = mkdtempSync(join(require('node:os').tmpdir(), 'yunqi-window-entries-'));
+  const file = join(dir, '42.lease');
+  writeFileSync(file, JSON.stringify({processId: 42, runId: 'owner', generation: '0000000000000005'}));
+  t.after(() => { unlinkSync(file); rmdirSync(dir); });
+
+  for (const [name, args] of [['verify-installed',['recorded', '42']], ['verify-pin',['recorded','--restored']],
+    ['verify-pin-return',['restart']], ['verify-update-installed',['recorded']]]) {
+    const {verify} = require(`./${name}.cjs`);
+    const view = retainedPage();
+    const starts = [], connections = [], body = [];
+    const stop = () => { body.push('verified entry'); throw Error('end of recorded phase'); };
+    const page = {
+      evaluateHandle: view.page.evaluateHandle,
+      setDefaultTimeout: stop, getByRole: stop, bringToFront: stop,
+      locator: () => ({innerText: async () => 'recording'}),
+    };
+    const drivers = {
+      start: (...args) => starts.push(args),
+      hold: (pid, id, work) => withWindowVerificationLease(pid, id, work, dir),
+      openPage: (entry, visit) => { connections.push(entry); return visit(page); },
+    };
+    await verify(args, drivers);
+    assert.deepEqual(starts, [[name, args[0], args[1]]]);
+    assert.deepEqual(connections, []);
+    const child = id => verify([...args, '--host-pid=42', '--watch-run=' + id], drivers);
+    await assert.rejects(child('contender'), {exitCode: 86});
+    assert.deepEqual(connections, []);
+    view.host.pid = 99;
+    await assert.rejects(child('owner'), {exitCode: 86});
+    assert.deepEqual(body, []);
+    assert.equal(view.context.__yunqiCareWatch, undefined);
+    view.host.pid = 42;
+    await assert.rejects(child('owner'), /end of recorded phase/);
+    assert.deepEqual(body, ['verified entry']);
+    assert.deepEqual(connections, [name, name]);
+    assert.equal(view.context.__yunqiCareWatch.runId, null);
+    assert.equal(view.count(), 0);
+  }
+});
+
+test('an admission-verified geometry page is rechecked on the control after its wait', async () => {
+  const view = retainedPage();
+  let clicks = 0;
+  view.host.click = () => { clicks++; };
+  await view.standalone('begin-run');
+  view.host.onControlWait = () => { view.host.pid = 99; };
+  await assert.rejects(view.standalone('collapse'), {exitCode: 86});
+  assert.equal(clicks, 0);
 });

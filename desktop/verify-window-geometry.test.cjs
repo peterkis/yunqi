@@ -340,6 +340,8 @@ test('care-snapshot distinguishes a missing host reply from a failure to publish
   const missing = join(dir, 'no-reply.json');
   await assert.rejects(check(missing, () => snapshot, '--care-owner-pid=99'), { exitCode: 86 });
   assert.equal(existsSync(missing), false);
+  await assert.rejects(check(missing, () => ({processId: 99})), { exitCode: 86 });
+  assert.equal(existsSync(missing), false);
   for (const read of [() => { throw Error('no host reply'); }, () => undefined, () => ({ processId: '42' }), () => new Promise(() => {})]) {
     await assert.rejects(check(missing, read), { exitCode: 87 });
     assert.equal(existsSync(missing), false);
@@ -350,7 +352,7 @@ test('care-snapshot distinguishes a missing host reply from a failure to publish
     await assert.rejects(check(path, () => snapshot), error =>
       error.exitCode === undefined && /persist.*PID 42/.test(error.message) && error.message.includes(path));
   }
-  assert.equal(reads, 8);
+  assert.equal(reads, 9);
 });
 
 test('an evaluate error rejects capture without a terminal file', async t => {

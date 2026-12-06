@@ -164,5 +164,7 @@ if($LASTEXITCODE){throw 'Native first-frame cleanup regressions failed'}
 if($LASTEXITCODE){throw 'NotchCare phase finalization regressions failed'}
 & powershell.exe -NoProfile -File (Join-Path $PSScriptRoot 'window-verification-lease.tests.ps1')
 if($LASTEXITCODE){throw 'Per-host window verification lifecycle regressions failed'}
+& powershell.exe -NoProfile -File (Join-Path $PSScriptRoot 'window-verification-entries.tests.ps1')
+if($LASTEXITCODE){throw 'Installed and native verification admission regressions failed'}
 & node.exe --test (Join-Path $PSScriptRoot 'verify-window-geometry.test.cjs') (Join-Path $PSScriptRoot 'verify-window-observers.test.cjs') (Join-Path $PSScriptRoot 'window-verification-lease.test.cjs')
 if($LASTEXITCODE){throw 'Native terminal-evidence protocol tests failed'}

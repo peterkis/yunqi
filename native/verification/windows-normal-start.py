@@ -334,7 +334,10 @@ def main():
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--with-expanded-window"]:
-        if len(sys.argv) < 4:
-            raise SystemExit("Expected --with-expanded-window <owned PID> <test command> [arguments]")
-        raise SystemExit(with_expanded_window(int(sys.argv[2]), sys.argv[3:]))
+        from windows_verification_ticket import hold_window_ticket
+        if len(sys.argv) < 5:
+            raise SystemExit("Expected --with-expanded-window <owned PID> <issued run ID> <test command> [arguments]")
+        pid = int(sys.argv[2])
+        with hold_window_ticket(pid, sys.argv[3]):
+            raise SystemExit(with_expanded_window(pid, sys.argv[4:]))
     main()

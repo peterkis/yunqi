@@ -91,11 +91,16 @@ try{
  $env:YUNQI_TEST_INPUT_CONTAINER_ID=[guid]::Empty.ToString('D')
  $env:YUNQI_TEST_EVIDENCE=(New-Item -ItemType Directory -Force -Path (Join-Path (Split-Path $PSScriptRoot -Parent) ('.artifacts/input-refusal-'+[guid]::NewGuid().ToString('N')))).FullName
  $env:YUNQI_TEST_EXE=Join-Path $env:YUNQI_TEST_EVIDENCE 'no-target.exe'
+ $active=Join-Path $env:YUNQI_TEST_EVIDENCE 'physical-input-isolation.json'
+ $original='{"status":"ADMITTED","runId":"already-active"}'
+ [IO.File]::WriteAllText($active,$original)
  $proc=Start-Process -WindowStyle Hidden -FilePath (Get-Command powershell.exe).Source -ArgumentList ('-NoProfile -File "{0}" -Phase NotchCare -UseWallClock' -f (Join-Path $PSScriptRoot 'verify-window-geometry.ps1')) -PassThru -RedirectStandardError (Join-Path $env:YUNQI_TEST_EVIDENCE 'refusal.log')
  try{
   $null=$proc.Handle
   if(!$proc.WaitForExit(15000)){$proc.Kill();throw 'Input admission did not return'}
-  $decision=Get-Content -Raw -LiteralPath (Join-Path $env:YUNQI_TEST_EVIDENCE 'physical-input-isolation.json') | ConvertFrom-Json
+  $refusals=@(Get-ChildItem -LiteralPath $env:YUNQI_TEST_EVIDENCE -Filter 'physical-input-isolation-*.json')
+  if($refusals.Count -ne 1 -or [IO.File]::ReadAllText($active) -cne $original){throw 'Refusal replaced active isolation evidence or lacks its own receipt'}
+  $decision=Get-Content -Raw -LiteralPath $refusals[0].FullName | ConvertFrom-Json
   if($proc.ExitCode -eq 0 -or $decision.status -ne 'NOT_RUN' -or
      (Test-Path -LiteralPath (Join-Path $env:YUNQI_TEST_EVIDENCE 'care-wall-clock-plan.json'))){throw 'An unbound session reached physical acceptance'}
   Write-Output 'PASS unbound worker reports NOT_RUN and exits nonzero before preparing a run'

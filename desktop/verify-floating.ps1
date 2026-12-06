@@ -1,7 +1,11 @@
 # Run on the interactive, isolated test desktop. All drags go through the real title bar.
-param([Parameter(Mandatory)][ValidateSet('Dock','Undock','Restored','Disabled','Hover','WaitHidden','WaitVisible','MovePinned','MovedVisible')] [string]$Phase)
+param([Parameter(Mandatory)][ValidateSet('Dock','Undock','Restored','Disabled','Hover','WaitHidden','WaitVisible','MovePinned','MovedVisible')] [string]$Phase,
+ [int]$VerificationHostId,[string]$VerificationRunId)
 $ErrorActionPreference='Stop'
-& (Join-Path $PSScriptRoot 'require-isolated-input.ps1')
+. (Join-Path $PSScriptRoot 'window-verification-lease.ps1')
+$exe = if ($env:YUNQI_TEST_EXE) { $env:YUNQI_TEST_EXE } elseif (!$VerificationHostId) { Join-Path $PSScriptRoot 'src-tauri/target/release/yunqi-sidebar.exe' }
+Invoke-IsolatedWindowVerification -ProcessId $VerificationHostId -ParentRunId $VerificationRunId -Executable $exe -WaitMs 25000 -Verify {
+param($target)
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -17,11 +21,11 @@ public static class FloatCheck {
 $null=[FloatCheck]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $work=New-Object FloatCheck+Rect
 if(![FloatCheck]::SystemParametersInfo(48,0,[ref]$work,0)){throw 'No work area'}
-$exe = if ($env:YUNQI_TEST_EXE) { (Resolve-Path $env:YUNQI_TEST_EXE).Path } else { (Resolve-Path (Join-Path $PSScriptRoot 'src-tauri/target/release/yunqi-sidebar.exe')).Path }
 $end=(Get-Date).AddSeconds(25)
 do {
-    $p=Get-Process -Name yunqi-sidebar -ErrorAction SilentlyContinue | Where-Object Path -eq $exe
-    if($p){$window=$p.MainWindowHandle}
+    $target.Refresh()
+    if($target.HasExited){throw 'The selected verification host exited'}
+    $window=$target.MainWindowHandle
     if(!$window -or $window -eq [IntPtr]::Zero){Start-Sleep -Milliseconds 150}
 } while((!$window -or $window -eq [IntPtr]::Zero) -and (Get-Date) -lt $end)
 if(!$window -or $window -eq [IntPtr]::Zero){throw 'Missing test window'}
@@ -62,11 +66,11 @@ $droppedY=$work.T+(Px 94)
 if($Phase -eq 'Hover'){
     $r=Rect;Pointer ($r.L+(Px 60)) ($work.T+2)
     Wait-Geometry 'hover expanded' {param($r) ($r.B-$r.T) -gt (Px 350)}
-    Pointer ($r.L+(Px 60)) ($work.T+(Px 32));exit
+    Pointer ($r.L+(Px 60)) ($work.T+(Px 32));return
 }
 if($Phase -eq 'WaitHidden'){
     Away
-    Wait-Geometry 'outside folded to strip' {param($r) ($r.B-$r.T) -eq (Px 6)};exit
+    Wait-Geometry 'outside folded to strip' {param($r) ($r.B-$r.T) -eq (Px 6)};return
 }
 if($Phase -eq 'MovePinned'){Drag-Title $droppedX $droppedY}
 if($Phase -in @('WaitVisible','MovePinned','MovedVisible')){
@@ -74,7 +78,7 @@ if($Phase -in @('WaitVisible','MovePinned','MovedVisible')){
     $r=Rect
     if(($r.B-$r.T) -lt (Px 350)){throw 'Panel folded after mouse exit'}
     if($Phase -ne 'WaitVisible' -and ([Math]::Abs($r.L-$droppedX) -gt 3 -or [Math]::Abs($r.T-$droppedY) -gt 3)){throw 'Panel did not retain its dragged position'}
-    Write-Output "PASS visible at $($r.L),$($r.T) after 1000ms outside";exit
+    Write-Output "PASS visible at $($r.L),$($r.T) after 1000ms outside";return
 }
 if($Phase -eq 'Disabled') {
     Drag-Title $dockX ($work.T+2)
@@ -82,7 +86,7 @@ if($Phase -eq 'Disabled') {
     Start-Sleep -Milliseconds 1100
     Wait-Geometry 'automatic hiding disabled at top edge' {param($r) [Math]::Abs($r.L-$dockX) -le 3 -and $r.T -le $work.T+5 -and ($r.B-$r.T) -gt (Px 350)}
     Drag-Title $droppedX $droppedY
-    exit
+    return
 }
 if($Phase -eq 'Dock') {
     Drag-Title $freeX $freeY
@@ -126,4 +130,5 @@ if($Phase -ne 'Dock') {
     Away
     Start-Sleep -Milliseconds 1000
     Wait-Geometry 'detached position' {param($r) [Math]::Abs($r.L-$droppedX) -le 3 -and [Math]::Abs($r.T-$droppedY) -le 3 -and ($r.B-$r.T) -gt (Px 350)}
+}
 }

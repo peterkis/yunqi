@@ -56,7 +56,9 @@
 
 首次 GDI 读取须取得简单或复杂区域及非空边界框，才能按读回时刻判定准入并写入 `firstSampleAt`。观察器启动失败、区域读取失败或边界为空时，记录 `FAIL`、`verificationFailedAt` 和 `verificationError`，保留已准备的时辰及截止时间，`firstSampleAt` 留空。采样决定先于资源清理落盘，此时 `cleanupStatus=PENDING`。采样器随后保存帧、释放图形资源并回收观察器。清理失败会保留 `cleanupStatus=FAIL` 及 `cleanupError`，并继续在当前 WebView 复核 PID 后尝试恢复。错误 PID 的恢复记为 `NOT_RUN`。采样、清理或已确认归属的恢复失败时，进程非零退出。
 
-`verify-window-geometry.ps1` 的各个阶段共用按宿主 PID 独占的验收凭证。通过输入环境检查并选定目标后，脚本先取得凭证，再读取就绪快照、写计划或进入原生几何检查。该凭证位于 Windows 本地应用数据目录，切换工作树、证据目录或时钟模式仍使用同一把锁。同一宿主已有验收或仍有旧命令在结束时，竞争者立即非零退出。证据目录中的 `window-verification-admission-<轮次>.json` 单独记录拒绝原因，原计划及其清理、恢复结果保留。
+几何、安装后冒烟、浮动、置顶、托盘和更新界面验收共用按宿主 PID 独占的凭证。入口选定目标后先取得凭证，才读取页面、写计划或调整窗口。子进程核对父轮次并持有同一凭证，直至监听器解绑、窗口或光标恢复。该凭证位于 Windows 本地应用数据目录，切换工作树、证据目录或时钟模式仍使用同一把锁。同一宿主已有验收或仍有旧命令在结束时，竞争者立即非零退出。证据目录中的 `window-verification-admission-<轮次>.json` 单独记录拒绝原因。
+
+每个几何阶段（含 Default、Upgrade 和 Legacy）在操作前从所选 WebView 读取宿主 PID。页面归属与本轮凭证一致后才进入该阶段。对缺少宿主 PID 快照的旧版本，工具会报告无法核验归属并退出。验收多个实例时，用 `YUNQI_TEST_EXE` 指定目标程序；托盘和置顶层级检查要求隔离桌面只有一个运气通实例。
 
 每个 WebView 子命令先打开同一凭证，核对宿主和轮次，直至命令结束才关闭。主脚本在解绑、恢复及最终记录完成后释放凭证，Windows 在最后一个持有者关闭后才允许下一轮进入。页面的 `begin-run` 按取得凭证时签发的单调序号登记，能识别并拒绝迟到的旧轮首次登记。控件就绪后会再次核对 PID 与轮次，视口观察持续到尺寸核对完成。升级前的页面若仍有缺少解绑句柄的匿名监听器，验收会提示使用新的隔离测试页面。
 
@@ -66,7 +68,7 @@
 
 涉及全局鼠标或键盘的验收使用为本次测试新建的 **Windows Sandbox**。将测试工具及程序放入该来宾，只在其中运行被测程序与测试窗。启动方应记录沙盒实例 ID，并从该实例的 `HKLM:\SYSTEM\CurrentControlSet\Control` 读取 `ContainerId`。两者是不同的标识。[Windows Sandbox CLI](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-cli)
 
-在该来宾的交互式 PowerShell 中，将 `YUNQI_TEST_INPUT_CONTAINER_ID` 设为本次记录的 `ContainerId`，再运行原验收命令。原生输入入口核对 Windows 提供的容器类型和 ID、虚拟机固件、本地 `WDAGUtilityAccount` 身份及当前线程是否在输入桌面。普通桌面、未选定的来宾或非活动桌面会被拒绝。运行入口在指定的证据目录写 `physical-input-isolation.json`，需要真实输入的命令以非零状态报告 `NOT_RUN`。完成后用创建时记录的实例 ID 停止该沙盒。
+在该来宾的交互式 PowerShell 中，将 `YUNQI_TEST_INPUT_CONTAINER_ID` 设为本次记录的 `ContainerId`，再运行原验收命令。原生输入入口核对 Windows 提供的容器类型和 ID、虚拟机固件、本地 `WDAGUtilityAccount` 身份及当前线程是否在输入桌面。普通桌面、未选定的来宾或非活动桌面会被拒绝。取得宿主凭证后，入口在指定证据目录写 `physical-input-isolation.json`，记录准入状态、宿主 PID 和轮次。锁前拒绝单独写入 `physical-input-isolation-<唯一编号>.json`，并以非零状态报告 `NOT_RUN`。完成后用创建时记录的实例 ID 停止该沙盒。
 
 点击前核对目标 HWND 和光标坐标，随后用一次 `SendInput` 发送带本次标记的按下、抬起。底窗从实际收到的两条窗口消息分别读取 HWND、标记、消息队列屏幕坐标、消息客户区坐标及输入来源。两条消息按序且与目标逐项匹配才通过。结果追加到 `physical-click-receipts.ndjson`。CI 使用输入替身覆盖误投、同窗坐标漂移、旧标记、缺失或重复事件和定向消息。真实穿透回执来自隔离来宾的系统输入队列。[SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) · [Windows 消息来源](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getcurrentinputmessagesource) · [本轮隔离窗口回执](../docs/pr36-sandbox-click-2026-12-06.json)
 
