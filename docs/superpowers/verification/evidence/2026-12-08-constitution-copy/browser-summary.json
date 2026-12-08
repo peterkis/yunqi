@@ -1,0 +1,248 @@
+{
+  "source": "This one completed Playwright invocation only; previous runs are not combined.",
+  "command": "YUNQI_BROWSER_EXECUTABLE=/tmp/chromium corepack pnpm exec playwright test tests/browser/constitution-copy.flows.spec.mjs tests/browser/current-atmosphere.flows.spec.mjs --grep 'constitution copy|golden reference states|two-line dial tooltip|ring hover stays on the approach|forced colors retains' --workers=1",
+  "stats": {
+    "startTime": "2026-12-08T09:52:38.005Z",
+    "duration": 199356.068,
+    "expected": 24,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "actualBrowserVersions": [
+    "158.0.8127.0"
+  ],
+  "workers": 1,
+  "defaultWorkers": 2,
+  "counts": {
+    "flows-chromium/constitution-copy": 4,
+    "flows-reduced-chromium/constitution-copy": 4,
+    "flows-off-chromium/constitution-copy": 4,
+    "flows-chromium/annual-dial": 4,
+    "flows-reduced-chromium/annual-dial": 4,
+    "flows-off-chromium/annual-dial": 4
+  },
+  "cleanupPassed": true,
+  "cleanupErrors": [],
+  "nativeClipboard": "The single balanced/off case verifies asynchronous write then native paste, then seeds a sentinel, hides navigator.clipboard and verifies real execCommand fallback with a second native paste. Other copy cases use per-page write capture.",
+  "manualStandardSystemReduce": {
+    "level": "full",
+    "systemReduce": true,
+    "animations": [
+      {
+        "name": "copy-feedback",
+        "duration": 180,
+        "frames": [
+          {
+            "opacity": 0,
+            "matrix": [
+              1,
+              0,
+              0,
+              1,
+              0,
+              6
+            ]
+          },
+          {
+            "opacity": 1,
+            "matrix": [
+              1,
+              0,
+              0,
+              1,
+              0,
+              0
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "screenshots": [
+    "copy-success-light-off.png",
+    "copy-success-dark-off.png",
+    "copy-manual-off.png"
+  ],
+  "sourceSha256": {
+    "tests/browser/constitution-copy.flows.spec.mjs": "eaea773665341f80ffd89d6ceb3d5219eb8dd31d3468a98ddb9e6bce60fc6f46",
+    "tests/browser/current-atmosphere.flows.spec.mjs": "c67ecad7d1711643ec1299bcb83660ea95b0460eb5856db5677ba083596df143",
+    "apps/yunqi-workbench/src/components/design/CopyButton.tsx": "91cea6b52f17f2f707d5a7842c41a0f2deb69953517360f791b8c0b78c085fe5",
+    "apps/yunqi-workbench/src/lib/clipboard.ts": "2c8bee5e3f9e66763351f7baea8e232f5c4cb02612e6f41896d02f88647b9c7f",
+    "apps/yunqi-workbench/src/styles/components/copy-button.css": "b1af9e909d7820b5830a1a1c525a1bb905c92e99ffda758c54998c5659966d7e",
+    "apps/yunqi-workbench/src/styles/design-tooltip.css": "47fc694f8477a7cc5d6ada06ba322a0e93446003ad610c44701be537449fe143",
+    "apps/yunqi-workbench/src/features/constitution/presentation/map-constitution.ts": "d81c73b0593fedbb8aecb0130638ff0de64fcd8276614054b565b21dad58315f",
+    "apps/yunqi-workbench/src/features/constitution/components/ConstitutionResults.tsx": "170d68a8722895e404e4bb3f84a2ab48ffc31a98c8153e11d443a3c6cff99dd7"
+  },
+  "cases": [
+    {
+      "project": "flows-chromium",
+      "area": "constitution-copy",
+      "title": "constitution copy preserves tied matches and every tendency with the dial tooltip in light at 400x640",
+      "status": "passed",
+      "durationMs": 19277
+    },
+    {
+      "project": "flows-chromium",
+      "area": "constitution-copy",
+      "title": "constitution copy preserves tied matches and every tendency with the dial tooltip in dark at 400x640",
+      "status": "passed",
+      "durationMs": 17192
+    },
+    {
+      "project": "flows-chromium",
+      "area": "constitution-copy",
+      "title": "constitution copy preserves the balanced conclusion and performs a native clipboard paste in off mode",
+      "status": "passed",
+      "durationMs": 11547
+    },
+    {
+      "project": "flows-chromium",
+      "area": "constitution-copy",
+      "title": "constitution copy reports both clipboard paths failing, keeps all text selectable and retries from the keyboard",
+      "status": "passed",
+      "durationMs": 12642
+    },
+    {
+      "project": "flows-reduced-chromium",
+      "area": "constitution-copy",
+      "title": "constitution copy preserves tied matches and every tendency with the dial tooltip in light at 400x640",
+      "status": "passed",
+      "durationMs": 15500
+    },
+    {
+      "project": "flows-reduced-chromium",
+      "area": "constitution-copy",
+      "title": "constitution copy preserves tied matches and every tendency with the dial tooltip in dark at 400x640",
+      "status": "passed",
+      "durationMs": 15225
+    },
+    {
+      "project": "flows-reduced-chromium",
+      "area": "constitution-copy",
+      "title": "constitution copy preserves the balanced conclusion and performs a native clipboard paste in off mode",
+      "status": "passed",
+      "durationMs": 11565
+    },
+    {
+      "project": "flows-reduced-chromium",
+      "area": "constitution-copy",
+      "title": "constitution copy reports both clipboard paths failing, keeps all text selectable and retries from the keyboard",
+      "status": "passed",
+      "durationMs": 13140
+    },
+    {
+      "project": "flows-off-chromium",
+      "area": "constitution-copy",
+      "title": "constitution copy preserves tied matches and every tendency with the dial tooltip in light at 400x640",
+      "status": "passed",
+      "durationMs": 15472
+    },
+    {
+      "project": "flows-off-chromium",
+      "area": "constitution-copy",
+      "title": "constitution copy preserves tied matches and every tendency with the dial tooltip in dark at 400x640",
+      "status": "passed",
+      "durationMs": 14711
+    },
+    {
+      "project": "flows-off-chromium",
+      "area": "constitution-copy",
+      "title": "constitution copy preserves the balanced conclusion and performs a native clipboard paste in off mode",
+      "status": "passed",
+      "durationMs": 11978
+    },
+    {
+      "project": "flows-off-chromium",
+      "area": "constitution-copy",
+      "title": "constitution copy reports both clipboard paths failing, keeps all text selectable and retries from the keyboard",
+      "status": "passed",
+      "durationMs": 12072
+    },
+    {
+      "project": "flows-chromium",
+      "area": "annual-dial",
+      "title": "golden reference states keep the dial center, fade in the pill tooltip and link the annual card",
+      "status": "passed",
+      "durationMs": 2673
+    },
+    {
+      "project": "flows-chromium",
+      "area": "annual-dial",
+      "title": "a two-line dial tooltip fits its longest text group at both panel heights",
+      "status": "passed",
+      "durationMs": 1769
+    },
+    {
+      "project": "flows-chromium",
+      "area": "annual-dial",
+      "title": "ring hover stays on the approach to the tooltip and clears in empty dial space",
+      "status": "passed",
+      "durationMs": 1880
+    },
+    {
+      "project": "flows-chromium",
+      "area": "annual-dial",
+      "title": "forced colors retains borderless keyboard focus through visible text decoration",
+      "status": "passed",
+      "durationMs": 2511
+    },
+    {
+      "project": "flows-reduced-chromium",
+      "area": "annual-dial",
+      "title": "golden reference states keep the dial center, fade in the pill tooltip and link the annual card",
+      "status": "passed",
+      "durationMs": 2544
+    },
+    {
+      "project": "flows-reduced-chromium",
+      "area": "annual-dial",
+      "title": "a two-line dial tooltip fits its longest text group at both panel heights",
+      "status": "passed",
+      "durationMs": 1553
+    },
+    {
+      "project": "flows-reduced-chromium",
+      "area": "annual-dial",
+      "title": "ring hover stays on the approach to the tooltip and clears in empty dial space",
+      "status": "passed",
+      "durationMs": 1763
+    },
+    {
+      "project": "flows-reduced-chromium",
+      "area": "annual-dial",
+      "title": "forced colors retains borderless keyboard focus through visible text decoration",
+      "status": "passed",
+      "durationMs": 2497
+    },
+    {
+      "project": "flows-off-chromium",
+      "area": "annual-dial",
+      "title": "golden reference states keep the dial center, fade in the pill tooltip and link the annual card",
+      "status": "passed",
+      "durationMs": 1955
+    },
+    {
+      "project": "flows-off-chromium",
+      "area": "annual-dial",
+      "title": "a two-line dial tooltip fits its longest text group at both panel heights",
+      "status": "passed",
+      "durationMs": 1600
+    },
+    {
+      "project": "flows-off-chromium",
+      "area": "annual-dial",
+      "title": "ring hover stays on the approach to the tooltip and clears in empty dial space",
+      "status": "passed",
+      "durationMs": 1574
+    },
+    {
+      "project": "flows-off-chromium",
+      "area": "annual-dial",
+      "title": "forced colors retains borderless keyboard focus through visible text decoration",
+      "status": "passed",
+      "durationMs": 2527
+    }
+  ],
+  "originalArtifactDirectory": ".artifacts/browser/2026-12-08T09-52-37-999Z-76676aea"
+}

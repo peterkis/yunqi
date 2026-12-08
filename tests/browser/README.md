@@ -324,11 +324,44 @@ four fixture modes. They verify helper semantics, not browser CSS rendering.
 
 Viewport emulation does not establish physical-device, touch, screen-reader,
 Firefox or WebKit compatibility. Screenshots need human inspection; no approved
-pixel baseline exists. HIS patient data and copying to the medical record remain
-outside authorization. The standalone window contract is confirmed; Tauri host
+pixel baseline exists. The 2026-12-08 authorization adds explicit copying of the
+constitution assessment to the clipboard for physician-controlled pasting. HIS
+patient data and automatic EMR writes remain outside authorization. The standalone window contract is confirmed; Tauri host
 implementation is scheduled separately, and workstation coverage tests browser
 placement only. A Chromium-blocked sandbox reports `pnpm test:browser` as NOT_RUN,
 checks all browser modules with `node --check` and inventories tests with `--list`.
+
+## Constitution result copying
+
+`constitution-copy.flows.spec.mjs` submits two hand-derived answer vectors through
+26 real question interactions and the real Service. Expected clipboard strings
+are independent literals: a balanced result and three coexisting biased types
+(including two tied leaders) with three tendencies. They are engineering cases,
+not clinical samples. Four flows run in the standard, reduced and off projects:
+the two themes at 400×640 compare the copy tooltip's computed surface with the
+real annual dial tooltip; Enter, Space, Escape, hover reachability, feedback,
+retained-tab reset and WCAG 2.1 A/AA axe scans are covered. A fault case rejects
+`writeText` and returns `false` from the selection fallback, checks the complete
+selectable text and keyboard retry, and must never report a successful copy.
+The feedback oracle checks a 180ms standard animation, a 120ms opacity-only
+reduced animation, and no off-mode animation. Within the standard/light case,
+the real settings control selects Standard before system reduce is enabled;
+feedback must remain standard, and pressing must scale the button once to 0.98
+without a second scale on its icon.
+
+To avoid OS clipboard races with the default two-worker matrix, only the
+balanced/off case uses the native clipboard and pastes into a temporary,
+independent textarea using the browser's paste command. That same isolated case
+also writes a sentinel, hides the asynchronous clipboard API and verifies the
+real selection-copy fallback with another native paste. All other cases capture
+writes at a per-page clipboard boundary; they do not read or replace assessment
+HTTP responses. The native case demonstrates browser clipboard transfer, not
+Windows WebView2 or a particular electronic medical record application's paste
+behavior. After building current sources, run the focused suite with:
+
+```text
+pnpm exec playwright test tests/browser/constitution-copy.flows.spec.mjs
+```
 
 ## Evidence and CI
 

@@ -106,6 +106,8 @@ export interface ConstitutionAssessmentViewModel {
   readonly sexLabel: string;
   readonly summary: string;
   readonly decision: string;
+  /** Plain-text assessment record; contains every returned match and tendency. */
+  readonly recordText: string;
   readonly referenceSummary: string;
   readonly referenceLeaders: readonly string[];
   readonly referenceTendency: string;
@@ -192,9 +194,17 @@ export function mapAssessment(value: ConstitutionAssessmentDto): ConstitutionAss
     matchedTypes.length ? `是：${matchedTypes.map((type) => type.name).join('、')}` : decision,
     tendencyTypes.length ? `倾向：${tendencyTypes.map((type) => type.name).join('、')}` : '',
   ].filter(Boolean).join('；');
+  // Preserve the API's classifications, including basically balanced. A higher
+  // score only orders names; it does not establish a primary constitution.
+  const recordDecision = mixed ? `${matchedTypes.map(type => type.name).join('、')}（兼夹）`
+    : balanced?.status === 'yes' || balanced?.status === 'basically' || matchedTypes.length ? decision
+    : '未达明确体质类型判定条件';
+  const recordStandard = value.questionnaireId === 'GBT46939-2025' ? 'GB/T 46939-2025' : value.questionnaireId;
+  const recordText = `中医体质测评（${recordStandard}）提示：${recordDecision}${
+    tendencyTypes.length ? `；有${tendencyTypes.map(type => type.name).join('、')}倾向` : ''}。`;
   return { questionnaireId: value.questionnaireId, version: value.version, summary: value.summary,
     sexLabel: value.sex === 'male' ? '男性版' : '女性版',
-    decision, referenceSummary, referenceLeaders, referenceTendency, referenceLabel, matchedTypes, tendencyTypes,
+    decision, recordText, referenceSummary, referenceLeaders, referenceTendency, referenceLabel, matchedTypes, tendencyTypes,
     results: ranked.map((result) => ({
       id: result.id, name: result.name, shortName: result.name.replace(/质$/, ''), label: result.label, status: result.status, score: result.score,
       displayScore: result.score.toFixed(1), rawScore: result.rawScore, itemCount: result.itemCount,

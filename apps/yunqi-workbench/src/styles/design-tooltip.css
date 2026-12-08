@@ -1,0 +1,28 @@
+/* Shared pill surface: the annual dial and copy feedback use the same tokens. */
+.ds-tooltip-surface {
+  width: max-content;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--fusion-tooltip-surface);
+  box-shadow: var(--fusion-tooltip-shadow);
+  color: var(--fusion-tooltip-ink);
+  font-size: var(--ts-small);
+  line-height: var(--type-meta-line);
+  text-align: center;
+}
+:is([data-motion="full"], [data-motion="reduced"]) .ds-tooltip-surface {
+  transition: opacity var(--motion-base) var(--ease-standard);
+}
+@starting-style {
+  :is([data-motion="full"], [data-motion="reduced"]) .ds-tooltip-surface { opacity: 0; }
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+  .ds-tooltip-surface { box-shadow: none; }
+}
+@media (forced-colors: active) {
+  .ds-tooltip-surface {
+    background: CanvasText;
+    color: Canvas;
+    forced-color-adjust: none;
+  }
+}

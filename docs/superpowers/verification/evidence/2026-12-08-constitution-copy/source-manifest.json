@@ -1,0 +1,30 @@
+{
+  "baselinePullRequest": 38,
+  "baselineCommit": "6c3c6d570c10a9689f747b41bb581265d4346ff3",
+  "implementationCommit": "a20d2d0",
+  "candidateBranch": "codex/constitution-result-copy",
+  "note": "Candidate product and test bytes, including the motion fixes after a20d2d0. Documentation/evidence files are excluded to avoid self-reference. Browser source hashes agree with this workspace.",
+  "node": "v24.22.3",
+  "pnpm": "10.32.1",
+  "files": {
+    "apps/yunqi-workbench/package.json": "0d386300b7e859df43526f876005b0fcfdc13b9f1b2c06183456d003e4fd810d",
+    "apps/yunqi-workbench/src/components/design/CopyButton.test.tsx": "6de7d193c05b2e2026abffedfbd6184405e153399800d603730ca54464827df9",
+    "apps/yunqi-workbench/src/components/design/CopyButton.tsx": "91cea6b52f17f2f707d5a7842c41a0f2deb69953517360f791b8c0b78c085fe5",
+    "apps/yunqi-workbench/src/features/constitution/components/ConstitutionResults.test.tsx": "2b9a365b344b65463e350cc294621584cec2cafd4ec0ba4dfc8194a7671ade48",
+    "apps/yunqi-workbench/src/features/constitution/components/ConstitutionResults.tsx": "170d68a8722895e404e4bb3f84a2ab48ffc31a98c8153e11d443a3c6cff99dd7",
+    "apps/yunqi-workbench/src/features/constitution/presentation/map-constitution-record.test.ts": "e80a5f6114752fefb91b4670533381f70594df753344ec710f9e1a5573411d0b",
+    "apps/yunqi-workbench/src/features/constitution/presentation/map-constitution.ts": "d81c73b0593fedbb8aecb0130638ff0de64fcd8276614054b565b21dad58315f",
+    "apps/yunqi-workbench/src/features/yunqi/components/YunQiAstrolabe.tsx": "c32c94696bb79b39997bde5364f001ed0130f878a8884c60d2036f9d66cd0ab5",
+    "apps/yunqi-workbench/src/lib/clipboard.test.ts": "36aa40ddfa06a919f57787772854c4b54cf5cc41e03fbb9ef49fcabda776d05d",
+    "apps/yunqi-workbench/src/lib/clipboard.ts": "2c8bee5e3f9e66763351f7baea8e232f5c4cb02612e6f41896d02f88647b9c7f",
+    "apps/yunqi-workbench/src/main.tsx": "73797cb6c17d821dfed54dbbdb242c075de0d50442da05ba576b1d33d8201484",
+    "apps/yunqi-workbench/src/styles/components/copy-button.css": "b1af9e909d7820b5830a1a1c525a1bb905c92e99ffda758c54998c5659966d7e",
+    "apps/yunqi-workbench/src/styles/design-tooltip.css": "47fc694f8477a7cc5d6ada06ba322a0e93446003ad610c44701be537449fe143",
+    "apps/yunqi-workbench/src/styles/views/constitution.css": "623b8f369f0c5be53d072f2a1d31b1eb6b2637e771fc57b204ca20c001a71724",
+    "apps/yunqi-workbench/src/styles/views/current-atmosphere.css": "0a4e153849a5190df0100f041c7ff5657490bf91f9b91d4ce3d990fb00661b91",
+    "apps/yunqi-workbench/vitest.config.ts": "8efd7b50f07553fbd566ef0528f46926fbadf38dd5df85f75e4cbc9683995698",
+    "package.json": "11247fc4a1257545adc43654c1a4c1cddf13d2f9dd723a566573098c34948894",
+    "pnpm-lock.yaml": "0c7ad0a5a1179aa63547645ec4bfc76a7906c812f33bc48da4df703db5213d97",
+    "tests/browser/constitution-copy.flows.spec.mjs": "eaea773665341f80ffd89d6ceb3d5219eb8dd31d3468a98ddb9e6bce60fc6f46"
+  }
+}

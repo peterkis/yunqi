@@ -5,6 +5,7 @@ import { RelationChip } from '../../../components/design/RelationChip';
 import { InlineText } from '../../../components/design/InlineText';
 import { ElementDot } from '../../../components/design/ElementDot';
 import { SegmentedText } from '../../../components/design/SegmentedText';
+import { CopyButton } from '../../../components/design/CopyButton';
 import type { ConstitutionAssessmentViewModel, ConstitutionContextViewModel } from '../presentation/map-constitution';
 
 function ScoreBar({ result, index }: { readonly result: ConstitutionAssessmentViewModel['results'][number]; readonly index: number }) {
@@ -60,8 +61,12 @@ export function ConstitutionResults({ assessment, context, children, reveal = fa
               {assessment.tendencyTypes.map(type => <RelationChip key={type.id} label={`${type.shortName} 倾向`} tone="favorable" />)}
             </div>}
           </div>
-          <button type="button" aria-expanded={standardsOpen} aria-controls={standardsId}
-            onClick={() => setStandardsOpen(open => !open)}>判定标准 <Info aria-hidden="true" /></button>
+          <div className="constitution-decision-actions">
+            <button className="constitution-standards-trigger" type="button" aria-expanded={standardsOpen} aria-controls={standardsId}
+              onClick={() => setStandardsOpen(open => !open)}>判定标准 <Info aria-hidden="true" /></button>
+            <CopyButton value={assessment.recordText} label="复制体质测评结果" active={visible}
+              successLabel="已复制，可粘贴到病历" errorLabel="未能复制，请手动复制" />
+          </div>
         </header>
         {mixed ? <div className="constitution-matched-types" role="group" aria-label="符合判定的体质">
           {[true, false].map(leading => {

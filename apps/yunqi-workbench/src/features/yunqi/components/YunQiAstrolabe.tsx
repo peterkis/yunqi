@@ -56,7 +56,7 @@ function DialTooltip({ segment }: { readonly segment: AtmosphereSegment }) {
     return () => observer.disconnect();
   }, [segment]);
 
-  return <div ref={tooltipRef} className="fusion-dial-tooltip" role="tooltip" data-atmosphere-binding={segment.id}>
+  return <div ref={tooltipRef} className="fusion-dial-tooltip ds-tooltip-surface" role="tooltip" data-atmosphere-binding={segment.id}>
     <span className="fusion-dial-tooltip__text">
       <span className="fusion-dial-tooltip__group"><span className="fusion-dial-tooltip__phase">{segment.name}</span> · {segment.rangeLabel}</span>{' '}
       <span className="fusion-dial-tooltip__group"><TooltipValue role="主" value={segment.host} /> · <TooltipValue role="客" value={segment.guest} /></span>
