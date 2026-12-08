@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useSegmentIndicator } from '../../../../components/design/useSegmentIndicator';
 import { YunQiTimeDisplay } from '../../../../components/time/YunQiTimeDisplay';
+import { syncScrollHeader } from '../../../../lib/scroll-header';
 import { ClassicsReadingCard, ClassicsReadingNotice } from '../../components/ClassicsReadingCard';
 import type { BirthPageViewModel, BirthReadingViewModel } from '../presentation/map-birth-view';
 
@@ -30,11 +31,19 @@ export function BirthClassicsView({ viewModel, anchor, initialScope, onScopeChan
     onScopeChange?.(next);
   }
   const selectedPassage = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const card = selectedPassage.current;
     if (!card) return;
-    card.focus({ preventScroll: true });
-    card.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+    let active = true;
+    // Let the shell publish the destination layout and default focus first.
+    queueMicrotask(() => {
+      if (!active || selectedPassage.current !== card) return;
+      card.focus({ preventScroll: true });
+      card.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+      const main = card.closest('main');
+      if (main) syncScrollHeader(main);
+    });
+    return () => { active = false; };
   }, [anchor]);
   const trackRef = useSegmentIndicator<HTMLElement>(scope);
   return (

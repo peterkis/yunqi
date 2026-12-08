@@ -20,6 +20,7 @@ function sampleFooterTransition(main, scrollTop, times, { finish = true } = {}) 
         bottom: element.getBoundingClientRect().bottom,
         width: element.clientWidth,
         scrollRange: element.scrollHeight - element.clientHeight,
+        scrollReserve: getComputedStyle(element, '::after').blockSize,
         readingTop: overview ? overview.getBoundingClientRect().top + element.scrollTop : null,
         footerTop: bounds.top + bounds.height * clipTopPercent / 100,
         footerTextTop: bounds.top,
@@ -184,36 +185,42 @@ test('scroll chrome has no hairline and the footer hides at four pixels until re
   }
 });
 
-async function loadNearFitCurrent(page) {
+async function loadNearFitCurrent(page, nearFit = 18) {
   await page.setViewportSize({ width: 400, height: 1000 });
   await loadCurrent(page);
   await page.evaluate(() => document.fonts.ready);
   const main = page.getByRole('main');
   const footer = page.locator('#yunqi-panel > footer');
   const range = () => main.evaluate(element => element.scrollHeight - element.clientHeight);
-  const nearFit = Math.floor((await footer.boundingBox()).height / 2);
   await page.setViewportSize({ width: 400, height: 1000 + await range() - nearFit });
   await expect.poll(range).toBe(nearFit);
   return { main, footer, range, nearFit };
 }
 
-test('a nearly fitting page keeps the footer hidden until the reader returns to the top', async ({ page }) => {
-  const { main, footer, range, nearFit } = await loadNearFitCurrent(page);
-  await main.evaluate(element => { element.scrollTop = 4; });
-  await expect(footer).toHaveAttribute('inert', '');
-  await expect.poll(() => main.evaluate(element => element.scrollTop)).toBe(1);
-  await expect.poll(range).toBe(1);
-  await expect.poll(() => spaceBelowMain(main)).toBe(0);
+test('a nearly fitting page keeps the footer hidden until the reader returns to the top', async ({ page, motionMode }) => {
+  for (const overflow of [4, 18]) {
+    await test.step(`${overflow}px initial overflow`, async () => {
+      const { main, footer, range, nearFit } = await loadNearFitCurrent(page, overflow);
+      await main.evaluate(element => { element.scrollTop = 4; });
+      await expect(footer).toHaveAttribute('inert', '');
+      await expect.poll(() => main.evaluate(element => element.scrollTop)).toBe(1);
+      await expect.poll(range).toBe(1);
+      await expect.poll(() => spaceBelowMain(main)).toBe(0);
 
-  const times = [0, 16, 40, 150, 300];
-  const { before, frames } = await sampleFooterTransition(main, 0, times);
-  for (const [index, frame] of frames.entries()) {
-    expect(frame.width, `Reading width at ${times[index]}ms`).toBe(before.width);
-    expect(frame.scrollRange, `Scroll range at ${times[index]}ms`).toBeGreaterThan(0);
+      const times = [0, 16, 40, 130, 150, 299, 300];
+      const { before, frames } = await sampleFooterTransition(main, 0, times);
+      for (const [index, frame] of frames.entries()) {
+        const time = times[index];
+        const held = motionMode !== 'off' && time < 300;
+        expect(frame.width, `Reading width at ${time}ms`).toBe(before.width);
+        expect(frame.scrollRange, `Scroll range at ${time}ms`).toBeGreaterThan(0);
+        expect(frame.scrollReserve, `Scrollbar reserve at ${time}ms`).toBe(held ? '1px' : '0px');
+      }
+      await expect(footer).not.toHaveAttribute('inert');
+      await expect(footer).toBeInViewport({ ratio: 1 });
+      await expect.poll(range).toBe(nearFit);
+    });
   }
-  await expect(footer).not.toHaveAttribute('inert');
-  await expect(footer).toBeInViewport({ ratio: 1 });
-  await expect.poll(range).toBe(nearFit);
 });
 
 test('a nearly fitting page retains scroll travel when :has() is unavailable', async ({ page, baseURL, motionMode }) => {

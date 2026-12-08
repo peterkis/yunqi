@@ -11,6 +11,35 @@ async function compareBirth(page, date = '1990-05-12') {
   await expect(page.getByRole('region', { name: '出生与当前运气对照结果', exact: true })).toBeVisible();
 }
 
+async function watchPassageArrival(page) {
+  await page.evaluate(() => {
+    const panel = document.getElementById('yunqi-panel');
+    const main = panel.querySelector(':scope > main');
+    const footer = panel.querySelector(':scope > footer');
+    function measure() {
+      const reader = main.querySelector('.birth-classics__readings');
+      const heading = reader?.querySelector('h3[tabindex="-1"]');
+      if (!heading) return null;
+      return {
+        scrollTop: reader.scrollTop,
+        readerHeight: reader.clientHeight,
+        footerSpace: panel.clientHeight - main.offsetTop - main.offsetHeight,
+        footerHidden: footer.hasAttribute('inert'),
+        focused: heading === document.activeElement,
+      };
+    }
+    const first = new Promise(resolve => {
+      function sample() {
+        const frame = measure();
+        if (frame) resolve(frame);
+        else requestAnimationFrame(sample);
+      }
+      requestAnimationFrame(sample);
+    });
+    window.birthPassageLayout = { first, measure };
+  });
+}
+
 test('each birth classics history entry restores its own passage and reading scope', async ({ page, diagnostics, motionMode }, testInfo) => {
   await page.goto('/yunqi/birth');
   await compareBirth(page);
@@ -21,10 +50,19 @@ test('each birth classics history entry restores its own passage and reading sco
   const annualHeading = reading.getByRole('heading', { name: '岁金太过', exact: true });
   const periodHeading = reading.getByRole('heading', { name: '少阴之政·子午之纪·二之气', exact: true });
   const visits = [];
-  const record = async name => {
+  const record = async (name, checkArrival = false) => {
     await waitForAnimations(page);
-    visits.push({ name, ...await page.evaluate(() => ({ key: history.state?.key, focus: document.activeElement?.textContent?.trim(),
-      scope: document.querySelector('.birth-reading-nav [aria-pressed="true"]')?.textContent })) });
+    const visit = await page.evaluate(async check => ({
+      key: history.state?.key, focus: document.activeElement?.textContent?.trim(),
+      scope: document.querySelector('.birth-reading-nav [aria-pressed="true"]')?.textContent,
+      layout: check ? { first: await window.birthPassageLayout.first, settled: window.birthPassageLayout.measure() } : undefined,
+    }), checkArrival);
+    visits.push({ name, ...visit });
+    if (checkArrival) {
+      expect(visit.layout.settled.scrollTop).toBeGreaterThan(3);
+      expect(visit.layout.first).toMatchObject({ footerSpace: 0, footerHidden: true, focused: true });
+      expect(visit.layout.first).toEqual(visit.layout.settled);
+    }
     expectNoPersonalDataInUrl(page, motionMode);
   };
   try {
@@ -35,9 +73,10 @@ test('each birth classics history entry restores its own passage and reading sco
     await page.getByRole('button', { name: '返回', exact: true }).click();
     await expect(annual).toBeFocused();
     await record('new parent');
+    await watchPassageArrival(page);
     await period.click();
     await expect(periodHeading).toBeFocused();
-    await record('B');
+    await record('B', true);
 
     await page.goBack();
     await expect(period).toBeFocused();
@@ -56,10 +95,11 @@ test('each birth classics history entry restores its own passage and reading sco
     await expect(period).toBeFocused();
     await record('forward to second parent');
     expect(visits.at(-1).key).toBe(visits[1].key);
+    await watchPassageArrival(page);
     await page.goForward();
     await expect(periodHeading).toBeFocused();
     await expect(reading.getByRole('button', { name: '出生阶段', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await record('forward to B');
+    await record('forward to B', true);
     expect(visits.at(-1).key).toBe(visits[2].key);
     expect(diagnostics.requests.filter(request => request.url.endsWith('/learning/birth-comparison'))).toHaveLength(1);
     expect(await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } }))).toEqual(storage);
