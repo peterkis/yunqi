@@ -19,6 +19,7 @@ function sampleFooterTransition(main, scrollTop, times, { finish = true } = {}) 
       return {
         bottom: element.getBoundingClientRect().bottom,
         width: element.clientWidth,
+        scrollRange: element.scrollHeight - element.clientHeight,
         readingTop: overview ? overview.getBoundingClientRect().top + element.scrollTop : null,
         footerTop: bounds.top + bounds.height * clipTopPercent / 100,
         footerTextTop: bounds.top,
@@ -34,7 +35,11 @@ function sampleFooterTransition(main, scrollTop, times, { finish = true } = {}) 
         observer.disconnect();
         // Flush the new style before sampling the actual CSS transitions.
         footer.getBoundingClientRect();
-        const transitions = footer.getAnimations();
+        const transitions = [
+          ...footer.getAnimations(),
+          ...element.getAnimations({ subtree: true }).filter(({ effect }) =>
+            effect?.target === element && effect.pseudoElement === '::after'),
+        ];
         for (const animation of transitions) animation.pause();
         const frames = times.map(time => {
           for (const animation of transitions) animation.currentTime = time;
@@ -49,6 +54,11 @@ function sampleFooterTransition(main, scrollTop, times, { finish = true } = {}) 
       element.scrollTop = scrollTop;
     });
   }, { scrollTop, times, finish });
+}
+
+function spaceBelowMain(main) {
+  return main.evaluate(element =>
+    element.parentElement.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom);
 }
 
 test('the footer meets the reading edge throughout return and reversal', async ({ page, motionMode }, testInfo) => {
@@ -128,8 +138,7 @@ test('scroll chrome has no hairline and the footer hides at four pixels until re
     await expect.poll(() => main.evaluate(element => element.scrollTop)).toBe(top);
   };
   const footerPosition = await footer.boundingBox();
-  const bottomSpace = () => main.evaluate(element =>
-    element.parentElement.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom);
+  const bottomSpace = () => spaceBelowMain(main);
   expect(await bottomSpace()).toBeCloseTo(footerPosition.height, 0);
   await expect(footer).toHaveCSS('border-top-width', '0px');
   await scrollTo(3);
@@ -175,7 +184,7 @@ test('scroll chrome has no hairline and the footer hides at four pixels until re
   }
 });
 
-test('a nearly fitting page keeps the footer hidden until the reader returns to the top', async ({ page }) => {
+async function loadNearFitCurrent(page) {
   await page.setViewportSize({ width: 400, height: 1000 });
   await loadCurrent(page);
   await page.evaluate(() => document.fonts.ready);
@@ -185,18 +194,58 @@ test('a nearly fitting page keeps the footer hidden until the reader returns to 
   const nearFit = Math.floor((await footer.boundingBox()).height / 2);
   await page.setViewportSize({ width: 400, height: 1000 + await range() - nearFit });
   await expect.poll(range).toBe(nearFit);
+  return { main, footer, range, nearFit };
+}
 
+test('a nearly fitting page keeps the footer hidden until the reader returns to the top', async ({ page }) => {
+  const { main, footer, range, nearFit } = await loadNearFitCurrent(page);
   await main.evaluate(element => { element.scrollTop = 4; });
   await expect(footer).toHaveAttribute('inert', '');
   await expect.poll(() => main.evaluate(element => element.scrollTop)).toBe(1);
   await expect.poll(range).toBe(1);
-  await expect.poll(() => main.evaluate(element =>
-    element.parentElement.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom)).toBeCloseTo(0, 0);
+  await expect.poll(() => spaceBelowMain(main)).toBe(0);
 
-  const { before, frames } = await sampleFooterTransition(main, 0, [0, 40, 150, 300]);
-  for (const frame of frames) expect(frame.width).toBe(before.width);
+  const times = [0, 16, 40, 150, 300];
+  const { before, frames } = await sampleFooterTransition(main, 0, times);
+  for (const [index, frame] of frames.entries()) {
+    expect(frame.width, `Reading width at ${times[index]}ms`).toBe(before.width);
+    expect(frame.scrollRange, `Scroll range at ${times[index]}ms`).toBeGreaterThan(0);
+  }
   await expect(footer).not.toHaveAttribute('inert');
   await expect(footer).toBeInViewport({ ratio: 1 });
+  await expect.poll(range).toBe(nearFit);
+});
+
+test('a nearly fitting page retains scroll travel when :has() is unavailable', async ({ page, baseURL, motionMode }) => {
+  test.skip(motionMode !== 'full', 'Exercise the missing-selector fallback once from Automatic mode.');
+  await page.addInitScript(() => {
+    const supports = CSS.supports.bind(CSS);
+    CSS.supports = (...args) => args[0] !== 'selector(:has(*))' && supports(...args);
+  });
+  // An unknown pseudo-class lets Chromium apply its own invalid-selector parsing.
+  let simulatedLegacyStylesheet = false;
+  await page.route(`${baseURL}/src/styles/panel-shell.css`, async route => {
+    const response = await route.fetch();
+    const source = await response.text();
+    const body = source.replaceAll(':has(', ':unsupported-has(');
+    simulatedLegacyStylesheet = source !== body;
+    await route.fulfill({ response, body });
+  });
+
+  const { main, footer, range, nearFit } = await loadNearFitCurrent(page);
+  expect(simulatedLegacyStylesheet).toBe(true);
+  await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', 'off');
+  const scrollTop = () => main.evaluate(element => element.scrollTop);
+
+  await main.hover();
+  await page.mouse.wheel(0, 4);
+  await expect.poll(range).toBe(1);
+  await expect.poll(scrollTop).toBe(1);
+  await expect(footer).toHaveAttribute('inert', '');
+
+  await page.mouse.wheel(0, -4);
+  await expect.poll(scrollTop).toBe(0);
+  await expect(footer).not.toHaveAttribute('inert');
   await expect.poll(range).toBe(nearFit);
 });
 
@@ -281,7 +330,7 @@ test('top tabs keep a two-height reading zone, hide past six pixels and reveal o
   await main.evaluate((n, pos) => { n.scrollTop = pos; }, start);
   await expect.poll(y).toBe(start);
   await expect(shell).toHaveAttribute('data-footer-hidden', '');
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect.poll(() => spaceBelowMain(main), { message: 'The footer has released all of its reading space' }).toBe(0);
   const anchor = main.locator('.current-overview').first();
   const anchorY = (await anchor.boundingBox()).y;
   const readingHeight = () => main.evaluate(n => n.clientHeight - (parseFloat(getComputedStyle(n).scrollPaddingTop) || 0));

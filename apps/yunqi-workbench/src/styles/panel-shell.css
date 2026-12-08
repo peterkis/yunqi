@@ -208,7 +208,7 @@
 
 /* Keep one pixel of travel in the reading scroller while the footer is out.
    Hold it through re-entry so a classic scrollbar keeps its width. */
-.panel-shell :is(.panel-shell__content:not(:has([data-panel-scroll])), [data-panel-scroll]):not([data-back-to-top-clearance])::after {
+.panel-shell :is(.panel-shell__content, [data-panel-scroll]):not([data-back-to-top-clearance])::after {
   content: '';
   position: absolute;
   inset-block-start: 100%;
@@ -217,6 +217,10 @@
   inline-size: var(--panel-hairline);
   pointer-events: none;
   transition: var(--footer-scroll-travel-transition, none);
+}
+/* When :has() is supported, leave the extra travel to the nested reader. */
+.panel-shell .panel-shell__content:has([data-panel-scroll]):not([data-back-to-top-clearance])::after {
+  content: none;
 }
 .panel-shell[data-footer-hidden] {
   --footer-scroll-travel: var(--panel-hairline);

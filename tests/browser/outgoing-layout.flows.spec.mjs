@@ -575,6 +575,8 @@ test('nested classics paint preserves inner reading lines independently of main 
     });
     expect(inner).toBeGreaterThan(100);
     await twoFrames(page);
+    // The footer changes both scrollports' heights before this pixel-exact comparison.
+    await waitForAnimations(page);
     await installPaintProbe(page, mode);
     try {
       await expectCompleteOldPaint(page, motionMode, testInfo, 'nested-reader-first', comparison);
