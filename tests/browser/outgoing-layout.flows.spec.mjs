@@ -289,6 +289,14 @@ async function settlePartialDisclosureScrollPaint(page, testInfo, comparison, ti
   // Scroll and focus can enqueue controller work independently of the paused document timeline.
   await twoFrames(page);
   const nativeBefore = await nativeFrame();
+  // A footer transition resizes the scrollport. Let the scroll controller see
+  // the final size before settling its paint at the held disclosure frame.
+  await page.locator('#yunqi-panel > .panel-shell__footer').evaluate(footer => {
+    for (const animation of footer.getAnimations()) {
+      if (animation instanceof CSSTransition) animation.finish();
+    }
+  });
+  await twoFrames(page);
   const before = await page.evaluate(inspect, true);
   await twoFrames(page);
   const after = await page.evaluate(inspect, false);
@@ -567,6 +575,8 @@ test('nested classics paint preserves inner reading lines independently of main 
     });
     expect(inner).toBeGreaterThan(100);
     await twoFrames(page);
+    // The footer changes both scrollports' heights before this pixel-exact comparison.
+    await waitForAnimations(page);
     await installPaintProbe(page, mode);
     try {
       await expectCompleteOldPaint(page, motionMode, testInfo, 'nested-reader-first', comparison);

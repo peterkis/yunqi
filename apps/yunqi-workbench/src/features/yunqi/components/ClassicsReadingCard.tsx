@@ -10,7 +10,11 @@ function OriginalText({ children }: { readonly children: string }) {
   </blockquote>;
 }
 
-export function ClassicsReadingCard({ reading, headingRef }: { readonly reading: ClassicsCardViewModel; readonly headingRef?: Ref<HTMLHeadingElement> }) {
+export function ClassicsReadingCard({ reading, headingRef, fullQuoteDisclosure }: {
+  readonly reading: ClassicsCardViewModel;
+  readonly headingRef?: Ref<HTMLHeadingElement>;
+  readonly fullQuoteDisclosure?: { readonly key: string; readonly open: boolean };
+}) {
   const id = useId();
   return <article className={`classics-card${reading.isCurrent ? ' classics-card--current' : ''}`} aria-labelledby={`${id}-heading`}>
     <header className="classics-card__header">
@@ -24,7 +28,7 @@ export function ClassicsReadingCard({ reading, headingRef }: { readonly reading:
       <section className="classics-card__original" aria-labelledby={`${id}-original`}>
         <h4 className="classics-card__label" id={`${id}-original`}>原 文</h4>
         <OriginalText>{reading.quote}</OriginalText>
-        {reading.fullQuote ? <details className="classics-card__details">
+        {reading.fullQuote ? <details className="classics-card__details" data-reading-disclosure={fullQuoteDisclosure?.key} open={fullQuoteDisclosure?.open}>
           <summary>展开全段</summary>
           <OriginalText>{reading.fullQuote}</OriginalText>
         </details> : null}

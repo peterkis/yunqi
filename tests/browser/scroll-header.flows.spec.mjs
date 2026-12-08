@@ -21,7 +21,7 @@ test('the fixed title blurs real scrolling content, keeps its actions sharp and 
   await expect.poll(glass).toBe('1');
   await expect(shell).toHaveAttribute('data-footer-hidden', '');
   // Scrolling releases the footer's measured flex space without moving content.
-  expect(await scrollLimit()).toBe(limit - footerHeight);
+  await expect.poll(scrollLimit).toBe(limit - footerHeight);
   expect((await overview.boundingBox()).y).toBeCloseTo(top.y - 24, 0);
   expect((await main.boundingBox()).y).toBe(fixed.y);
   expect(await header.boundingBox()).toEqual(fixed);
@@ -59,12 +59,12 @@ test('the fixed title blurs real scrolling content, keeps its actions sharp and 
   // Forced colors may alter content borders; compare restoration within this mode.
   const contrastHiddenLimit = await scrollLimit();
   const contrastFooterHeight = await shell.locator(':scope > .panel-shell__footer').evaluate(node => node.getBoundingClientRect().height);
-  await main.evaluate(n => { n.scrollTop = 0; });
+  await main.press('Control+Home');
   await expect(shell).not.toHaveAttribute('data-header-glass', '');
   await expect.poll(glass).toBe('0');
   await expect(shell).not.toHaveAttribute('data-footer-hidden', '');
+  await expect.poll(scrollLimit).toBe(contrastHiddenLimit + contrastFooterHeight);
   const restoredLimit = await scrollLimit();
-  expect(restoredLimit).toBe(contrastHiddenLimit + contrastFooterHeight);
   expect((await overview.boundingBox()).y).toBe(top.y);
   expect(await header.boundingBox()).toEqual(fixed);
   await testInfo.attach('footer-scroll-limits', { body: JSON.stringify({
@@ -123,6 +123,7 @@ test('restoring the panel preserves nested classics reading height and keeps the
   const footer = shell.locator(':scope > .panel-shell__footer');
   await reader.evaluate(node => { node.scrollTop = 120; });
   await expect(shell).toHaveAttribute('data-footer-hidden', '');
+  await waitForAnimations(page);
   const measure = () => reader.evaluate(node => ({ top: node.scrollTop, height: node.clientHeight }));
   const before = await measure();
   expect(before.top).toBeGreaterThan(3);

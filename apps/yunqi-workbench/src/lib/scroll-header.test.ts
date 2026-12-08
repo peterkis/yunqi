@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { attachScrollHeader } from './scroll-header';
+import { attachScrollHeader, syncScrollHeader } from './scroll-header';
 
 afterEach(() => { document.body.replaceChildren(); vi.unstubAllGlobals(); });
 
@@ -65,6 +65,7 @@ it('hides the footer beyond three pixels and only restores it at the top', () =>
   const main = document.querySelector('main')!;
   const reading = main.querySelector<HTMLElement>('[data-panel-scroll]')!;
   const footer = document.querySelector('footer')!;
+  const shell = main.parentElement!;
   const detach = attachScrollHeader(main, document.querySelector('nav')!);
   function scroll(scroller: HTMLElement, top: number) {
     scroller.scrollTop = top;
@@ -74,14 +75,43 @@ it('hides the footer beyond three pixels and only restores it at the top', () =>
   expect(footer).not.toHaveAttribute('inert');
   scroll(main, 4);
   expect(footer).toHaveAttribute('inert');
+  expect(shell).toHaveAttribute('data-footer-scroll-transition');
   scroll(main, 2);
   expect(footer).toHaveAttribute('inert');
   scroll(main, 0);
   expect(footer).not.toHaveAttribute('inert');
   scroll(reading, 4);
   expect(footer).toHaveAttribute('inert');
+  expect(shell).toHaveAttribute('data-footer-scroll-transition');
   scroll(reading, 0);
   expect(footer).not.toHaveAttribute('inert');
+  detach();
+});
+
+it('settles the footer as part of programmatic restoration, even in the scroll threshold band', () => {
+  document.body.innerHTML = '<section><nav></nav><main></main><footer class="panel-shell__footer"></footer></section>';
+  const main = document.querySelector('main')!;
+  const shell = main.parentElement!;
+  const detach = attachScrollHeader(main, document.querySelector('nav')!);
+  main.scrollTop = 4;
+  main.dispatchEvent(new Event('scroll'));
+  expect(shell).toHaveAttribute('data-footer-scroll-transition');
+
+  syncScrollHeader(main, 2);
+  expect(shell).toHaveAttribute('data-footer-hidden');
+  expect(shell).not.toHaveAttribute('data-footer-scroll-transition');
+  syncScrollHeader(main, 0);
+  expect(shell).not.toHaveAttribute('data-footer-hidden');
+  expect(shell).not.toHaveAttribute('data-footer-scroll-transition');
+  syncScrollHeader(main, 2, { footerHidden: true });
+  expect(shell).toHaveAttribute('data-footer-hidden');
+  expect(shell).not.toHaveAttribute('data-footer-scroll-transition');
+  syncScrollHeader(main, 2, { footerHidden: false });
+  expect(shell).not.toHaveAttribute('data-footer-hidden');
+  syncScrollHeader(main, 4, { footerHidden: false });
+  expect(shell).toHaveAttribute('data-footer-hidden');
+  syncScrollHeader(main, 0, { footerHidden: true });
+  expect(shell).not.toHaveAttribute('data-footer-hidden');
   detach();
 });
 
@@ -101,6 +131,7 @@ it('keeps the footer hidden when the panel reattaches with a restored nested rea
   expect(main.scrollTop).toBe(0);
   expect(reading.scrollTop).toBe(300);
   expect(main.parentElement).toHaveAttribute('data-footer-hidden');
+  expect(main.parentElement).not.toHaveAttribute('data-footer-scroll-transition');
   expect(footer).toHaveAttribute('inert');
   expect(main.parentElement).not.toHaveAttribute('data-header-glass');
   expect(main).not.toHaveAttribute('data-back-to-top-clearance');

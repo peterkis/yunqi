@@ -11,6 +11,46 @@ async function compareBirth(page, date = '1990-05-12') {
   await expect(page.getByRole('region', { name: '出生与当前运气对照结果', exact: true })).toBeVisible();
 }
 
+async function watchPassageArrival(page, targetKey) {
+  await page.evaluate(targetKey => {
+    const panel = document.getElementById('yunqi-panel');
+    const main = panel.querySelector(':scope > main');
+    const footer = panel.querySelector(':scope > footer');
+    const grip = panel.querySelector(':scope > .panel-height-grip');
+    function measure() {
+      const reader = main.querySelector('.birth-classics__readings');
+      const heading = reader?.querySelector('h3[tabindex="-1"]');
+      if (!heading) return null;
+      const currentReadings = reader.querySelector('.birth-current-readings');
+      return {
+        key: history.state?.key,
+        scrollTop: reader.scrollTop,
+        scrollLimit: reader.scrollHeight - reader.clientHeight,
+        readerHeight: reader.clientHeight,
+        footerSpace: panel.clientHeight - main.offsetTop - main.offsetHeight - (grip?.offsetHeight ?? 0),
+        footerHidden: footer.hasAttribute('inert'),
+        currentReadingsOpen: currentReadings.open,
+        openQuotes: reader.querySelectorAll('.classics-card__details[open]').length,
+        focused: heading === document.activeElement,
+        headingTop: heading.getBoundingClientRect().top - reader.getBoundingClientRect().top,
+      };
+    }
+    const first = new Promise(resolve => {
+      function sample() {
+        const reader = main.querySelector('.birth-classics__readings');
+        if ((targetKey === undefined || history.state?.key === targetKey) &&
+            reader?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+          const frame = measure();
+          if (frame) return resolve(frame);
+        }
+        requestAnimationFrame(sample);
+      }
+      requestAnimationFrame(sample);
+    });
+    window.birthPassageLayout = { first, measure };
+  }, targetKey);
+}
+
 test('each birth classics history entry restores its own passage and reading scope', async ({ page, diagnostics, motionMode }, testInfo) => {
   await page.goto('/yunqi/birth');
   await compareBirth(page);
@@ -18,13 +58,26 @@ test('each birth classics history entry restores its own passage and reading sco
   const annual = page.getByRole('link', { name: /^读原文 · .* · 岁金太过$/ });
   const period = page.getByRole('link', { name: /^读原文 · .* · 二之气 · 少阴之政$/ });
   const reading = page.getByRole('region', { name: '先天原文与释义', exact: true });
+  const reader = page.getByRole('region', { name: '出生原文阅读区', exact: true });
   const annualHeading = reading.getByRole('heading', { name: '岁金太过', exact: true });
   const periodHeading = reading.getByRole('heading', { name: '少阴之政·子午之纪·二之气', exact: true });
   const visits = [];
-  const record = async name => {
+  const record = async (name, expectedLayout) => {
     await waitForAnimations(page);
-    visits.push({ name, ...await page.evaluate(() => ({ key: history.state?.key, focus: document.activeElement?.textContent?.trim(),
-      scope: document.querySelector('.birth-reading-nav [aria-pressed="true"]')?.textContent })) });
+    const visit = await page.evaluate(async check => ({
+      key: history.state?.key, focus: document.activeElement?.textContent?.trim(),
+      scope: document.querySelector('.birth-reading-nav [aria-pressed="true"]')?.textContent,
+      layout: check ? { first: await window.birthPassageLayout.first, settled: window.birthPassageLayout.measure() } : undefined,
+    }), expectedLayout !== undefined);
+    visits.push({ name, ...visit });
+    if (expectedLayout) {
+      expect(visit.layout.first).toMatchObject({ ...expectedLayout, focused: true });
+      expect(visit.layout.first).toEqual(visit.layout.settled);
+      if (expectedLayout.scrollTop === undefined) {
+        expect(visit.layout.first.scrollTop).toBeGreaterThan(3);
+        expect(Math.abs(visit.layout.first.headingTop)).toBeLessThanOrEqual(1);
+      }
+    }
     expectNoPersonalDataInUrl(page, motionMode);
   };
   try {
@@ -32,18 +85,29 @@ test('each birth classics history entry restores its own passage and reading sco
     await expect(annualHeading).toBeFocused();
     await expect(reading.getByRole('button', { name: '全年', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await record('A');
+    const readTop = () => reader.evaluate(node => node.scrollTop);
+    expect(await readTop()).toBeGreaterThan(3);
+    await page.keyboard.press('Control+Home');
+    await expect.poll(readTop).toBe(0);
+    await expect(page.locator('#yunqi-panel > footer')).not.toHaveAttribute('inert');
     await page.getByRole('button', { name: '返回', exact: true }).click();
     await expect(annual).toBeFocused();
     await record('new parent');
+    await watchPassageArrival(page);
     await period.click();
     await expect(periodHeading).toBeFocused();
-    await record('B');
+    await record('B', { footerSpace: 0, footerHidden: true });
+    const bTop = await readTop() - 12;
+    await reader.hover();
+    await page.mouse.wheel(0, -12);
+    await expect.poll(readTop).toBe(bTop);
 
     await page.goBack();
     await expect(period).toBeFocused();
+    await watchPassageArrival(page);
     await page.goBack();
     await expect(reading).toBeVisible();
-    await record('back to A');
+    await record('back to A', { scrollTop: 0, footerSpace: 36, footerHidden: false });
     expect(visits.at(-1).key).toBe(visits[0].key);
     await expect(reading.getByRole('button', { name: '全年', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(annualHeading).toBeFocused();
@@ -56,10 +120,11 @@ test('each birth classics history entry restores its own passage and reading sco
     await expect(period).toBeFocused();
     await record('forward to second parent');
     expect(visits.at(-1).key).toBe(visits[1].key);
+    await watchPassageArrival(page);
     await page.goForward();
     await expect(periodHeading).toBeFocused();
     await expect(reading.getByRole('button', { name: '出生阶段', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await record('forward to B');
+    await record('forward to B', { scrollTop: bTop, footerSpace: 0, footerHidden: true });
     expect(visits.at(-1).key).toBe(visits[2].key);
     expect(diagnostics.requests.filter(request => request.url.endsWith('/learning/birth-comparison'))).toHaveLength(1);
     expect(await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } }))).toEqual(storage);
@@ -67,6 +132,96 @@ test('each birth classics history entry restores its own passage and reading sco
   } finally {
     await testInfo.attach('birth-reading-history', { body: JSON.stringify(visits, null, 2), contentType: 'application/json' });
   }
+});
+
+test('returning to the bottom of birth classics preserves the position behind return-to-top', async ({ page }, testInfo) => {
+  await page.goto('/yunqi/birth');
+  await compareBirth(page, '2024-01-20');
+  const excerpt = page.locator('.birth-excerpts .birth-passage-link').last();
+  await excerpt.click();
+  const reader = page.getByRole('region', { name: '出生原文阅读区', exact: true });
+  await expect(reader).toHaveAttribute('data-back-to-top-clearance', '');
+  await waitForAnimations(page);
+  await page.keyboard.press('End');
+  const position = () => reader.evaluate(node => ({ top: node.scrollTop, limit: node.scrollHeight - node.clientHeight }));
+  await expect.poll(async () => {
+    const { top, limit } = await position();
+    return top === limit && top > 240;
+  }).toBe(true);
+  const before = await position();
+
+  await page.goBack();
+  await expect(excerpt).toBeFocused();
+  await watchPassageArrival(page);
+  await page.goForward();
+  await expect(reader).toBeVisible();
+  const first = await page.evaluate(() => window.birthPassageLayout.first);
+  await waitForAnimations(page);
+  const after = await position();
+  await testInfo.attach('bottom-reading-restoration', {
+    body: JSON.stringify({ before, first, after }), contentType: 'application/json',
+  });
+  expect(first.scrollTop).toBe(before.top);
+  expect(first.footerSpace).toBe(0);
+  expect(after).toEqual(before);
+});
+
+test('birth classics restores expanded readings and their scroll range on the first history frame', async ({ page }, testInfo) => {
+  await page.goto('/yunqi/birth');
+  await compareBirth(page, '2024-01-20');
+  const excerpt = page.locator('.birth-excerpts .birth-passage-link').last();
+  await excerpt.click();
+  const reader = page.getByRole('region', { name: '出生原文阅读区', exact: true });
+  const currentReadings = reader.locator('.birth-current-readings');
+  const summary = currentReadings.locator(':scope > summary');
+  const scrollLimit = () => reader.evaluate(node => node.scrollHeight - node.clientHeight);
+  await waitForAnimations(page);
+  const collapsedLimit = await scrollLimit();
+  const expandedKey = await page.evaluate(() => history.state.key);
+
+  await summary.press('Enter');
+  await expect(currentReadings).toHaveJSProperty('open', true);
+  const fullQuote = currentReadings.locator('.classics-card__details').last();
+  await fullQuote.locator('summary').click();
+  await expect(fullQuote).toHaveJSProperty('open', true);
+  // Native details transitions can run on a UA slot outside getAnimations().
+  await expect.poll(() => fullQuote.evaluate(node => getComputedStyle(node, '::details-content').opacity)).toBe('1');
+  await waitForAnimations(page);
+  await page.keyboard.press('End');
+  await expect.poll(() => reader.evaluate(node => node.scrollTop === node.scrollHeight - node.clientHeight)).toBe(true);
+  const expandedTop = await reader.evaluate(node => node.scrollTop);
+  expect(expandedTop).toBeGreaterThan(collapsedLimit);
+
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(excerpt).toBeFocused();
+  await excerpt.click();
+  await expect(currentReadings).toHaveJSProperty('open', false);
+  const freshKey = await page.evaluate(() => history.state.key);
+  expect(freshKey).not.toBe(expandedKey);
+  const freshTop = await reader.evaluate(node => node.scrollTop);
+  await page.goBack();
+  await expect(excerpt).toBeFocused();
+
+  async function arrival(key, move, expected) {
+    await watchPassageArrival(page, key);
+    await move();
+    const first = await page.evaluate(() => window.birthPassageLayout.first);
+    await waitForAnimations(page);
+    const settled = await page.evaluate(() => window.birthPassageLayout.measure());
+    await testInfo.attach(`birth-disclosure-${key}`, {
+      body: JSON.stringify({ collapsedLimit, expected, first, settled }, null, 2), contentType: 'application/json',
+    });
+    expect(first).toMatchObject({ key, footerSpace: 0, footerHidden: true, ...expected });
+    expect(settled).toEqual(first);
+  }
+  await arrival(expandedKey, () => page.goBack(), {
+    scrollTop: expandedTop, scrollLimit: expandedTop, currentReadingsOpen: true, openQuotes: 1,
+  });
+  await page.goForward();
+  await expect(excerpt).toBeFocused();
+  await arrival(freshKey, () => page.goForward(), {
+    scrollTop: freshTop, scrollLimit: collapsedLimit, currentReadingsOpen: false, openQuotes: 0,
+  });
 });
 
 for (const action of ['clear', 'replace']) {
