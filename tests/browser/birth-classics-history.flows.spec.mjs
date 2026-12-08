@@ -11,8 +11,8 @@ async function compareBirth(page, date = '1990-05-12') {
   await expect(page.getByRole('region', { name: '出生与当前运气对照结果', exact: true })).toBeVisible();
 }
 
-async function watchPassageArrival(page) {
-  await page.evaluate(() => {
+async function watchPassageArrival(page, targetKey) {
+  await page.evaluate(targetKey => {
     const panel = document.getElementById('yunqi-panel');
     const main = panel.querySelector(':scope > main');
     const footer = panel.querySelector(':scope > footer');
@@ -21,25 +21,34 @@ async function watchPassageArrival(page) {
       const reader = main.querySelector('.birth-classics__readings');
       const heading = reader?.querySelector('h3[tabindex="-1"]');
       if (!heading) return null;
+      const currentReadings = reader.querySelector('.birth-current-readings');
       return {
+        key: history.state?.key,
         scrollTop: reader.scrollTop,
+        scrollLimit: reader.scrollHeight - reader.clientHeight,
         readerHeight: reader.clientHeight,
         footerSpace: panel.clientHeight - main.offsetTop - main.offsetHeight - (grip?.offsetHeight ?? 0),
         footerHidden: footer.hasAttribute('inert'),
+        currentReadingsOpen: currentReadings.open,
+        openQuotes: reader.querySelectorAll('.classics-card__details[open]').length,
         focused: heading === document.activeElement,
         headingTop: heading.getBoundingClientRect().top - reader.getBoundingClientRect().top,
       };
     }
     const first = new Promise(resolve => {
       function sample() {
-        const frame = measure();
-        if (frame) resolve(frame);
-        else requestAnimationFrame(sample);
+        const reader = main.querySelector('.birth-classics__readings');
+        if ((targetKey === undefined || history.state?.key === targetKey) &&
+            reader?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+          const frame = measure();
+          if (frame) return resolve(frame);
+        }
+        requestAnimationFrame(sample);
       }
       requestAnimationFrame(sample);
     });
     window.birthPassageLayout = { first, measure };
-  });
+  }, targetKey);
 }
 
 test('each birth classics history entry restores its own passage and reading scope', async ({ page, diagnostics, motionMode }, testInfo) => {
@@ -155,6 +164,64 @@ test('returning to the bottom of birth classics preserves the position behind re
   expect(first.scrollTop).toBe(before.top);
   expect(first.footerSpace).toBe(0);
   expect(after).toEqual(before);
+});
+
+test('birth classics restores expanded readings and their scroll range on the first history frame', async ({ page }, testInfo) => {
+  await page.goto('/yunqi/birth');
+  await compareBirth(page, '2024-01-20');
+  const excerpt = page.locator('.birth-excerpts .birth-passage-link').last();
+  await excerpt.click();
+  const reader = page.getByRole('region', { name: '出生原文阅读区', exact: true });
+  const currentReadings = reader.locator('.birth-current-readings');
+  const summary = currentReadings.locator(':scope > summary');
+  const scrollLimit = () => reader.evaluate(node => node.scrollHeight - node.clientHeight);
+  await waitForAnimations(page);
+  const collapsedLimit = await scrollLimit();
+  const expandedKey = await page.evaluate(() => history.state.key);
+
+  await summary.press('Enter');
+  await expect(currentReadings).toHaveJSProperty('open', true);
+  const fullQuote = currentReadings.locator('.classics-card__details').last();
+  await fullQuote.locator('summary').click();
+  await expect(fullQuote).toHaveJSProperty('open', true);
+  // Native details transitions can run on a UA slot outside getAnimations().
+  await expect.poll(() => fullQuote.evaluate(node => getComputedStyle(node, '::details-content').opacity)).toBe('1');
+  await waitForAnimations(page);
+  await page.keyboard.press('End');
+  await expect.poll(() => reader.evaluate(node => node.scrollTop === node.scrollHeight - node.clientHeight)).toBe(true);
+  const expandedTop = await reader.evaluate(node => node.scrollTop);
+  expect(expandedTop).toBeGreaterThan(collapsedLimit);
+
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(excerpt).toBeFocused();
+  await excerpt.click();
+  await expect(currentReadings).toHaveJSProperty('open', false);
+  const freshKey = await page.evaluate(() => history.state.key);
+  expect(freshKey).not.toBe(expandedKey);
+  const freshTop = await reader.evaluate(node => node.scrollTop);
+  await page.goBack();
+  await expect(excerpt).toBeFocused();
+
+  async function arrival(key, move, expected) {
+    await watchPassageArrival(page, key);
+    await move();
+    const first = await page.evaluate(() => window.birthPassageLayout.first);
+    await waitForAnimations(page);
+    const settled = await page.evaluate(() => window.birthPassageLayout.measure());
+    await testInfo.attach(`birth-disclosure-${key}`, {
+      body: JSON.stringify({ collapsedLimit, expected, first, settled }, null, 2), contentType: 'application/json',
+    });
+    expect(first).toMatchObject({ key, footerSpace: 0, footerHidden: true, ...expected });
+    expect(settled).toEqual(first);
+  }
+  await arrival(expandedKey, () => page.goBack(), {
+    scrollTop: expandedTop, scrollLimit: expandedTop, currentReadingsOpen: true, openQuotes: 1,
+  });
+  await page.goForward();
+  await expect(excerpt).toBeFocused();
+  await arrival(freshKey, () => page.goForward(), {
+    scrollTop: freshTop, scrollLimit: collapsedLimit, currentReadingsOpen: false, openQuotes: 0,
+  });
 });
 
 for (const action of ['clear', 'replace']) {

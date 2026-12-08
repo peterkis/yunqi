@@ -256,13 +256,38 @@ test('a nearly fitting page retains scroll travel when :has() is unavailable', a
   await expect.poll(range).toBe(nearFit);
 });
 
-test('browser history restores the footer state of each visit at the same shallow offset', async ({ page }) => {
+test('browser history restores the footer state of each visit at the same shallow offset', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 400, height: 640 });
   await loadCurrent(page);
   const main = page.getByRole('main');
   const footer = page.locator('#yunqi-panel > footer');
   const constitution = page.getByRole('link', { name: '体质量表', exact: true });
   const current = page.getByRole('link', { name: '当下运气', exact: true });
+  await main.evaluate(element => {
+    const panel = element.parentElement;
+    const footer = panel.querySelector(':scope > footer');
+    const grip = panel.querySelector(':scope > .panel-height-grip');
+    function measure() {
+      return {
+        key: history.state?.key,
+        scrollTop: element.scrollTop,
+        footerHidden: footer.hasAttribute('inert'),
+        footerSpace: panel.clientHeight - element.offsetTop - element.offsetHeight - (grip?.offsetHeight ?? 0),
+      };
+    }
+    function watch(targetKey) {
+      window.currentFooterArrival = new Promise(resolve => {
+        function sample() {
+          if (history.state?.key === targetKey && panel.dataset.route === '/yunqi/current' &&
+              element.querySelector('.current-yunqi-page')?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+            resolve(measure());
+          } else requestAnimationFrame(sample);
+        }
+        requestAnimationFrame(sample);
+      });
+    }
+    window.currentFooterHistory = { measure, watch };
+  });
   async function setTop(top) {
     await main.evaluate((element, value) => { element.scrollTop = value; }, top);
     await expect.poll(() => main.evaluate(element => element.scrollTop)).toBe(top);
@@ -273,16 +298,25 @@ test('browser history restores the footer state of each visit at the same shallo
     else await expect(footer).not.toHaveAttribute('inert');
     await expect.poll(() => spaceBelowMain(main)).toBe(hidden ? 0 : 36);
   }
+  async function expectArrival(navigate, departure) {
+    await page.evaluate(key => window.currentFooterHistory.watch(key), departure.key);
+    await navigate();
+    const first = await page.evaluate(() => window.currentFooterArrival);
+    await testInfo.attach('shallow-history-first-frame', {
+      body: JSON.stringify({ departure, first }), contentType: 'application/json',
+    });
+    expect(first, 'The first visible frame matches the footer geometry saved for this visit').toEqual(departure);
+    await expectReading(departure.footerHidden);
+  }
   await setTop(4);
   await expect(footer).toHaveAttribute('inert', '');
   await setTop(2);
   await expectReading(true);
+  const hiddenVisit = await page.evaluate(() => window.currentFooterHistory.measure());
   await constitution.click();
   await expect(page).toHaveURL(/\/yunqi\/constitution/);
   await expect(footer).not.toHaveAttribute('inert');
-  await page.goBack();
-  await expect(page).toHaveURL(/\/yunqi\/current/);
-  await expectReading(true);
+  await expectArrival(() => page.goBack(), hiddenVisit);
 
   // A second visit reaches the same offset while its footer is visible.
   await page.goForward();
@@ -293,14 +327,14 @@ test('browser history restores the footer state of each visit at the same shallo
   await expect(footer).not.toHaveAttribute('inert');
   await setTop(2);
   await expectReading(false);
+  const visibleVisit = await page.evaluate(() => window.currentFooterHistory.measure());
+  expect(visibleVisit.key).not.toBe(hiddenVisit.key);
   await page.goBack();
   await expect(page).toHaveURL(/\/yunqi\/constitution/);
-  await page.goBack();
-  await expectReading(true);
+  await expectArrival(() => page.goBack(), hiddenVisit);
   await page.goForward();
   await expect(page).toHaveURL(/\/yunqi\/constitution/);
-  await page.goForward();
-  await expectReading(false);
+  await expectArrival(() => page.goForward(), visibleVisit);
 });
 
 test('idle scrollbars lighten in both themes and defer to high contrast', async ({ page }) => {

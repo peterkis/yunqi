@@ -16,14 +16,13 @@ import type { useBirthComparison } from '../hooks/useBirthComparison';
 import { RelationReadingSummary } from '../../components/RelationReadingSummary';
 import { BirthRelationOverview } from './BirthRelationOverview';
 import { BirthComparisonTable } from './BirthComparisonTable';
-import { BIRTH_NOTICE, BirthClassicsView, type BirthPassageAnchor } from './BirthClassicsView';
-import type { ReadingScrollPosition } from '../../../../lib/scroll-header';
+import { BIRTH_NOTICE, BirthClassicsView, type BirthPassageAnchor, type BirthReadingPosition } from './BirthClassicsView';
 
 interface BirthReadingVisit {
   readonly anchor?: BirthPassageAnchor;
   readonly scope?: BirthPassageAnchor['scope'];
   readonly opener?: WeakRef<HTMLAnchorElement>;
-  readonly position?: ReadingScrollPosition;
+  readonly position?: BirthReadingPosition;
 }
 
 export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDiscardAssessment }: {
@@ -59,7 +58,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
   // belongs to an invalidated session and starts with the default reading scope.
   const readingVisit = readingVisits.current.get(location.key) ??
     (navigationType === 'PUSH' ? pendingReadingVisit.current : undefined);
-  const saveReadingPosition = useCallback((position: ReadingScrollPosition) => {
+  const saveReadingPosition = useCallback((position: BirthReadingPosition) => {
     const visit = readingVisits.current.get(location.key);
     if (visit) readingVisits.current.set(location.key, { ...visit, position });
   }, [location.key]);

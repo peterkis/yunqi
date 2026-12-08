@@ -3,7 +3,7 @@ import { useSegmentIndicator } from '../../../../components/design/useSegmentInd
 import { YunQiTimeDisplay } from '../../../../components/time/YunQiTimeDisplay';
 import { PANEL_BEFORE_LEAVE_EVENT, restoreReadingScroll, syncScrollHeader, type ReadingScrollPosition } from '../../../../lib/scroll-header';
 import { ClassicsReadingCard, ClassicsReadingNotice } from '../../components/ClassicsReadingCard';
-import type { BirthPageViewModel, BirthReadingViewModel } from '../presentation/map-birth-view';
+import type { BirthPageViewModel } from '../presentation/map-birth-view';
 
 export const BIRTH_NOTICE = '出生时令结构不等于体质，原文病候是文献线索而非发病预测。请与体质量表、四诊互参。';
 
@@ -13,8 +13,8 @@ export interface BirthPassageAnchor {
   readonly scope: 'annual' | 'period';
 }
 
-function Reading({ value }: { readonly value: BirthReadingViewModel }) {
-  return <ClassicsReadingCard reading={value.card} />;
+export interface BirthReadingPosition extends ReadingScrollPosition {
+  readonly openDisclosures: readonly string[];
 }
 
 /** Shared reading cards and compact range navigation follow prototype board ②.
@@ -23,11 +23,17 @@ export function BirthClassicsView({ viewModel, anchor, initialScope, initialPosi
   readonly viewModel: BirthPageViewModel;
   readonly anchor?: BirthPassageAnchor;
   readonly initialScope?: BirthPassageAnchor['scope'];
-  readonly initialPosition?: ReadingScrollPosition;
+  readonly initialPosition?: BirthReadingPosition;
   readonly onScopeChange?: (scope: BirthPassageAnchor['scope']) => void;
-  readonly onSavePosition: (position: ReadingScrollPosition) => void;
+  readonly onSavePosition: (position: BirthReadingPosition) => void;
 }) {
   const [scope, setScope] = useState(initialScope ?? anchor?.scope ?? (viewModel.comparison.birthPrecision === 'year' ? 'annual' : 'period'));
+  // Mount disclosures at their saved size before applying the reading offset.
+  const openDisclosures = initialPosition?.openDisclosures ?? [];
+  function fullQuoteDisclosure(key: string) {
+    return { key, open: openDisclosures.includes(key) };
+  }
+
   function changeScope(next: BirthPassageAnchor['scope']) {
     setScope(next);
     onScopeChange?.(next);
@@ -42,6 +48,8 @@ export function BirthClassicsView({ viewModel, anchor, initialScope, initialPosi
     const savePosition = () => onSavePosition({
       scrollTop: reader.scrollTop,
       footerHidden: main?.parentElement?.hasAttribute('data-footer-hidden') ?? false,
+      openDisclosures: Array.from(reader.querySelectorAll('details[open][data-reading-disclosure]'),
+        details => details.getAttribute('data-reading-disclosure')!),
     });
     // Let the shell publish the destination layout and default focus first.
     queueMicrotask(() => {
@@ -78,14 +86,16 @@ export function BirthClassicsView({ viewModel, anchor, initialScope, initialPosi
           <h3 className="birth-label">{candidate.label}</h3>
           {viewModel.comparison.birthPrecision !== 'time' ? <p className="birth-note">可能出生区间（起点包含，终点不包含）：<YunQiTimeDisplay value={candidate.from} variant="compact" /> 至 <YunQiTimeDisplay value={candidate.until} variant="compact" /></p> : null}
           {readings.map(passage => <ClassicsReadingCard key={passage.id} reading={passage.card}
+            fullQuoteDisclosure={fullQuoteDisclosure(`${scope}:${index}:${passage.id}`)}
             headingRef={anchor?.candidate === index && anchor.scope === scope && anchor.passage === passage.id ? selectedPassage : undefined} />)}
           {readings.length === 0 ? <p className="birth-note">此范围暂未收录已核对原文。</p> : null}
         </section>;
       })}
-      <details className="birth-current-readings">
+      <details className="birth-current-readings" data-reading-disclosure="current" open={openDisclosures.includes('current')}>
         <summary>对照时的当下原文</summary>
         <p className="birth-note">以下原文属于本次响应的当下快照，与出生原文分开阅读。</p>
-        {viewModel.currentReadings.map((passage) => <Reading key={passage.id} value={passage} />)}
+        {viewModel.currentReadings.map(passage => <ClassicsReadingCard key={passage.id} reading={passage.card}
+          fullQuoteDisclosure={fullQuoteDisclosure(`current:${passage.id}`)} />)}
       </details>
       <ClassicsReadingNotice>{BIRTH_NOTICE}</ClassicsReadingNotice>
       </div>
