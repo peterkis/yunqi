@@ -1,9 +1,11 @@
 const FOOTER_HIDE_SCROLL_PX = 3;
 export const BACK_TO_TOP_REVEAL_PX = 240;
 
-function syncScrollFooter(main: HTMLElement, scrollTop: number) {
+function syncScrollFooter(main: HTMLElement, scrollTop: number, animate: boolean) {
   const shell = main.parentElement;
   if (!shell) return;
+  // A restored view needs its final scrollport even if a footer transition was in progress.
+  if (!animate) shell.removeAttribute('data-footer-scroll-transition');
   // The outer scrollport can stay at the top while a visible reader keeps its
   // position across collapse or navigation. Hidden retained readers do not count.
   for (const reader of main.querySelectorAll<HTMLElement>('[data-panel-scroll]')) {
@@ -12,15 +14,16 @@ function syncScrollFooter(main: HTMLElement, scrollTop: number) {
   if (scrollTop > 0 && scrollTop <= FOOTER_HIDE_SCROLL_PX) return;
   const hidden = scrollTop > FOOTER_HIDE_SCROLL_PX;
   if (shell.hasAttribute('data-footer-hidden') === hidden) return;
+  shell.toggleAttribute('data-footer-scroll-transition', animate);
   shell.toggleAttribute('data-footer-hidden', hidden);
   shell.querySelector(':scope > .panel-shell__footer')?.toggleAttribute('inert', hidden);
 }
 
 // A restored position must select the glass layout before the browser captures
 // the new scrollport. Its native scroll event can arrive one frame later.
-export function syncScrollHeader(main: HTMLElement, scrollTop = main.scrollTop) {
+export function syncScrollHeader(main: HTMLElement, scrollTop = main.scrollTop, animateFooter = false) {
   main.parentElement?.toggleAttribute('data-header-glass', scrollTop > 0);
-  syncScrollFooter(main, scrollTop);
+  syncScrollFooter(main, scrollTop, animateFooter);
   // Apply the reading clearance before history assigns a saved scroll offset.
   main.toggleAttribute('data-back-to-top-clearance', scrollTop > BACK_TO_TOP_REVEAL_PX);
 }
@@ -55,11 +58,11 @@ export function attachScrollHeader(main: HTMLElement, navigation: HTMLElement) {
     shell.style.setProperty('--panel-scrollbar-gutter', gutter > 0 ? gutter + 'px' : '');
     shell.style.setProperty('--panel-content-bottom-space', `${Math.max(0, shell.offsetHeight - main.offsetTop - main.offsetHeight)}px`);
   }
-  function onScroll(event?: Event) {
-    const scroller = event?.target;
-    if (!scroller || scroller === main) syncScrollHeader(main);
+  function onScroll(event: Event) {
+    const scroller = event.target;
+    if (scroller === main) syncScrollHeader(main, main.scrollTop, true);
     else if (scroller instanceof HTMLElement && scroller.matches('[data-panel-scroll]') && !scroller.closest('[hidden]')) {
-      syncScrollFooter(main, Math.max(main.scrollTop, scroller.scrollTop));
+      syncScrollFooter(main, Math.max(main.scrollTop, scroller.scrollTop), true);
     }
   }
   const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : undefined;
@@ -73,7 +76,7 @@ export function attachScrollHeader(main: HTMLElement, navigation: HTMLElement) {
     window.addEventListener('resize', measure);
   }
   measure();
-  onScroll();
+  syncScrollHeader(main);
   main.addEventListener('scroll', onScroll, { capture: true, passive: true });
   main.addEventListener('pointerdown', pressScrollbar, { capture: true, passive: true });
   document.addEventListener('pointerup', releaseScrollbar, true);
@@ -90,6 +93,7 @@ export function attachScrollHeader(main: HTMLElement, navigation: HTMLElement) {
     window.removeEventListener('blur', clearScrollbar);
     clearScrollbar();
     shell.removeAttribute('data-header-glass');
+    shell.removeAttribute('data-footer-scroll-transition');
     shell.style.removeProperty('--panel-navigation-height');
     shell.style.removeProperty('--panel-scrollbar-gutter');
     shell.style.removeProperty('--panel-content-bottom-space');

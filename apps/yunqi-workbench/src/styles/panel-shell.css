@@ -162,7 +162,10 @@
 .panel-shell[data-tabs-hidden] .panel-shell__tabs { pointer-events: none; }
 /* The OS setting applies to the scrolling chrome even in Standard mode.
    The Off preset stays immediate. */
-.panel-shell { --panel-scroll-timing: 300ms cubic-bezier(0.2, 0.7, 0.3, 1); }
+.panel-shell {
+  --panel-scroll-duration: 300ms;
+  --panel-scroll-timing: var(--panel-scroll-duration) cubic-bezier(0.2, 0.7, 0.3, 1);
+}
 [data-motion="full"] .panel-shell { --panel-scroll-effect: slide; }
 [data-motion="reduced"] .panel-shell { --panel-scroll-effect: fade; }
 @media (prefers-reduced-motion: reduce) {
@@ -203,16 +206,24 @@
 /* A wheel reaching the edge of a reading pane stays inside that pane. */
 [data-panel-scroll] { position: relative; overscroll-behavior-y: contain; }
 
-/* Keep one pixel of return travel if the expanded scrollport otherwise fits
-   all its content. A layout clamp must not trigger the top-of-page reveal. */
-.panel-shell[data-footer-hidden] :is(.panel-shell__content, [data-panel-scroll])::after {
+/* Keep one pixel of travel in the reading scroller while the footer is out.
+   Hold it through re-entry so a classic scrollbar keeps its width. */
+.panel-shell :is(.panel-shell__content:not(:has([data-panel-scroll])), [data-panel-scroll]):not([data-back-to-top-clearance])::after {
   content: '';
   position: absolute;
   inset-block-start: 100%;
   inset-inline-start: 0;
-  block-size: var(--panel-hairline);
+  block-size: var(--footer-scroll-travel, 0px);
   inline-size: var(--panel-hairline);
   pointer-events: none;
+  transition: var(--footer-scroll-travel-transition, none);
+}
+.panel-shell[data-footer-hidden] {
+  --footer-scroll-travel: var(--panel-hairline);
+  --footer-scroll-travel-step: step-start;
+}
+:is([data-motion="full"], [data-motion="reduced"]) .panel-shell[data-footer-scroll-transition] {
+  --footer-scroll-travel-transition: block-size var(--panel-scroll-duration) var(--footer-scroll-travel-step, step-end);
 }
 
 .panel-shell__footer {
@@ -221,7 +232,9 @@
   align-items: center;
   gap: var(--space-2);
   height: var(--footer-height);
+  margin-block-start: 0;
   padding-inline: var(--space-4);
+  clip-path: var(--footer-clip, none);
   color: var(--ink-tertiary);
   font-size: var(--ts-small);
   line-height: var(--type-meta-line);
@@ -232,21 +245,28 @@
   margin-block-start: calc(-1 * var(--footer-height));
   transform: var(--footer-hidden-transform, translateY(100%));
   opacity: var(--footer-hidden-opacity, 1);
+  clip-path: var(--footer-hidden-clip, none);
   pointer-events: none;
 }
-:is([data-motion="full"], [data-motion="reduced"]) .panel-shell__footer {
-  transition: var(--footer-transition-property, transform) var(--panel-scroll-timing);
+/* Keep the flex space and the footer's painted edge together, including on reversal. */
+:is([data-motion="full"], [data-motion="reduced"]) .panel-shell[data-footer-scroll-transition] > .panel-shell__footer {
+  transition: margin-block-start var(--panel-scroll-timing),
+    var(--footer-visual-transition, transform var(--panel-scroll-timing));
 }
 [data-motion="reduced"] .panel-shell {
   --footer-hidden-transform: none;
   --footer-hidden-opacity: 0;
-  --footer-transition-property: opacity;
+  --footer-clip: inset(0%);
+  --footer-hidden-clip: inset(100% 0 0);
+  --footer-visual-transition: opacity var(--panel-scroll-timing), clip-path var(--panel-scroll-timing);
 }
 @media (prefers-reduced-motion: reduce) {
   .panel-shell {
     --footer-hidden-transform: none;
     --footer-hidden-opacity: 0;
-    --footer-transition-property: opacity;
+    --footer-clip: inset(0%);
+    --footer-hidden-clip: inset(100% 0 0);
+    --footer-visual-transition: opacity var(--panel-scroll-timing), clip-path var(--panel-scroll-timing);
   }
 }
 

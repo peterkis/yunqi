@@ -118,8 +118,16 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
       return undefined;
     }
     function componentBudget(target, pseudo, properties, animationName) {
-      if (level !== 'off' && !pseudo && target?.matches?.('.panel-shell__tabs, .panel-shell__footer') && properties.length === 1 && properties[0] === 'opacity') {
+      if (level !== 'off' && !pseudo && target?.matches?.('.panel-shell__tabs') && properties.length === 1 && properties[0] === 'opacity') {
         return { duration: 300, end: 300 };
+      }
+      if (level !== 'off' && !animationName && properties.length && target?.closest?.('.panel-shell[data-footer-scroll-transition]')) {
+        const footerProperties = ['margin-block-start', 'marginTop', 'opacity', 'clip-path', 'clipPath'];
+        if (level === 'full') footerProperties.push('transform');
+        if (!pseudo && target.matches('.panel-shell > .panel-shell__footer') &&
+            properties.every(key => footerProperties.includes(key))) return { duration: 300, end: 300 };
+        if (pseudo === '::after' && target.matches(':is(.panel-shell__content:not(:has([data-panel-scroll])), [data-panel-scroll]):not([data-back-to-top-clearance])') &&
+            properties.length === 1 && ['block-size', 'height'].includes(properties[0])) return { duration: 300, end: 300 };
       }
       if (level === 'full' && !pseudo && target?.matches?.('[data-motion-picture]') && properties.length) {
         if (animationName === 'theme-circle-reveal'

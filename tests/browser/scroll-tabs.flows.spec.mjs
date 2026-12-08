@@ -1,4 +1,120 @@
 import { expect, loadCurrent, test, waitForAnimations } from './fixtures.mjs';
+import { fillBirthDate } from './birth-helpers.mjs';
+
+// The scrollbar tests need the native thumb even in headless Chromium.
+test.use({ launchOptions: { executablePath: process.env.YUNQI_BROWSER_EXECUTABLE, ignoreDefaultArgs: ['--hide-scrollbars'] } });
+
+function sampleFooterTransition(main, scrollTop, times, { finish = true } = {}) {
+  return main.evaluate((element, { scrollTop, times, finish }) => {
+    const shell = element.parentElement;
+    const footer = shell.querySelector(':scope > footer');
+    const overview = element.querySelector('.current-overview');
+    const actions = shell.querySelector(':scope > .panel-shell__actions');
+    const primary = actions?.querySelector('button');
+    function measure() {
+      const bounds = footer.getBoundingClientRect();
+      const style = getComputedStyle(footer);
+      const clipTopPercent = Number(/^inset\(([\d.]+)%/.exec(style.clipPath)?.[1] ?? 0);
+      const action = primary?.getBoundingClientRect();
+      return {
+        bottom: element.getBoundingClientRect().bottom,
+        width: element.clientWidth,
+        readingTop: overview ? overview.getBoundingClientRect().top + element.scrollTop : null,
+        footerTop: bounds.top + bounds.height * clipTopPercent / 100,
+        footerTextTop: bounds.top,
+        opacity: Number(style.opacity),
+        actionsBottom: actions?.getBoundingClientRect().bottom ?? null,
+        actionReceivesPointer: action ? primary.contains(document.elementFromPoint(action.x + action.width / 2, action.y + action.height / 2)) : null,
+      };
+    }
+
+    const before = measure();
+    return new Promise(resolve => {
+      const observer = new MutationObserver(() => {
+        observer.disconnect();
+        // Flush the new style before sampling the actual CSS transitions.
+        footer.getBoundingClientRect();
+        const transitions = footer.getAnimations();
+        for (const animation of transitions) animation.pause();
+        const frames = times.map(time => {
+          for (const animation of transitions) animation.currentTime = time;
+          return measure();
+        });
+        if (finish) {
+          for (const animation of transitions) animation.finish();
+        }
+        resolve({ before, frames });
+      });
+      observer.observe(shell, { attributes: true, attributeFilter: ['data-footer-hidden'] });
+      element.scrollTop = scrollTop;
+    });
+  }, { scrollTop, times, finish });
+}
+
+test('the footer meets the reading edge throughout return and reversal', async ({ page, motionMode }, testInfo) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await loadCurrent(page);
+  await page.evaluate(() => document.fonts.ready);
+  const main = page.getByRole('main');
+  const exit = await sampleFooterTransition(main, 4, [0, 80, 300]);
+  const entry = await sampleFooterTransition(main, 0, [0, 80, 300]);
+  const [start, middle, end] = entry.frames;
+  await testInfo.attach('footer-transition-geometry', { body: JSON.stringify({ exit, entry }), contentType: 'application/json' });
+
+  if (motionMode === 'off') {
+    expect(entry.frames).toEqual([end, end, end]);
+  } else {
+    expect(Math.abs(start.bottom - entry.before.bottom), 'The reading edge holds its position at the start of entry').toBeLessThanOrEqual(1);
+    expect(middle.bottom).toBeLessThan(start.bottom);
+    expect(middle.bottom).toBeGreaterThan(end.bottom);
+    expect(exit.frames[1].bottom).toBeGreaterThan(exit.frames[0].bottom);
+    expect(exit.frames[1].bottom).toBeLessThan(exit.frames[2].bottom);
+  }
+
+  const interrupted = await sampleFooterTransition(main, 4, [0, 80], { finish: false });
+  const reversed = await sampleFooterTransition(main, 0, [0, 40, 300]);
+  if (motionMode !== 'off') {
+    expect(Math.abs(interrupted.frames.at(-1).bottom - reversed.frames[0].bottom)).toBeLessThanOrEqual(1);
+  }
+  for (const frame of [...exit.frames, ...entry.frames, ...interrupted.frames, ...reversed.frames]) {
+    expect(Math.abs(frame.bottom - frame.footerTop)).toBeLessThanOrEqual(1);
+    expect(Math.abs(frame.readingTop - exit.before.readingTop)).toBeLessThanOrEqual(1);
+    expect(frame.width).toBe(exit.before.width);
+  }
+  expect(end.bottom).toBe(exit.before.bottom);
+  if (motionMode === 'reduced') {
+    expect(start.footerTextTop).toBe(end.footerTextTop);
+    expect(start.opacity).toBe(0);
+    expect(middle.opacity).toBeGreaterThan(0);
+    expect(middle.opacity).toBeLessThan(1);
+  }
+  expect(end.opacity).toBe(1);
+});
+
+test('the pinned assessment action stays above the returning footer and receives pointer input', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await page.goto('/yunqi/birth');
+  await fillBirthDate(page, '1990-05-12');
+  await page.getByRole('button', { name: '确认并对照', exact: true }).click();
+  const action = page.locator('.panel-shell__actions').getByRole('button', { name: '开始体质测评', exact: true });
+  await expect(action).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await waitForAnimations(page);
+
+  const main = page.getByRole('main');
+  const footer = page.locator('#yunqi-panel > footer');
+  await main.press('Control+Home');
+  await expect(footer).not.toHaveAttribute('inert');
+  await waitForAnimations(page);
+  await action.evaluate(element => element.focus({ preventScroll: true }));
+  const exit = await sampleFooterTransition(main, 4, [0, 80, 300]);
+  const entry = await sampleFooterTransition(main, 0, [0, 80, 300]);
+  for (const frame of [...exit.frames, ...entry.frames]) {
+    expect(Math.abs(frame.actionsBottom - frame.footerTop)).toBeLessThanOrEqual(1);
+    expect(frame.actionReceivesPointer).toBe(true);
+  }
+  await expect(action).toBeFocused();
+});
 
 test('scroll chrome has no hairline and the footer hides at four pixels until reaching the top', async ({ page, motionMode }) => {
   await page.setViewportSize({ width: 400, height: 640 });
@@ -23,9 +139,11 @@ test('scroll chrome has no hairline and the footer hides at four pixels until re
   await scrollTo(4);
   await expect(footer).toHaveAttribute('inert', '');
   if (motionMode !== 'off') {
-    await expect(footer).toHaveCSS('transition-property', motionMode === 'full' ? 'transform' : 'opacity');
-    await expect(footer).toHaveCSS('transition-duration', '0.3s');
-    await expect(footer).toHaveCSS('transition-timing-function', 'cubic-bezier(0.2, 0.7, 0.3, 1)');
+    const timing = 'cubic-bezier(0.2, 0.7, 0.3, 1)';
+    const properties = motionMode === 'full' ? ['margin-block-start', 'transform'] : ['margin-block-start', 'opacity', 'clip-path'];
+    await expect(footer).toHaveCSS('transition-property', properties.join(', '));
+    await expect(footer).toHaveCSS('transition-duration', properties.map(() => '0.3s').join(', '));
+    await expect(footer).toHaveCSS('transition-timing-function', properties.map(() => timing).join(', '));
   }
   await expect.poll(bottomSpace).toBeCloseTo(0, 0);
   if (motionMode === 'reduced') {
@@ -48,7 +166,7 @@ test('scroll chrome has no hairline and the footer hides at four pixels until re
   if (motionMode === 'full') {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await scrollTo(4);
-    await expect(footer).toHaveCSS('transition-property', 'opacity');
+    await expect(footer).toHaveCSS('transition-property', 'margin-block-start, opacity, clip-path');
     await expect(footer).toHaveCSS('transform', 'none');
     await expect(footer).toHaveCSS('opacity', '0');
     await expect.poll(bottomSpace).toBeCloseTo(0, 0);
@@ -75,7 +193,8 @@ test('a nearly fitting page keeps the footer hidden until the reader returns to 
   await expect.poll(() => main.evaluate(element =>
     element.parentElement.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom)).toBeCloseTo(0, 0);
 
-  await main.evaluate(element => { element.scrollTop = 0; });
+  const { before, frames } = await sampleFooterTransition(main, 0, [0, 40, 150, 300]);
+  for (const frame of frames) expect(frame.width).toBe(before.width);
   await expect(footer).not.toHaveAttribute('inert');
   await expect(footer).toBeInViewport({ ratio: 1 });
   await expect.poll(range).toBe(nearFit);
@@ -114,8 +233,7 @@ test('idle scrollbars lighten in both themes and defer to high contrast', async 
       const bounds = element.getBoundingClientRect();
       return gutter > 0 ? { x: bounds.right - gutter / 2, y: bounds.top + 18 } : null;
     });
-    // The default headless run hides native scrollbars. The visible-scrollbar
-    // launch also exercises real pointer input on the OS-drawn thumb.
+    // An overlay scrollbar has no fixed gutter to target.
     if (thumb) {
       await page.mouse.move(thumb.x, thumb.y);
       await page.mouse.down();
