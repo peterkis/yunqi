@@ -46,8 +46,8 @@ export function ClassicsReadingCard({ reading, headingRef, fullQuoteDisclosure }
   </article>;
 }
 
-export function ClassicsReadingNotice({ children = '原文为文献线索，非个体发病预测' }: { readonly children?: string }) {
-  return <p className="classics-reading-notice">
+export function ClassicsReadingNotice({ id, children = '原文为文献线索，非个体发病预测' }: { readonly id?: string; readonly children?: string }) {
+  return <p id={id} className="classics-reading-notice">
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       <circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" />
     </svg>

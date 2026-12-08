@@ -5,7 +5,7 @@ import { expectedMotionLevel, expectMotionDurations } from './motion-helpers.mjs
 
 const ANSWER_HOLD_MS = 300;
 
-test('edition watermark travels down-left to fill the card on hover according to the motion setting', async ({ page, motionMode }) => {
+test('edition glaze layers and glyph follow the mouse in reverse without moving the hit target', async ({ page, motionMode }) => {
   const editions = page.getByRole('radiogroup', { name: '量表所用性别' });
   async function checkHover(level) {
     await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', level);
@@ -14,53 +14,67 @@ test('edition watermark travels down-left to fill the card on hover according to
     // The questionnaire and current facts load independently; the loading row above the cards is transient.
     await expect(page.getByRole('complementary', { name: '本次测评对照背景' }).locator('.constitution-context-fact').first()).toBeVisible();
     for (const card of await cards.all()) {
-      const watermark = card.locator('.constitution-edition-art svg');
       await card.scrollIntoViewIfNeeded();
       await waitForAnimations(page);
       const measure = () => card.evaluate(node => {
         const cardBox = node.getBoundingClientRect();
-        const scroller = node.closest('main');
-        const viewport = scroller.getBoundingClientRect();
-        const title = node.querySelector('.constitution-edition-title').getBoundingClientRect();
-        const mark = node.querySelector('.constitution-edition-art svg').getBoundingClientRect();
+        const foreground = node.querySelector('.constitution-edition-foreground').getBoundingClientRect();
+        const translation = element => {
+          const transform = getComputedStyle(element).transform;
+          const matrix = new DOMMatrixReadOnly(transform === 'none' ? undefined : transform);
+          return [matrix.m41, matrix.m42];
+        };
         return {
-          card: { x: cardBox.x - viewport.x + scroller.scrollLeft, y: cardBox.y - viewport.y + scroller.scrollTop,
-            width: cardBox.width, height: cardBox.height },
-          title: { x: title.x - cardBox.x, y: title.y - cardBox.y, width: title.width, height: title.height },
-          mark: { cx: mark.x - cardBox.x + mark.width / 2, cy: mark.y - cardBox.y + mark.height / 2,
-            width: mark.width, height: mark.height },
+          card: cardBox.toJSON(),
+          foregroundY: foreground.y - cardBox.y,
+          layers: [...node.querySelectorAll('[data-depth]')].map(translation),
+          glyph: translation(node.querySelector('.constitution-edition-icon')),
         };
       });
-      await expect(watermark).toHaveCSS('transform', 'none');
       const before = await measure();
-      await card.hover();
-      await waitForAnimations(page);
-      const after = await measure();
+      expect(before.layers).toEqual([[0, 0], [0, 0], [0, 0]]);
+      const { x, y, width, height } = before.card;
+      const mouseX = Math.floor(x + width * .8);
+      const mouseY = Math.floor(y + height * .2);
+      await page.mouse.move(mouseX, mouseY);
       if (level === 'full') {
-        await expect(watermark).toHaveCSS('transition-property', 'transform');
-        await expect(watermark).toHaveCSS('transition-duration', '0.32s');
-        expect(after.mark.cx - before.mark.cx).toBeLessThan(-before.card.width / 4);
-        expect(after.mark.cy - before.mark.cy).toBeGreaterThan(before.card.height * .18);
-        // Measure the visible glyph paths, excluding the empty SVG viewBox margins.
-        const coverage = await watermark.evaluate(svg => {
-          const clip = svg.parentElement.getBoundingClientRect();
-          const ink = [...svg.children].map(path => path.getBoundingClientRect());
-          const left = Math.max(clip.left, Math.min(...ink.map(r => r.left)));
-          const right = Math.min(clip.right, Math.max(...ink.map(r => r.right)));
-          const top = Math.max(clip.top, Math.min(...ink.map(r => r.top)));
-          const bottom = Math.min(clip.bottom, Math.max(...ink.map(r => r.bottom)));
-          return { width: (right - left) / clip.width, height: (bottom - top) / clip.height };
-        });
-        expect(coverage.width).toBeGreaterThan(.84);
-        expect(coverage.height).toBeGreaterThan(.84);
-      } else {
-        await expect(watermark).toHaveCSS('transform', 'none');
-        expect(after.mark).toEqual(before.mark);
+        const expected = [[4, 3], [8, 6], [13, 10]].map(([dx, dy]) => [
+          (1 - 2 * (mouseX - x) / width) * dx,
+          (1 - 2 * (mouseY - y) / height) * dy,
+        ]);
+        await expect.poll(async () => (await measure()).layers.every(([dx, dy], index) =>
+          Math.abs(dx - expected[index][0]) < .06 && Math.abs(dy - expected[index][1]) < .06)).toBe(true);
       }
+      const after = await measure();
       expect(after.card).toEqual(before.card);
-      expect(after.title).toEqual(before.title);
+      expect(after.glyph).toEqual(after.layers[2]);
+      if (level === 'full') {
+        expect(after.foregroundY - before.foregroundY).toBeCloseTo(-1.5, 1);
+        await page.mouse.down();
+        await expect(card.locator('.constitution-edition-surface')).toHaveCSS('transform', 'matrix(0.988, 0, 0, 0.988, 0, 0)');
+        expect((await measure()).card).toEqual(before.card);
+      } else {
+        expect(after.layers).toEqual(before.layers);
+        expect(after.foregroundY).toBe(before.foregroundY);
+      }
       await page.mouse.move(0, 0);
-      await expect(watermark).toHaveCSS('transform', 'none');
+      if (level === 'full') await page.mouse.up();
+      await expect.poll(async () => (await measure()).layers).toEqual(before.layers);
+      expect((await measure()).glyph).toEqual([0, 0]);
+      await expect(card).not.toBeChecked();
+    }
+    if (level === 'full') {
+      const male = editions.getByRole('radio', { name: '男性量表' });
+      await male.hover({ position: { x: 26, y: 26 } });
+      const retainedLayer = page.locator('.constitution-edition[data-edition="male"] [data-depth="near"]');
+      const retainedGlyph = page.locator('.constitution-edition[data-edition="male"] .constitution-edition-icon');
+      await expect(retainedLayer).not.toHaveCSS('transform', 'none');
+      await expect(retainedGlyph).not.toHaveCSS('transform', 'none');
+      await page.getByRole('link', { name: '当下运气', exact: true }).focus();
+      await page.keyboard.press('Enter');
+      await expect(editions).toBeHidden();
+      await expect(retainedLayer).toHaveCSS('transform', 'none');
+      await expect(retainedGlyph).toHaveCSS('transform', 'none');
     }
   }
   await page.goto('/yunqi/constitution');
@@ -72,6 +86,46 @@ test('edition watermark travels down-left to fill the card on hover according to
     await page.getByRole('link', { name: '体质量表', exact: true }).click();
     await checkHover('full');
   }
+});
+
+test('a focused edition enters the first question in forced colors', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.goto('/yunqi/constitution');
+  const female = page.getByRole('radio', { name: '女性量表', exact: true });
+  await female.focus();
+  await expect(female).toHaveCSS('outline-style', 'solid');
+  await expect(female.locator('.constitution-edition-surface')).toBeHidden();
+  await female.press('Enter');
+  await expect(page.getByText('女性版', { exact: true })).toBeVisible();
+  await expect(page.locator('.constitution-question-title')).toBeFocused();
+});
+
+test.describe('touch edition cards', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('tapping the card face opens the selected edition without hover', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('/yunqi/constitution');
+    const male = page.getByRole('radio', { name: '男性量表', exact: true });
+    const box = await male.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box.height).toBeCloseTo(156, 0);
+    await expect(male.locator('.constitution-edition-title')).toHaveCSS('font-size', '30px');
+    await page.mouse.move(box.x + box.width * .8, box.y + box.height * .2);
+    await expect(male.locator('.constitution-edition-foreground')).toHaveCSS('transform', 'none');
+    await page.addStyleTag({ content: ':root { --type-body-size: 28px; --type-display-lg-size: 60px; }' });
+    await expect(male.locator('.constitution-edition-title')).toHaveCSS('font-size', '60px');
+    const enlarged = await male.evaluate(card => {
+      const button = card.getBoundingClientRect();
+      const action = card.querySelector('.constitution-edition-action').getBoundingClientRect();
+      return { height: button.height, inside: action.right <= button.right && action.bottom <= button.bottom };
+    });
+    expect(enlarged.height).toBeGreaterThan(box.height);
+    expect(enlarged.inside).toBe(true);
+    await male.tap();
+    await expect(page.getByText('男性版', { exact: true })).toBeVisible();
+    await expect(page.locator('.constitution-question-title')).toBeFocused();
+  });
 });
 
 async function activate(page, target, input, key = 'Enter') {

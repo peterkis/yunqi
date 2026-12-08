@@ -389,7 +389,7 @@ test('idle scrollbars lighten in both themes and defer to high contrast', async 
   await expect(main).toHaveCSS('scrollbar-color', 'auto');
 });
 
-test('top tabs keep a two-height reading zone, hide past six pixels and reveal on reversal or keyboard focus', async ({ page, motionMode }) => {
+test('top tabs keep a two-height reading zone, retain glass on exit and reveal on reversal or keyboard focus', async ({ page, motionMode }, testInfo) => {
   await page.setViewportSize({ width: 400, height: 640 });
   await loadCurrent(page);
   const main = page.getByRole('main');
@@ -397,8 +397,10 @@ test('top tabs keep a two-height reading zone, hide past six pixels and reveal o
   const shell = page.locator('.panel-shell');
   const bar = page.locator('.panel-shell__tabs');
   const layer = page.locator('.panel-shell__nav-surface');
+  const glassFilter = /blur\(8px\) saturate\((1\.5|150%)\)/;
   await expect(tabs).toBeVisible();
-  await expect(tabs).toHaveCSS('backdrop-filter', 'none');
+  await expect(tabs).toHaveCSS('backdrop-filter', glassFilter);
+  const restingFill = await tabs.evaluate(element => getComputedStyle(element).backgroundColor);
   await page.evaluate(() => document.fonts.ready);
   const track = await tabs.boundingBox();
   const y = () => main.evaluate(n => n.scrollTop);
@@ -426,9 +428,57 @@ test('top tabs keep a two-height reading zone, hide past six pixels and reveal o
   const rowHeight = (await bar.boundingBox()).height;
   for (const distance of [2, 3, 1]) await wheel(distance);
   await expect(shell).not.toHaveAttribute('data-tabs-hidden', '');
+  const before = await bar.evaluate(node => {
+    const track = node.querySelector('nav');
+    const paint = getComputedStyle(track);
+    return {
+      fill: paint.backgroundColor, blur: paint.backdropFilter, shadow: paint.boxShadow,
+      wrapperFill: getComputedStyle(node).backgroundColor,
+      wrapperImage: getComputedStyle(node).backgroundImage,
+    };
+  });
+  await bar.evaluate((node, mode) => {
+    const shell = node.closest('.panel-shell');
+    const clip = node.closest('.panel-shell__navigation');
+    const track = node.querySelector('nav');
+    const moving = mode === 'reduced' ? node : node.parentElement;
+    window.tabsExitSample = new Promise(resolve => {
+      const observer = new MutationObserver(() => {
+        if (!shell.hasAttribute('data-tabs-hidden')) return;
+        observer.disconnect();
+        const property = mode === 'reduced' ? 'opacity' : 'transform';
+        const animation = moving.getAnimations().find(item => item.transitionProperty === property);
+        if (animation) {
+          animation.pause();
+          animation.currentTime = 75;
+        }
+        const bounds = track.getBoundingClientRect();
+        const viewport = clip.getBoundingClientRect();
+        const paint = getComputedStyle(track);
+        const sample = {
+          fill: paint.backgroundColor, blur: paint.backdropFilter, shadow: paint.boxShadow,
+          wrapperFill: getComputedStyle(node).backgroundColor,
+          wrapperImage: getComputedStyle(node).backgroundImage,
+          visibleHeight: Math.max(0, Math.min(bounds.bottom, viewport.bottom) - Math.max(bounds.top, viewport.top)),
+          opacity: Number(getComputedStyle(node).opacity),
+        };
+        animation?.finish();
+        resolve(sample);
+      });
+      observer.observe(shell, { attributes: true, attributeFilter: ['data-tabs-hidden'] });
+    });
+  }, motionMode);
   await wheel(1);
   await expect(shell).toHaveAttribute('data-tabs-hidden', '');
-  await expect(tabs).toHaveCSS('backdrop-filter', 'none');
+  const exit = await page.evaluate(() => window.tabsExitSample);
+  await testInfo.attach('tabs-exit-paint', { body: JSON.stringify({ before, exit }, null, 2), contentType: 'application/json' });
+  expect(before.wrapperFill).toBe('rgba(0, 0, 0, 0)');
+  expect(before.wrapperImage).toBe('none');
+  if (motionMode !== 'off') {
+    expect(exit.visibleHeight).toBeGreaterThan(0);
+    expect(exit.opacity).toBeGreaterThan(0);
+  }
+  expect(exit).toMatchObject(before);
   const moving = motionMode === 'reduced' ? bar : layer;
   await expect(moving).toHaveCSS('transition-duration', motionMode === 'off' ? '0s' : '0.3s');
   if (motionMode !== 'off') {
@@ -451,7 +501,8 @@ test('top tabs keep a two-height reading zone, hide past six pixels and reveal o
   await expect(shell).not.toHaveAttribute('data-tabs-hidden', '');
   await expect(shell).toHaveAttribute('data-header-glass', '');
   expect(await y()).toBeGreaterThan(0);
-  await expect(tabs).toHaveCSS('backdrop-filter', /blur\(8px\) saturate\((1\.5|150%)\)/);
+  await expect(tabs).toHaveCSS('backdrop-filter', glassFilter);
+  await expect(tabs).toHaveCSS('background-color', restingFill);
   await expect(bar).toHaveCSS('background-image', 'none');
   await expect(bar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(bar).toHaveCSS('opacity', '1');
@@ -466,10 +517,10 @@ test('top tabs keep a two-height reading zone, hide past six pixels and reveal o
   await expect(page).toHaveURL(/constitution/);
   await expect(shell).not.toHaveAttribute('data-header-glass', '');
   await expect.poll(y).toBe(0);
-  await expect(tabs).toHaveCSS('backdrop-filter', 'none');
+  await expect(tabs).toHaveCSS('backdrop-filter', glassFilter);
 });
 
-test('floating tabs use translucent glass only over the scroller and respect contrast preferences', async ({ page, motionMode }, testInfo) => {
+test('visible tabs use translucent glass at the top and over the scroller, with contrast fallbacks', async ({ page, motionMode }, testInfo) => {
   await page.setViewportSize({ width: 400, height: 640 });
   await loadCurrent(page);
   const main = page.getByRole('main');
@@ -477,6 +528,8 @@ test('floating tabs use translucent glass only over the scroller and respect con
   const bar = page.locator('.panel-shell__tabs');
   const shell = page.locator('.panel-shell');
   const active = tabs.getByRole('link', { name: '当下运气' });
+  const shadowRoom = await tabs.evaluate(node => node.closest('.panel-shell__navigation').getBoundingClientRect().bottom - node.getBoundingClientRect().bottom);
+  expect(shadowRoom).toBeGreaterThanOrEqual(8);
   await main.evaluate(node => { node.scrollTop = 188; });
   await expect(shell).toHaveAttribute('data-header-glass', '');
   await expect(tabs).toHaveCSS('backdrop-filter', /^blur\(8px\)/);
@@ -506,7 +559,7 @@ test('floating tabs use translucent glass only over the scroller and respect con
   await expect(tabs).toHaveCSS('backdrop-filter', /^blur\(8px\)/);
   await main.evaluate(node => { node.scrollTop = 0; });
   await expect(shell).not.toHaveAttribute('data-header-glass', '');
-  await expect(tabs).toHaveCSS('backdrop-filter', 'none');
+  await expect(tabs).toHaveCSS('backdrop-filter', /^blur\(8px\)/);
 });
 
 test.describe('scroll tabs with an explicit standard preset', () => {

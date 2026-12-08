@@ -497,15 +497,32 @@ test('mouse and keyboard resonance follow entity ownership and restore the keybo
   await expect(zaiquan).toHaveAttribute('data-resonance', 'quiet');
 });
 
-test('golden reference states keep the dial center, show a pill tooltip and link the annual card', async ({ page }, testInfo) => {
+test('golden reference states keep the dial center, fade in the pill tooltip and link the annual card', async ({ page, motionMode }, testInfo) => {
   const data = await loadAtmosphere(page);
   const annual = page.locator('.current-overview__annual');
   const center = annual.locator('.current-year-heading');
   const centerPosition = await center.boundingBox();
   const tooltip = annual.getByRole('tooltip');
   await capture(page, testInfo, 'golden-rest');
+  await page.evaluate(() => {
+    window.fusionTooltipFade = null;
+    document.addEventListener('transitionrun', event => {
+      if (event.propertyName !== 'opacity' || !event.target.matches('.fusion-dial-tooltip')) return;
+      const fade = event.target.getAnimations().find(animation => animation.transitionProperty === 'opacity');
+      if (!fade) return;
+      const frames = fade.effect.getKeyframes();
+      window.fusionTooltipFade = { from: frames[0].opacity, to: frames.at(-1).opacity, duration: fade.effect.getTiming().duration };
+    });
+  });
   await hoverRing(page, 'qi', 2);
   await expectInspection(page, 'qi', data.facts.sixQi.steps[1]);
+  if (motionMode === 'off') {
+    await expect(tooltip).toHaveCSS('transition-duration', '0s');
+  } else {
+    await expect.poll(() => page.evaluate(() => window.fusionTooltipFade))
+      .toEqual({ from: '0', to: '1', duration: motionMode === 'full' ? 180 : 120 });
+  }
+  await expect(tooltip).toHaveCSS('opacity', '1');
   await expect(tooltip).toHaveCSS('border-top-left-radius', '999px');
   await expect(annual.locator('.fusion-surface[data-resonance]')).toHaveCount(0);
   await expect(tooltip).toHaveCSS('background-color', 'rgb(48, 62, 55)');

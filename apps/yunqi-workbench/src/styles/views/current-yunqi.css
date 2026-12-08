@@ -433,15 +433,23 @@
   box-shadow: var(--shadow-segment);
   font-weight: var(--type-body-strong-weight);
 }
-/* Offset the focus gutter into the shell's 16px safe inset: cards align with
-   the scope track while 2px outlines + 2px offsets stay inside the scroller. */
+.current-classics__reader-frame {
+  --classics-shadow-room: var(--space-3);
+  display: flex; flex-direction: column; min-height: 0;
+}
+/* Use the panel's side insets and part of the gap above the reader for shadow paint. */
 .current-classics__readings {
   position: relative;
-  flex: 1;
   min-height: 0;
   overflow: auto;
-  margin-inline: calc(-1 * var(--space-1));
-  padding: var(--space-1);
+  margin-inline: calc(-1 * var(--space-4));
+  margin-block-start: calc(var(--space-1) - var(--classics-shadow-room));
+  padding: var(--classics-shadow-room) var(--space-4);
+}
+.current-classics__readings > .classics-card { --jade-card-shadow: var(--jade-reading-card-shadow); }
+.current-classics__readings:focus-visible { outline-offset: calc(-1 * var(--space-1)); }
+.current-classics__reader-frame > .classics-reading-notice {
+  position: static; flex: none; padding-block-start: var(--space-1); background: none;
 }
 .current-classics__readings > .ds-info-card + .ds-info-card { margin-top: var(--space-3); }
 .current-classics__source { display: inline-block; margin-top: var(--space-2); font-size: var(--ts-small); line-height: var(--type-meta-line); }
