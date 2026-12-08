@@ -17,11 +17,13 @@ import { RelationReadingSummary } from '../../components/RelationReadingSummary'
 import { BirthRelationOverview } from './BirthRelationOverview';
 import { BirthComparisonTable } from './BirthComparisonTable';
 import { BIRTH_NOTICE, BirthClassicsView, type BirthPassageAnchor } from './BirthClassicsView';
+import type { ReadingScrollPosition } from '../../../../lib/scroll-header';
 
 interface BirthReadingVisit {
   readonly anchor?: BirthPassageAnchor;
   readonly scope?: BirthPassageAnchor['scope'];
   readonly opener?: WeakRef<HTMLAnchorElement>;
+  readonly position?: ReadingScrollPosition;
 }
 
 export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDiscardAssessment }: {
@@ -57,6 +59,10 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
   // belongs to an invalidated session and starts with the default reading scope.
   const readingVisit = readingVisits.current.get(location.key) ??
     (navigationType === 'PUSH' ? pendingReadingVisit.current : undefined);
+  const saveReadingPosition = useCallback((position: ReadingScrollPosition) => {
+    const visit = readingVisits.current.get(location.key);
+    if (visit) readingVisits.current.set(location.key, { ...visit, position });
+  }, [location.key]);
   function openReading(event: MouseEvent<HTMLAnchorElement>, anchor?: BirthPassageAnchor) {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     pendingReadingVisit.current = { anchor, opener: new WeakRef(event.currentTarget) };
@@ -276,6 +282,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
         ) : null}
       </div>
       {reading && (result ? <BirthClassicsView key={`${readingVersion}:${location.key}`} viewModel={result} anchor={readingVisit?.anchor} initialScope={readingVisit?.scope}
+        initialPosition={readingVisit?.position} onSavePosition={saveReadingPosition}
         onScopeChange={scope => readingVisits.current.set(location.key, { ...readingVisits.current.get(location.key), scope })} /> : (
         <section className="birth-classics" aria-label="先天原文与释义">
           <p className="birth-note">本页尚无出生对照，请先填写出生资料。</p>

@@ -256,6 +256,53 @@ test('a nearly fitting page retains scroll travel when :has() is unavailable', a
   await expect.poll(range).toBe(nearFit);
 });
 
+test('browser history restores the footer state of each visit at the same shallow offset', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await loadCurrent(page);
+  const main = page.getByRole('main');
+  const footer = page.locator('#yunqi-panel > footer');
+  const constitution = page.getByRole('link', { name: '体质量表', exact: true });
+  const current = page.getByRole('link', { name: '当下运气', exact: true });
+  async function setTop(top) {
+    await main.evaluate((element, value) => { element.scrollTop = value; }, top);
+    await expect.poll(() => main.evaluate(element => element.scrollTop)).toBe(top);
+  }
+  async function expectReading(hidden) {
+    await expect.poll(() => main.evaluate(element => element.scrollTop)).toBe(2);
+    if (hidden) await expect(footer).toHaveAttribute('inert', '');
+    else await expect(footer).not.toHaveAttribute('inert');
+    await expect.poll(() => spaceBelowMain(main)).toBe(hidden ? 0 : 36);
+  }
+  await setTop(4);
+  await expect(footer).toHaveAttribute('inert', '');
+  await setTop(2);
+  await expectReading(true);
+  await constitution.click();
+  await expect(page).toHaveURL(/\/yunqi\/constitution/);
+  await expect(footer).not.toHaveAttribute('inert');
+  await page.goBack();
+  await expect(page).toHaveURL(/\/yunqi\/current/);
+  await expectReading(true);
+
+  // A second visit reaches the same offset while its footer is visible.
+  await page.goForward();
+  await expect(footer).not.toHaveAttribute('inert');
+  await current.click();
+  await expect(page).toHaveURL(/\/yunqi\/current/);
+  await setTop(0);
+  await expect(footer).not.toHaveAttribute('inert');
+  await setTop(2);
+  await expectReading(false);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/yunqi\/constitution/);
+  await page.goBack();
+  await expectReading(true);
+  await page.goForward();
+  await expect(page).toHaveURL(/\/yunqi\/constitution/);
+  await page.goForward();
+  await expectReading(false);
+});
+
 test('idle scrollbars lighten in both themes and defer to high contrast', async ({ page }) => {
   await loadCurrent(page);
   const main = page.getByRole('main');

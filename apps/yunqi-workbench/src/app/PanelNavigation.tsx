@@ -1,6 +1,6 @@
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { UNSAFE_NavigationContext, parsePath, useLocation, useNavigationType, type To } from 'react-router-dom';
-import { syncScrollHeader } from '../lib/scroll-header';
+import { PANEL_BEFORE_LEAVE_EVENT, syncScrollHeader } from '../lib/scroll-header';
 import { restoreScrollTabs } from '../lib/scroll-tabs';
 import { skipActiveOutgoingViewTransition } from '../lib/outgoing-view-transition';
 import { useMotionInFlightObserver, useMotionLevel } from '../providers/MotionProvider';
@@ -19,6 +19,7 @@ interface Visit {
   readonly parentKey?: string;
   readonly scrollTop: number;
   readonly tabsHidden?: boolean;
+  readonly footerHidden?: boolean;
   readonly anchor?: { readonly element: WeakRef<HTMLElement>; readonly offset: number };
   readonly session?: WeakRef<HTMLElement>;
   readonly focus?: FocusEntry;
@@ -136,11 +137,14 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
     const session = main?.querySelector<HTMLElement>('.retained-session:not([hidden])');
     // Leaving a waiting screen must preserve the last visit to the actual form.
     if (!session && main?.querySelector('[data-session-paused]')) return;
+    // Snapshot the reader while its scroll clearance still contributes to layout.
+    main?.dispatchEvent(new Event(PANEL_BEFORE_LEAVE_EVENT));
     const scrollTop = main?.scrollTop ?? 0;
     const visit: Visit = {
       pathname: location.pathname, parentKey: visits.current.get(location.key)?.parentKey,
       scrollTop,
       tabsHidden: main?.parentElement?.hasAttribute('data-tabs-hidden'),
+      footerHidden: main?.parentElement?.hasAttribute('data-footer-hidden'),
       anchor: main && scrollTop > 0 && from.kind === 'segment' ? readingAnchor(main, session ?? main) : undefined,
       focus: main ? rememberFocus(main, lastFocus.current?.deref()) : undefined,
       session: session ? new WeakRef(session) : undefined,
@@ -209,8 +213,10 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
       (action !== 'POP' || visits.current.get(previous.current.key)?.parentKey === location.key);
     // Native history back uses the original location key, so it shares the
     // same in-memory restoration record as the explicit return action.
+    const historyVisit = action === 'POP' ? visits.current.get(location.key) : undefined;
     const restore = pending?.restore ?? (from.kind === 'drilldown' && location.pathname === from.backTo
-      ? visits.current.get(location.key) : from.kind === 'segment' && target.kind === 'segment' ? segments.current.get(target.id) : undefined);
+      ? visits.current.get(location.key) : from.kind === 'segment' && target.kind === 'segment'
+        ? historyVisit ?? segments.current.get(target.id) : undefined);
     if (!visits.current.has(location.key)) visits.current.set(location.key, {
       pathname: location.pathname, parentKey: pending?.parentKey ??
         (from.id === target.id ? visits.current.get(previous.current.key)?.parentKey : undefined),
@@ -247,6 +253,7 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
       return;
     }
     if (pausedSession) main.focus({ preventScroll: true });
+    const footerOptions = { footerHidden: restore.footerHidden };
 
     function restoreView(reconcileAnchor = false) {
       // A failed replacement reveals this exact form. A successful one removes it.
@@ -258,7 +265,7 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
       const anchor = reconcileAnchor && restore!.anchor?.element.deref();
       const top = anchor && visible(anchor) ? main!.scrollTop + anchor.getBoundingClientRect().top -
         shellTop(main!) - restore!.anchor!.offset : restore!.scrollTop;
-      syncScrollHeader(main!, top);
+      syncScrollHeader(main!, top, footerOptions);
       main!.scrollTop = top;
       restoreScrollTabs(main!, top, restore!.tabsHidden ?? false);
       const question = resumeQuestion();
@@ -284,7 +291,7 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
       if (entry && (entry === question || entry === readerOpener)) entry.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
       if (restore!.session && !reconcileAnchor) return entry !== undefined;
       const actual = main!.scrollTop;
-      syncScrollHeader(main!, actual);
+      syncScrollHeader(main!, actual, footerOptions);
       restoreScrollTabs(main!, actual, restore!.tabsHidden ?? false);
       return entry !== undefined && (restore!.session !== undefined || Math.abs(actual - top) <= 2);
     }

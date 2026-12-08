@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useSegmentIndicator } from '../../../../components/design/useSegmentIndicator';
 import { YunQiTimeDisplay } from '../../../../components/time/YunQiTimeDisplay';
-import { syncScrollHeader } from '../../../../lib/scroll-header';
+import { PANEL_BEFORE_LEAVE_EVENT, restoreReadingScroll, syncScrollHeader, type ReadingScrollPosition } from '../../../../lib/scroll-header';
 import { ClassicsReadingCard, ClassicsReadingNotice } from '../../components/ClassicsReadingCard';
 import type { BirthPageViewModel, BirthReadingViewModel } from '../presentation/map-birth-view';
 
@@ -19,32 +19,49 @@ function Reading({ value }: { readonly value: BirthReadingViewModel }) {
 
 /** Shared reading cards and compact range navigation follow prototype board ②.
  * The birth scope is supplied by the mapper, never inferred from today's stage. */
-export function BirthClassicsView({ viewModel, anchor, initialScope, onScopeChange }: {
+export function BirthClassicsView({ viewModel, anchor, initialScope, initialPosition, onScopeChange, onSavePosition }: {
   readonly viewModel: BirthPageViewModel;
   readonly anchor?: BirthPassageAnchor;
   readonly initialScope?: BirthPassageAnchor['scope'];
+  readonly initialPosition?: ReadingScrollPosition;
   readonly onScopeChange?: (scope: BirthPassageAnchor['scope']) => void;
+  readonly onSavePosition: (position: ReadingScrollPosition) => void;
 }) {
   const [scope, setScope] = useState(initialScope ?? anchor?.scope ?? (viewModel.comparison.birthPrecision === 'year' ? 'annual' : 'period'));
   function changeScope(next: BirthPassageAnchor['scope']) {
     setScope(next);
     onScopeChange?.(next);
   }
+  const readerRef = useRef<HTMLDivElement>(null);
   const selectedPassage = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
-    const card = selectedPassage.current;
-    if (!card) return;
+    const reader = readerRef.current;
+    if (!reader) return;
+    const main = reader.closest('main');
     let active = true;
+    const savePosition = () => onSavePosition({
+      scrollTop: reader.scrollTop,
+      footerHidden: main?.parentElement?.hasAttribute('data-footer-hidden') ?? false,
+    });
     // Let the shell publish the destination layout and default focus first.
     queueMicrotask(() => {
-      if (!active || selectedPassage.current !== card) return;
-      card.focus({ preventScroll: true });
-      card.scrollIntoView?.({ block: 'start', behavior: 'instant' });
-      const main = card.closest('main');
-      if (main) syncScrollHeader(main);
+      if (!active) return;
+      const card = selectedPassage.current;
+      card?.focus({ preventScroll: true });
+      if (initialPosition) {
+        if (main) restoreReadingScroll(main, reader, initialPosition);
+        else reader.scrollTop = initialPosition.scrollTop;
+      } else if (card) {
+        card.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+        if (main) syncScrollHeader(main);
+      }
+      main?.addEventListener(PANEL_BEFORE_LEAVE_EVENT, savePosition);
     });
-    return () => { active = false; };
-  }, [anchor]);
+    return () => {
+      active = false;
+      main?.removeEventListener(PANEL_BEFORE_LEAVE_EVENT, savePosition);
+    };
+  }, [anchor, initialPosition, onSavePosition]);
   const trackRef = useSegmentIndicator<HTMLElement>(scope);
   return (
     <section className="birth-classics" aria-label="先天原文与释义">
@@ -54,7 +71,7 @@ export function BirthClassicsView({ viewModel, anchor, initialScope, onScopeChan
         <button type="button" aria-pressed={scope === 'annual'} onClick={() => changeScope('annual')}>全年</button>
         <button type="button" disabled={viewModel.comparison.birthPrecision === 'year'} aria-pressed={scope === 'period'} onClick={() => changeScope('period')}>出生阶段</button>
       </nav>
-      <div className="birth-classics__readings" data-panel-scroll="" role="region" aria-label="出生原文阅读区" tabIndex={0}>
+      <div ref={readerRef} className="birth-classics__readings" data-panel-scroll="" role="region" aria-label="出生原文阅读区" tabIndex={0}>
       {viewModel.candidates.map((candidate, index) => {
         const readings = scope === 'annual' ? candidate.annualReadings : candidate.periodReadings;
         return <section className="birth-reading-candidate" key={`${candidate.from.localTime}-${index}`} aria-label={`${candidate.label}原文`}>

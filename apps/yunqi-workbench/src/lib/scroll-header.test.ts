@@ -103,6 +103,15 @@ it('settles the footer as part of programmatic restoration, even in the scroll t
   syncScrollHeader(main, 0);
   expect(shell).not.toHaveAttribute('data-footer-hidden');
   expect(shell).not.toHaveAttribute('data-footer-scroll-transition');
+  syncScrollHeader(main, 2, { footerHidden: true });
+  expect(shell).toHaveAttribute('data-footer-hidden');
+  expect(shell).not.toHaveAttribute('data-footer-scroll-transition');
+  syncScrollHeader(main, 2, { footerHidden: false });
+  expect(shell).not.toHaveAttribute('data-footer-hidden');
+  syncScrollHeader(main, 4, { footerHidden: false });
+  expect(shell).toHaveAttribute('data-footer-hidden');
+  syncScrollHeader(main, 0, { footerHidden: true });
+  expect(shell).not.toHaveAttribute('data-footer-hidden');
   detach();
 });
 
