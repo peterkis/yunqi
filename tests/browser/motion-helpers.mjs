@@ -118,6 +118,8 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
       return undefined;
     }
     function componentBudget(target, pseudo, properties, animationName) {
+      if (level === 'full' && pseudo === '::before' && target?.matches?.('.current-stage-marker[data-marked]') &&
+          properties.length === 1 && ['clip-path', 'clipPath'].includes(properties[0])) return { duration: 800, end: 800 };
       if (level !== 'off' && !pseudo && target?.matches?.('.panel-shell__tabs') && properties.length === 1 && properties[0] === 'opacity') {
         return { duration: 300, end: 300 };
       }
@@ -160,10 +162,6 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
           || (target.matches('.birth-edit-sheet > .birth-sheet__panel') && properties.length === 1 && properties[0] === 'transform')
           || (target.matches('.birth-edit-sheet > .birth-sheet__scrim') && properties.length === 1 && properties[0] === 'opacity'))) {
           return sheet.open ? { duration: 400, end: 450 } : { duration: 600, end: 600 };
-        }
-        if (target?.matches?.('.current-stage-marker[data-marked]') &&
-            properties.every(key => ['backgroundSize', 'background-size'].includes(key))) {
-          return { duration: 800, end: 800 };
         }
       }
       return notchBudget(target, pseudo, properties);

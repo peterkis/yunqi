@@ -289,17 +289,46 @@
   white-space: nowrap;
 }
 .current-stage-row__heading h3 .ds-element { display: flex; font: inherit; }
-.current-stage-row .current-stage-marker {
-  padding-inline: var(--space-0_5);
-  margin-inline: calc(-1 * var(--space-0_5));
-  border-radius: var(--radius-xs);
-  background: linear-gradient(var(--stage-marker-ink), var(--stage-marker-ink)) no-repeat left center / 0 100%;
+.current-stage-marker {
+  position: relative;
+  isolation: isolate;
 }
-.current-stage-marker[data-marked] { background-size: 100% 100%; }
-[data-motion="full"] .current-stage-marker[data-marked] {
-  transition: background-size 800ms var(--motion-ease-out-cubic);
+.current-chronicle[data-kind="qi"] .current-stage-marker {
+  --stage-marker-ink: var(--stage-marker-qi-ink);
+  --stage-marker-angle: 50deg;
+  --stage-marker-transform: rotate(1deg) scale(1.1) skewX(-5deg);
+}
+.current-chronicle[data-kind="movement"] .current-stage-marker {
+  --stage-marker-ink: var(--stage-marker-movement-ink);
+  --stage-marker-angle: 150deg;
+  --stage-marker-transform: rotate(.5deg) skewX(5deg);
+}
+[data-theme="light"] .current-period .current-stage-marker[data-marked] > .ds-element > span:last-child {
+  color: color-mix(in srgb, currentColor 28%, var(--ink-primary));
+}
+.current-stage-marker::before {
+  content: "";
+  position: absolute;
+  inset: 0 -1px;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 3px 5px;
+  background:
+    conic-gradient(at 0 100%, var(--stage-marker-ink) 1%, transparent 3%) no-repeat top left / auto 120%,
+    conic-gradient(from 180deg at 100% 0, transparent, var(--stage-marker-ink) 1%, transparent 4%) no-repeat bottom right / auto 120%,
+    linear-gradient(var(--stage-marker-angle),
+      color-mix(in srgb, var(--stage-marker-ink) 60%, transparent),
+      color-mix(in srgb, var(--stage-marker-ink) 20%, transparent) 75%,
+      color-mix(in srgb, var(--stage-marker-ink) 55%, transparent));
+  transform: var(--stage-marker-transform);
+  clip-path: inset(0 100% 0 0);
+}
+.current-stage-marker[data-marked]::before { clip-path: inset(0); }
+[data-motion="full"] .current-stage-marker[data-marked]::before {
+  transition: clip-path 800ms var(--motion-ease-out-cubic);
 }
 @media (forced-colors: active) {
+  .current-stage-marker::before { content: none; }
   .current-stage-marker[data-marked] { text-decoration: underline; }
 }
 .current-stage-row__heading h3 .ds-element__dot {
