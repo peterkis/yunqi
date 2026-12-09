@@ -1,5 +1,5 @@
 import { test, expect, scanAccessibility, waitForAnimations } from './fixtures.mjs';
-import { answerConstitution, confirmConstitutionDestruction } from './constitution-helpers.mjs';
+import { answerConstitution, confirmConstitutionDestruction, expectCopyInResultRow } from './constitution-helpers.mjs';
 
 // Hand-derived vectors in the published questionnaire's applicable male order.
 // These are engineering fixtures, not patients or expert-validated cases.
@@ -85,6 +85,53 @@ async function expectNativePaste(page, expected) {
     await pasteTarget.evaluate(element => element.remove());
   }
 }
+
+test('copy shares the result row, closes on pointer exit and animates in the selected mode', async ({ page, motionMode }, testInfo) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await page.goto('/yunqi/constitution');
+  const { copy, button } = await score(page, mixedAnswers);
+  await captureClipboardWrites(page);
+  const tooltip = copy.getByRole('tooltip');
+  const placement = await expectCopyInResultRow(button);
+  await page.evaluate(() => {
+    window.constitutionCopyHoverTrace = { fades: [], iconTransitions: [] };
+    document.addEventListener('animationstart', event => {
+      if (!event.target.matches('.ds-copy__tooltip')) return;
+      const effect = event.target.getAnimations().find(animation => animation.animationName === event.animationName)?.effect;
+      if (effect) window.constitutionCopyHoverTrace.fades.push({ duration: effect.getTiming().duration,
+        opacity: effect.getKeyframes().map(frame => Number(frame.opacity)) });
+    });
+    document.addEventListener('transitionrun', event => {
+      if (event.target.matches('.ds-copy__icon > svg > :is(rect, path)')) {
+        window.constitutionCopyHoverTrace.iconTransitions.push(`${event.target.localName}:${event.propertyName}`);
+      }
+    });
+  });
+
+  await button.hover();
+  await expect(tooltip).toHaveText(copyLabel);
+  await expect(tooltip).toHaveCSS('opacity', '1');
+  const front = button.locator('svg > rect');
+  const back = button.locator('svg > path');
+  await expect(front).toHaveCSS('scale', motionMode === 'full' ? '0.88 0.94' : 'none');
+  await expect(back).toHaveCSS('translate', motionMode === 'full' ? '-1px -1px' : 'none');
+  const motion = await page.evaluate(() => window.constitutionCopyHoverTrace);
+  expect(motion.fades).toEqual(motionMode === 'off' ? [] : [{
+    duration: motionMode === 'full' ? 180 : 120, opacity: [0, 1],
+  }]);
+  expect(motion.iconTransitions.sort()).toEqual(motionMode === 'full' ? ['path:translate', 'rect:scale', 'rect:translate'] : []);
+  const tooltipBox = await tooltip.boundingBox();
+  expect(tooltipBox.y + tooltipBox.height).toBeLessThan((await button.boundingBox()).y);
+  await button.click();
+  await expect(tooltip).toHaveText(copiedLabel);
+  await page.mouse.move(0, 0);
+  await expect(tooltip).toHaveCount(0, { timeout: 1_000 });
+  await expect(copy).toHaveAttribute('data-copy-state', 'success');
+  await expect(copy.getByRole('status')).toHaveText(copiedLabel);
+  await expect(button).toBeFocused();
+  await expect(button).not.toHaveAttribute('aria-describedby');
+  await testInfo.attach('copy-hover-motion', { contentType: 'application/json', body: JSON.stringify({ placement, ...motion }) });
+});
 
 for (const theme of ['light', 'dark']) {
   test(`constitution copy preserves tied matches and every tendency with the dial tooltip in ${theme} at 400x640`, async ({ page, motionMode }, testInfo) => {
@@ -224,6 +271,7 @@ test('constitution copy preserves the balanced conclusion and performs a native 
   const { assessment, copy, button } = await score(page, balancedAnswers);
   expect(assessment.matchedTypes).toEqual(['balanced']);
   expect(assessment.tendencyTypes).toEqual([]);
+  await expectCopyInResultRow(button);
   if (motionMode === 'off') {
     // Exactly one matrix member touches the native clipboard. Other new tests
     // only capture writes, so default concurrent workers cannot overwrite this

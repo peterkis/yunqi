@@ -9,7 +9,7 @@
 .ds-copy[data-copy-state="error"] .ds-button { color: var(--input-error-fg); }
 .ds-copy__tooltip {
   position: absolute;
-  inset-block-start: calc(100% + var(--space-1));
+  inset-block-end: calc(100% + var(--space-1));
   inset-inline-end: 0;
   z-index: var(--z-popover);
   max-inline-size: calc(100vw - var(--space-4) * 4);
@@ -19,7 +19,7 @@
   content: '';
   position: absolute;
   inset-inline: 0;
-  inset-block-end: 100%;
+  inset-block-start: 100%;
   block-size: var(--space-1);
 }
 .ds-copy__manual { display: grid; gap: var(--space-1); inline-size: calc(var(--space-6) * 11); max-inline-size: 100%; margin-block-start: var(--space-2); }
@@ -40,11 +40,26 @@
   resize: vertical;
 }
 .ds-copy__manual textarea:focus-visible { outline: var(--space-0_5) solid var(--focus-ring); outline-offset: var(--space-0_5); }
-/* Press feedback belongs to the shared button. Scaling the icon again would
-   compound the global 0.98 scale. Application motion tokens own all effects. */
-[data-motion="full"] .ds-copy__tooltip { transition: translate var(--motion-fast) var(--ease-standard), opacity var(--motion-base) var(--ease-standard); }
-@starting-style {
-  [data-motion="full"] .ds-copy__tooltip { translate: 0 var(--space-1); }
+:is([data-motion="full"], [data-motion="reduced"]) .ds-copy__tooltip {
+  transition: none;
+  animation: copy-tooltip-in var(--motion-base) var(--ease-standard);
+}
+@keyframes copy-tooltip-in { from { opacity: 0; } to { opacity: 1; } }
+@media (hover: hover) {
+  [data-motion="full"] .ds-copy[data-copy-state="idle"] .ds-copy__icon > svg > :is(rect, path) {
+    transform-box: fill-box;
+    transform-origin: center;
+    translate: 0 0;
+    scale: 1;
+    transition: translate var(--motion-fast) var(--ease-standard), scale var(--motion-fast) var(--ease-standard);
+  }
+  [data-motion="full"] .ds-copy[data-copy-state="idle"] .ds-button:hover:not(:disabled) .ds-copy__icon rect {
+    translate: 1px 1px;
+    scale: .88 .94;
+  }
+  [data-motion="full"] .ds-copy[data-copy-state="idle"] .ds-button:hover:not(:disabled) .ds-copy__icon path {
+    translate: -1px -1px;
+  }
 }
 :is([data-motion="full"], [data-motion="reduced"]) .ds-copy:is([data-copy-state="success"], [data-copy-state="error"]) .ds-copy__icon {
   animation: copy-feedback var(--motion-base) var(--ease-standard);

@@ -61,24 +61,22 @@ export function ConstitutionResults({ assessment, context, children, reveal = fa
               {assessment.tendencyTypes.map(type => <RelationChip key={type.id} label={`${type.shortName} 倾向`} tone="favorable" />)}
             </div>}
           </div>
-          <div className="constitution-decision-actions">
-            <button className="constitution-standards-trigger" type="button" aria-expanded={standardsOpen} aria-controls={standardsId}
-              onClick={() => setStandardsOpen(open => !open)}>判定标准 <Info aria-hidden="true" /></button>
-            <CopyButton value={assessment.recordText} label="复制体质测评结果" active={visible}
-              successLabel="已复制，可粘贴到病历" errorLabel="未能复制，请手动复制" />
-          </div>
+          <button className="constitution-standards-trigger" type="button" aria-expanded={standardsOpen} aria-controls={standardsId}
+            onClick={() => setStandardsOpen(open => !open)}>判定标准 <Info aria-hidden="true" /></button>
+          {mixed ? <div className="constitution-matched-types" role="group" aria-label="符合判定的体质">
+            {[true, false].map(leading => {
+              const tier = assessment.matchedTypes.filter(type => (type.score === assessment.matchedTypes[0].score) === leading);
+              return tier.length > 0 && <div className="constitution-match-tier" key={String(leading)} data-leading={leading}
+                role="group" aria-label={leading ? '最高转化分' : '其余达标项'}>
+                {tier.map(type => <span className="constitution-match-chip" key={type.id}>
+                  {type.name} <b className="num">{Math.round(type.score)}</b>
+                </span>)}
+              </div>;
+            })}
+          </div> : null}
+          <CopyButton value={assessment.recordText} label="复制体质测评结果" active={visible}
+            successLabel="已复制，可粘贴到病历" errorLabel="未能复制，请手动复制" />
         </header>
-        {mixed ? <div className="constitution-matched-types" role="group" aria-label="符合判定的体质">
-          {[true, false].map(leading => {
-            const tier = assessment.matchedTypes.filter(type => (type.score === assessment.matchedTypes[0].score) === leading);
-            return tier.length > 0 && <div className="constitution-match-tier" key={String(leading)} data-leading={leading}
-              role="group" aria-label={leading ? '最高转化分' : '其余达标项'}>
-              {tier.map(type => <span className="constitution-match-chip" key={type.id}>
-                {type.name} <b className="num">{Math.round(type.score)}</b>
-              </span>)}
-            </div>;
-          })}
-        </div> : null}
         <div id={standardsId} className="constitution-standards-panel" data-disclosure-panel="" hidden={!standardsOpen} inert={!standardsOpen}>
           <div className="constitution-standards">
             <div>
