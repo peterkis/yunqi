@@ -594,7 +594,7 @@ test('constitution keyboard loop answers one question at a time and destroys the
   await expect(result.getByText(data.summary, { exact: true })).toHaveCount(0);
   await result.locator('.constitution-decision h4').focus();
   await screenshot(page, testInfo, 'constitution-keyboard-result');
-  // Content disclosures precede the shell actions; the footer follows them in DOM.
+  // Result controls precede the fixed shell actions.
   await page.keyboard.press('Tab');
   const standards = result.getByRole('button', { name: '判定标准' });
   await expect(standards).toBeFocused();
@@ -606,6 +606,10 @@ test('constitution keyboard loop answers one question at a time and destroys the
   await expect(result.getByText(/^采用2025版国家标准/)).toHaveCount(0);
   await expect(result.getByText('GB/T 46939-2025', { exact: true })).toHaveCount(0);
   await expect(result.locator('.constitution-time-details')).toHaveCount(0);
+  await page.keyboard.press('Tab');
+  const copy = result.getByRole('button', { name: '复制体质测评结果', exact: true });
+  await expect(copy).toBeFocused();
+  await expect(copy).toHaveCSS('outline-style', 'solid');
   await page.keyboard.press('Tab');
   await expect(result.getByText('本次对照快照与候选区间', { exact: true })).toBeFocused();
   await expect(page.locator('summary').filter({ hasText: /^本次量表版本$/ })).toHaveCount(0);
