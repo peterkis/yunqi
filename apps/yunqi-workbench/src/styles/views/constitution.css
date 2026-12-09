@@ -634,7 +634,11 @@
 .constitution-decision > .constitution-meta { margin-top: var(--space-2); line-height: var(--ts-body-line); }
 .constitution-matched-types { grid-area: matches; display: grid; gap: var(--space-1_5); margin-top: var(--space-3); }
 .constitution-match-tier { display: flex; flex-wrap: wrap; gap: var(--space-1_5); }
-.constitution-match-tier:last-child { align-items: center; min-block-size: var(--segment-height); }
+.constitution-match-tier:last-child {
+  /* Keep spare button height above the chips so the standards gap starts at their bottom edge. */
+  align-content: end;
+  min-block-size: var(--segment-height);
+}
 .constitution-match-chip {
   display: inline-flex; align-items: baseline; gap: var(--space-1_5); white-space: nowrap;
   border-radius: var(--radius-full); padding: var(--space-0_5) var(--space-2_5); font-size: var(--ts-body);
