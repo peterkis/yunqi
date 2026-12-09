@@ -528,7 +528,11 @@ test('visible tabs use translucent glass at the top and over the scroller, with 
   const bar = page.locator('.panel-shell__tabs');
   const shell = page.locator('.panel-shell');
   const active = tabs.getByRole('link', { name: '当下运气' });
-  const shadowRoom = await tabs.evaluate(node => node.closest('.panel-shell__navigation').getBoundingClientRect().bottom - node.getBoundingClientRect().bottom);
+  const { navigationBottom, shadowRoom } = await tabs.evaluate(node => ({
+    navigationBottom: node.closest('.panel-shell__navigation').getBoundingClientRect().bottom,
+    shadowRoom: node.closest('.panel-shell__nav-clip').getBoundingClientRect().bottom - node.getBoundingClientRect().bottom,
+  }));
+  expect((await main.boundingBox()).y).toBe(navigationBottom);
   expect(shadowRoom).toBeGreaterThanOrEqual(8);
   await main.evaluate(node => { node.scrollTop = 188; });
   await expect(shell).toHaveAttribute('data-header-glass', '');

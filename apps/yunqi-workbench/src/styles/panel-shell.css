@@ -96,18 +96,18 @@
   padding: var(--space-3) var(--space-4) 0;
 }
 
-/* The bar paints above the native scroller once more reading room is needed.
-   Equal margin and padding keep every reading anchor and the scroll limit
-   unchanged as the scrollport takes over the space left by the bar. */
-.panel-shell:has(> .panel-shell__navigation .panel-shell__tabs) {
-  --panel-tabs-shadow-room: var(--space-2);
-}
 .panel-shell__navigation:has(.panel-shell__tabs) {
-  overflow: clip;
-  /* Make room below the track for paint without reserving reading space. */
-  padding: 0 0 var(--panel-tabs-shadow-room, 0px);
-  margin-block-end: calc(-1 * var(--panel-tabs-shadow-room, 0px));
+  display: flow-root;
+  padding: 0;
   pointer-events: none;
+}
+/* Clip the sliding track at the header and give its shadow room below.
+   The outer navigation keeps the measured layout height. */
+.panel-shell__nav-clip {
+  --panel-tabs-shadow-room: var(--space-2);
+  overflow: clip;
+  padding-block-end: var(--panel-tabs-shadow-room);
+  margin-block-end: calc(-1 * var(--panel-tabs-shadow-room));
 }
 .panel-shell__tabs {
   padding: var(--space-3) var(--space-4) 0;
@@ -129,7 +129,7 @@
 /* Equal margin/padding preserve the first row, its scroll offset and the
    scroll limit as the native scrollport extends behind the fixed chrome. */
 .panel-shell[data-header-glass] .panel-shell__content {
-  --panel-chrome-height: calc(var(--header-height) + var(--panel-navigation-height) - var(--panel-tabs-shadow-room, 0px));
+  --panel-chrome-height: calc(var(--header-height) + var(--panel-navigation-height));
   --panel-covered-top: var(--panel-chrome-height);
   margin-block-start: calc(-1 * var(--panel-chrome-height));
   padding-block-start: calc(var(--space-3) + var(--panel-chrome-height));
