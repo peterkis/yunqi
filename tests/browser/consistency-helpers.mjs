@@ -88,20 +88,30 @@ export async function expectClassicsAlignment(page) {
     const layout = await page.locator('.current-classics').evaluate(view => {
       const bounds = element => {
         const rect = element.getBoundingClientRect();
-        return { left: rect.left, right: rect.right };
+        return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
       };
+      const reader = view.querySelector('.current-classics__readings');
       return {
         panel: bounds(view.closest('.panel-shell')),
         track: bounds(view.querySelector('.current-classics__segments')),
-        cards: [...view.querySelectorAll('.current-classics__readings > .classics-card')].map(bounds),
+        reader: bounds(reader),
+        gutter: reader.offsetWidth - reader.clientWidth,
+        bottomPadding: Number.parseFloat(getComputedStyle(reader).paddingBlockEnd),
+        scrolls: reader.scrollHeight > reader.clientHeight + 1,
+        cards: [...reader.querySelectorAll(':scope > .classics-card')].map(bounds),
       };
     });
     expect(layout.cards.length).toBeGreaterThan(0);
     expect(layout.track.left - layout.panel.left).toBe(16);
     expect(layout.panel.right - layout.track.right).toBe(16);
+    expect(Math.abs(layout.reader.left - layout.panel.left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(layout.reader.right - layout.panel.right)).toBeLessThanOrEqual(1);
+    expect(layout.cards[0].top - layout.reader.top).toBeGreaterThanOrEqual(12);
+    expect(layout.bottomPadding).toBeGreaterThanOrEqual(12);
+    if (!layout.scrolls) expect(layout.reader.bottom - layout.cards.at(-1).bottom).toBeGreaterThanOrEqual(12);
     for (const card of layout.cards) {
       expect(Math.abs(card.left - layout.track.left)).toBeLessThanOrEqual(1);
-      expect(Math.abs(card.right - layout.track.right)).toBeLessThanOrEqual(1);
+      expect(Math.abs(card.right + layout.gutter - layout.track.right)).toBeLessThanOrEqual(1);
     }
   }).toPass({ timeout: 10_000 });
   await page.keyboard.press('Tab');
@@ -109,12 +119,12 @@ export async function expectClassicsAlignment(page) {
   await readings.focus();
   await expect(readings).toBeFocused();
   await expect(readings).toHaveCSS('outline-width', '2px');
-  await expect(readings).toHaveCSS('outline-offset', '2px');
+  await expect(readings).toHaveCSS('outline-offset', '-4px');
   const focus = await readings.evaluate(region => {
     const rect = region.getBoundingClientRect();
     const main = region.closest('main').getBoundingClientRect();
     const style = getComputedStyle(region);
-    const reach = Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
+    const reach = Math.max(0, Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset));
     return { left: rect.left - reach - main.left, right: main.right - rect.right - reach,
       top: rect.top - reach - main.top, bottom: main.bottom - rect.bottom - reach };
   });

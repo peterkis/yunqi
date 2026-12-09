@@ -81,15 +81,28 @@ for (const state of cases) {
       expect(right.x).toBeGreaterThan(left.x + left.width);
       await expect(male).not.toBeChecked();
       await expect(female).not.toBeChecked();
-      for (const [card, glyph] of [[male, 'mars'], [female, 'venus']]) {
-        const art = card.locator('.constitution-edition-art');
-        await expect(art).toHaveAttribute('aria-hidden', 'true');
-        await expect(art).toHaveCSS('pointer-events', 'none');
-        await expect(art).toHaveCSS('background-image', /^radial-gradient\(/);
-        const watermark = art.locator(`svg.lucide-${glyph}`);
-        await expect(watermark).toBeVisible();
-        await expect(watermark).toHaveCSS('stroke-width', '2px');
+      const short = page.viewportSize().height <= 680;
+      const narrow = page.viewportSize().width <= 350;
+      expect(left.height).toBeCloseTo(short ? 156 : Math.max(170, left.width * 1.25), 0);
+      expect(right.x - left.x - left.width).toBeCloseTo(narrow ? 10 : 12, 0);
+      for (const [card, title, glyph] of [[male, '男', 'mars'], [female, '女', 'venus']]) {
+        await expect(card).toHaveCSS('border-radius', '22px');
+        const surface = card.locator('.constitution-edition-surface');
+        await expect(surface).toHaveAttribute('aria-hidden', 'true');
+        await expect(surface).toHaveCSS('pointer-events', 'none');
+        await expect(surface).toHaveCSS('background-image', /^linear-gradient\(/);
+        await expect(surface).toHaveCSS('overflow', 'hidden');
+        for (const depth of ['far', 'middle', 'near']) {
+          await expect(surface.locator(`[data-depth="${depth}"]`)).toHaveCSS('background-image', /^radial-gradient\(/);
+        }
+        await expect(surface.locator('.constitution-edition-grain')).toHaveCSS('opacity', '0.038');
+        const heading = card.locator('.constitution-edition-title');
+        await expect(heading).toHaveText(title);
+        await expect(heading).toHaveCSS('font-size', short || narrow ? '30px' : '40px');
+        await expect(card.locator(`svg.lucide-${glyph}`)).toBeVisible();
+        await expect(card.getByText('开始作答', { exact: true })).toHaveCSS('font-size', '14px');
       }
+      if (short) await expect(page.locator('.constitution-session-footer')).toBeInViewport({ ratio: 1 });
       const notes = page.locator('.constitution-notes > details > summary');
       await expect(notes).toHaveText(['量表来源与适用说明', '本次对照快照与候选区间']);
       const layout = await page.locator('.constitution-session[data-entry]').evaluate(session => {
@@ -251,7 +264,9 @@ for (const state of cases) {
         Array.from({ length: await cards.count() }, () => state.annualClassics ? '全年适用' : '正在此段'));
       const notice = page.getByText('原文为文献线索，非个体发病预测', { exact: true });
       const readings = page.locator('.current-classics__readings');
-      expect(await readings.locator(':scope > :last-child').getAttribute('class')).toBe('classics-reading-notice');
+      const noticeRow = page.locator('.current-classics__readings + .classics-reading-notice');
+      await expect(noticeRow).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(readings).toHaveAccessibleDescription('原文为文献线索，非个体发病预测');
       await expect(notice).toHaveCount(1);
       await expect(notice).toBeInViewport({ ratio: 1 });
       for (const summary of await readings.locator('details > summary').all()) {
@@ -263,6 +278,8 @@ for (const state of cases) {
       for (const position of ['bottom', 'top']) {
         await readings.evaluate((region, to) => { region.scrollTop = to === 'bottom' ? region.scrollHeight : 0; }, position);
         await expect(notice).toBeInViewport({ ratio: 1 });
+        const region = await readings.boundingBox();
+        expect((await noticeRow.boundingBox()).y).toBeGreaterThanOrEqual(region.y + region.height - 1);
       }
       expect(await page.getByRole('main').evaluate(main => main.scrollHeight - main.clientHeight)).toBeLessThanOrEqual(1);
     }

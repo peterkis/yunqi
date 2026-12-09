@@ -78,7 +78,7 @@ export async function expectClassicsCards(page, testInfo) {
       };
       const badge = getComputedStyle(element.querySelector('.classics-card__badge'));
       const result = {
-        current, border: css.borderTopColor, shadow: css.boxShadow,
+        current, border: css.borderTopColor, borderWidth: css.borderTopWidth, shadow: css.boxShadow,
         headerBackground: getComputedStyle(element.querySelector('.classics-card__header')).backgroundColor,
         expectedHeader: current ? color('--accent-subtle') : 'rgba(0, 0, 0, 0)',
         badgeBackground: badge.backgroundColor, badgeColor: badge.color,
@@ -90,6 +90,7 @@ export async function expectClassicsCards(page, testInfo) {
       return result;
     });
     expect(style.border).toBe('rgba(0, 0, 0, 0)');
+    if (style.current) expect(style.borderWidth).toBe('0px');
     expect(style.shadow).not.toBe('none');
     expect(style.headerBackground).toBe(style.expectedHeader);
     expect(style.badgeBackground).toBe(style.expectedBackground);
@@ -234,7 +235,8 @@ export async function expectFocusRings(page, testInfo) {
       }
       // Keep C1/C5's retrying assertions and exact values after demo CSS removal.
       await expect(target).toHaveCSS('outline-width', '2px');
-      await expect(target).toHaveCSS('outline-offset', '2px');
+      const edgeReader = await target.evaluate(element => element.matches('.current-classics__readings'));
+      await expect(target).toHaveCSS('outline-offset', edgeReader ? '-4px' : '2px');
       await expect(target).toHaveCSS('outline-style', 'solid');
       await expect(target).toHaveCSS('outline-color', focusColor);
       await expect(target).not.toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');

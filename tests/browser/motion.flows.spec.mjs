@@ -777,12 +777,16 @@ test('workbench segments keep their surface while pressed', async ({ page }) => 
   const sex = page.getByRole('radiogroup', { name: '量表所用性别' });
   for (const name of ['男性量表', '女性量表']) {
     const card = sex.getByRole('radio', { name, exact: true });
+    const surface = card.locator('.constitution-edition-surface');
     await card.hover();
-    const resting = await card.evaluate(node => getComputedStyle(node).backgroundColor);
-    expect(resting).not.toBe('rgba(0, 0, 0, 0)');
+    const resting = await surface.evaluate(node => getComputedStyle(node).backgroundImage);
+    expect(resting).toMatch(/^linear-gradient\(/);
     await page.mouse.down();
-    try { await expect(card).toHaveCSS('background-color', resting); }
-    finally { await page.mouse.move(1, 1); await page.mouse.up(); }
+    try {
+      await waitForAnimations(page);
+      await expect(surface).toHaveCSS('background-image', resting);
+      await expect(card).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    } finally { await page.mouse.move(1, 1); await page.mouse.up(); }
   }
   await navigation.getByRole('link', { name: '当下运气' }).click();
   await page.getByRole('link', { name: '原文与释义', exact: true }).click();

@@ -282,11 +282,14 @@
   box-shadow: inset 0 0 0 var(--ds-metal-ring-width) currentColor, var(--fusion-tooltip-dot-shadow);
 }
 .fusion-dial-tooltip .ds-element__dot--water { color: var(--fusion-tooltip-water); }
-.current-overview[data-fusion-running="true"] .fusion-dial-tooltip {
-  transition: translate var(--motion-fast) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard);
+/* The pill can settle in place while the ring's hit regions stay available. */
+:is([data-motion="full"], [data-motion="reduced"]) .fusion-dial-tooltip { transition: opacity var(--motion-base) var(--ease-standard); }
+[data-motion="full"] .current-overview[data-fusion-running="true"] .fusion-dial-tooltip {
+  transition: translate var(--motion-fast) var(--ease-standard), opacity var(--motion-base) var(--ease-standard);
 }
 @starting-style {
-  .current-overview[data-fusion-running="true"] .fusion-dial-tooltip { translate: -50% var(--space-1); opacity: 0; }
+  :is([data-motion="full"], [data-motion="reduced"]) .fusion-dial-tooltip { opacity: 0; }
+  [data-motion="full"] .current-overview[data-fusion-running="true"] .fusion-dial-tooltip { translate: -50% var(--space-1); }
 }
 .fusion-astrolabe:has(.fusion-ring-hit:focus-visible) .fusion-dial-tooltip__phase,
 .fusion-astrolabe:focus-visible .current-year-heading h3 {

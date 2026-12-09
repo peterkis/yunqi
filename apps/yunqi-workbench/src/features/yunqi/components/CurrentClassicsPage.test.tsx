@@ -42,8 +42,10 @@ describe('CurrentClassicsPage', () => {
     const notice = notices[0].closest('p')!;
     expect(notice).toHaveClass('classics-reading-notice');
     expect(notice.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
-    expect(screen.getByRole('region', { name: '当下阶段原文' })).toContainElement(notice);
-    expect(notice.previousElementSibling).toBe(card);
+    const reader = screen.getByRole('region', { name: '当下阶段原文' });
+    expect(reader).toContainElement(card);
+    expect(reader).toHaveAccessibleDescription('原文为文献线索，非个体发病预测');
+    expect(notice.previousElementSibling).toBe(reader);
 
     annual.focus();
     await user.keyboard('{Enter}');
@@ -60,7 +62,7 @@ describe('CurrentClassicsPage', () => {
     await user.click(full);
     expect(screen.getByText(longQuote)).toBeVisible();
     expect(notice).toBeVisible();
-    expect(screen.getByRole('region', { name: '全年原文' })).toContainElement(notice);
+    expect(screen.getByRole('region', { name: '全年原文' })).toHaveAccessibleDescription('原文为文献线索，非个体发病预测');
     expect(container.textContent).not.toContain('““');
     expect(screen.getByText(annualPassage.explanation)).toBeVisible();
     const metadata = container.querySelector('.classics-card__source > .learning-source')!;

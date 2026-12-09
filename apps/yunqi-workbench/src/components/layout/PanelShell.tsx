@@ -161,11 +161,13 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
           </>} />
           <div className="panel-shell__navigation" ref={navigationRef}>
             {route.kind === 'segment'
-              ? <div className="panel-shell__nav-surface">
-                  <div ref={tabsRef} className="panel-shell__tabs">
-                    <SegmentedNav segments={navigationItems} label="工作台导航" />
+              ? <div className="panel-shell__nav-clip">
+                  <div className="panel-shell__nav-surface">
+                    <div ref={tabsRef} className="panel-shell__tabs">
+                      <SegmentedNav segments={navigationItems} label="工作台导航" />
+                    </div>
+                    {secondaryHeader}
                   </div>
-                  {secondaryHeader}
                 </div>
               : secondaryHeader}
           </div>

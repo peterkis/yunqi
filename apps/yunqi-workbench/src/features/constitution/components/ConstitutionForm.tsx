@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
-import { ArrowLeft, ArrowRight, ChevronDown, Mars, Venus } from 'lucide-react';
+import { ArrowLeft, ChevronDown } from 'lucide-react';
 import { Button } from '../../../components/design/Button';
 import { InlineText } from '../../../components/design/InlineText';
 import { MoreRowSummary } from '../../../components/design/MoreRow';
-import { SegmentedControl } from '../../../components/design/SegmentedControl';
 import { SourceCitation } from '../../../components/design/SourceCitation';
 import { PanelView } from '../../../components/layout/PanelView';
 import { useSessionVisible } from '../../../components/layout/SessionVisibility';
@@ -16,6 +15,7 @@ import { useConstitutionAssessment } from '../hooks/useConstitution';
 import { ConstitutionAnswerList } from './ConstitutionAnswerList';
 import { ConstitutionChoices } from './ConstitutionChoices';
 import { ConstitutionResults } from './ConstitutionResults';
+import { ConstitutionSexCards } from './ConstitutionSexCards';
 import { ConstitutionActionBar } from './ConstitutionActionBar';
 import { ConstitutionContext, ConstitutionContextDetails } from './ConstitutionContext';
 import { ConstitutionDimension } from './ConstitutionDimension';
@@ -23,21 +23,6 @@ import { FloatingConfirmHud } from './FloatingConfirmHud';
 import { fadeDestroyedAnswer } from './destroy-answer-visual';
 
 export const ANSWER_HOLD_MS = 300;
-
-const editions = ([
-  { value: 'male', title: '男性量表', Icon: Mars },
-  { value: 'female', title: '女性量表', Icon: Venus },
-] as const).map(({ value, title, Icon }) => ({
-  value,
-  label: <>
-    <span className="constitution-edition-art" data-edition={value} aria-hidden="true">
-      <Icon strokeWidth={2} focusable="false" />
-    </span>
-    <span className="constitution-edition-icon" data-edition={value} aria-hidden="true"><Icon /></span>
-    <strong className="constitution-edition-title">{title}</strong>
-    <span className="constitution-edition-action" aria-hidden="true">开始作答 <ArrowRight /></span>
-  </>,
-}));
 
 function frameAnswerPrompt(heading: HTMLHeadingElement, preservePosition: boolean) {
   if (heading.ownerDocument.activeElement !== heading) return;
@@ -482,8 +467,7 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
         {sex === '' ? <fieldset className="constitution-sex" disabled={mutation.isPending} ref={sexRef} tabIndex={-1}>
           <legend>选择量表所用性别以开始作答</legend>
           <p id={helpId} className="constitution-meta"><InlineText>一题一屏 · 无默认答案 · 切换将清空作答</InlineText></p>
-          <SegmentedControl label="量表所用性别" describedBy={helpId} value={sex} onChange={changeSex}
-            segments={editions} slidingIndicator={false} />
+          <ConstitutionSexCards describedBy={helpId} disabled={mutation.isPending} onChange={changeSex} />
         </fieldset> : null}
         {hasSession && <div>
           {review === 'list' ? (

@@ -9,7 +9,10 @@
   font-family: var(--font-sans);
 }
 
-.classics-card--current { border-color: var(--accent); }
+.classics-card--current { border-width: 0; }
+@media (prefers-contrast: more), (forced-colors: active) {
+  .classics-card--current { border-width: calc(var(--space-0_5) / 2); }
+}
 .classics-card__header {
   display: flex;
   align-items: center;
@@ -109,8 +112,8 @@
 }
 .current-classics__readings > .classics-card + .classics-card { margin-top: var(--space-3); }
 
-/* The notice follows the last card in normal flow. For long readings it sticks
-   inside the reader, preserving the same-screen medical boundary. */
+/* The notice sticks inside the birth reader. The current reader gives it a
+   separate row below the scrollport. */
 .classics-reading-notice {
   position: sticky;
   bottom: 0;
