@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createAssessmentDto, createBirthComparisonDto } from '../../../test/learning-fixtures';
 import { mapBirthComparison } from '../../yunqi/presentation/map-learning';
 import { mapAssessment, mapConstitutionContext } from '../presentation/map-constitution';
@@ -8,6 +8,24 @@ import { ConstitutionContext, ConstitutionContextDetails } from './ConstitutionC
 import { ConstitutionResults } from './ConstitutionResults';
 
 describe('constitution result and snapshot', () => {
+  it('copies the current full assessment record without submitting its enclosing form', async () => {
+    const user = userEvent.setup();
+    const submit = vi.fn((event: React.FormEvent) => event.preventDefault());
+    const dto = createAssessmentDto();
+    const mixed = mapAssessment({ ...dto, matchedTypes: ['qi_deficiency', 'yang_deficiency'], tendencyTypes: ['phlegm_dampness'],
+      results: dto.results.map((result, index) => ({ ...result,
+        status: index === 1 || index === 2 ? 'yes' : index === 4 ? 'tendency' : 'no' })) });
+    const { rerender } = render(<form onSubmit={submit}><ConstitutionResults assessment={mixed} /></form>);
+    await user.click(screen.getByRole('button', { name: '复制体质测评结果' }));
+    expect(await navigator.clipboard.readText()).toBe('中医体质测评（GB/T 46939-2025）提示：气虚质、阳虚质（兼夹）；有痰湿质倾向。');
+    expect(submit).not.toHaveBeenCalled();
+
+    rerender(<form onSubmit={submit}><ConstitutionResults assessment={mapAssessment(dto)} /></form>);
+    await user.click(screen.getByRole('button', { name: '复制体质测评结果' }));
+    expect(await navigator.clipboard.readText()).toBe('中医体质测评（GB/T 46939-2025）提示：平和质。');
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it('retains coexisting types and candidates, with grouped matches, tendencies and original API explanations', async () => {
     const user = userEvent.setup();
     const birth = mapBirthComparison(createBirthComparisonDto());

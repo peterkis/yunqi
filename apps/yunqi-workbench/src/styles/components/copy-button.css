@@ -1,0 +1,56 @@
+.ds-copy { display: inline-grid; justify-items: end; max-inline-size: 100%; vertical-align: middle; }
+.ds-copy__anchor { position: relative; display: inline-flex; align-items: center; }
+.ds-copy__anchor > .ds-button { min-inline-size: var(--segment-height); min-block-size: var(--segment-height); }
+.ds-copy__anchor > .ds-button:hover:not(:disabled) { background: var(--surface-sunken); color: var(--ink-primary); }
+.ds-copy__icon { display: inline-flex; inline-size: var(--space-4); block-size: var(--space-4); }
+.ds-copy__icon > svg { inline-size: 100%; block-size: 100%; stroke-width: var(--space-0_5); }
+.ds-copy[data-copy-state="pending"] .ds-copy__icon { opacity: .65; }
+.ds-copy[data-copy-state="success"] .ds-button { color: var(--accent); }
+.ds-copy[data-copy-state="error"] .ds-button { color: var(--input-error-fg); }
+.ds-copy__tooltip {
+  position: absolute;
+  inset-block-start: calc(100% + var(--space-1));
+  inset-inline-end: 0;
+  z-index: var(--z-popover);
+  max-inline-size: calc(100vw - var(--space-4) * 4);
+}
+/* Pointer travel through the short gap keeps the pill readable. */
+.ds-copy__tooltip::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 100%;
+  block-size: var(--space-1);
+}
+.ds-copy__manual { display: grid; gap: var(--space-1); inline-size: calc(var(--space-6) * 11); max-inline-size: 100%; margin-block-start: var(--space-2); }
+.ds-copy__manual label { color: var(--ink-secondary); font-size: var(--ts-small); }
+.ds-copy__manual p { margin: 0; color: var(--ink-tertiary); font-size: var(--ts-small); }
+.ds-copy__manual textarea {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding: var(--space-2);
+  border: var(--space-0_5) solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: var(--ts-body);
+  line-height: var(--type-body-line);
+  resize: vertical;
+}
+.ds-copy__manual textarea:focus-visible { outline: var(--space-0_5) solid var(--focus-ring); outline-offset: var(--space-0_5); }
+/* Press feedback belongs to the shared button. Scaling the icon again would
+   compound the global 0.98 scale. Application motion tokens own all effects. */
+[data-motion="full"] .ds-copy__tooltip { transition: translate var(--motion-fast) var(--ease-standard), opacity var(--motion-base) var(--ease-standard); }
+@starting-style {
+  [data-motion="full"] .ds-copy__tooltip { translate: 0 var(--space-1); }
+}
+:is([data-motion="full"], [data-motion="reduced"]) .ds-copy:is([data-copy-state="success"], [data-copy-state="error"]) .ds-copy__icon {
+  animation: copy-feedback var(--motion-base) var(--ease-standard);
+}
+@keyframes copy-feedback { from { opacity: 0; transform: translateY(var(--motion-distance)); } to { opacity: 1; transform: none; } }
+@media (forced-colors: active) {
+  .ds-copy .ds-button { color: ButtonText; }
+  .ds-copy__manual textarea { border-color: CanvasText; background: Canvas; color: CanvasText; }
+}

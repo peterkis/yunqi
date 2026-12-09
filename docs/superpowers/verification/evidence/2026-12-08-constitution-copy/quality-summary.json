@@ -1,0 +1,134 @@
+{
+  "scope": "Final sequential root commands against the source-manifest candidate. Repeated coverage tests are not added to unique test counts.",
+  "checks": [
+    {
+      "command": "VITEST_MAX_WORKERS=2 corepack pnpm test",
+      "exitCode": 0,
+      "originalLog": ".artifacts/constitution-copy/full-test.log",
+      "logSha256": "a73e7e0d16053fd28446a4f95da1244ca38b28c1519bea0ae0200b76fa930913",
+      "summaryLines": [
+        "Production CSS checked: 2 stylesheet(s), no development host rules.",
+        "ℹ tests 50",
+        "ℹ pass 50",
+        "ℹ fail 0",
+        "ℹ skipped 0",
+        "RUN  v4.1.10 /workspace/scratch/51b5cbc41fca/yunqi/packages/yunqi-domain",
+        "Test Files  15 passed (15)",
+        "Tests  283 passed (283)",
+        "RUN  v4.1.10 /workspace/scratch/51b5cbc41fca/yunqi/packages/calendar-adapters/tyme4ts",
+        "Test Files  3 passed (3)",
+        "Tests  37 passed (37)",
+        "RUN  v4.1.10 /workspace/scratch/51b5cbc41fca/yunqi/packages/yunqi-client",
+        "Test Files  2 passed (2)",
+        "Tests  11 passed (11)",
+        "RUN  v4.1.10 /workspace/scratch/51b5cbc41fca/yunqi/packages/yunqi-service",
+        "Test Files  18 passed (18)",
+        "Tests  286 passed (286)",
+        "RUN  v4.1.10 /workspace/scratch/51b5cbc41fca/yunqi/apps/yunqi-workbench",
+        "Test Files  127 passed (127)",
+        "Tests  1177 passed (1177)",
+        "ℹ tests 320",
+        "ℹ pass 320",
+        "ℹ fail 0",
+        "ℹ skipped 0",
+        "ℹ tests 61",
+        "ℹ pass 61",
+        "ℹ fail 0",
+        "ℹ skipped 0",
+        "ℹ tests 12",
+        "ℹ pass 12",
+        "ℹ fail 0",
+        "ℹ skipped 0",
+        "ℹ tests 15",
+        "ℹ pass 15",
+        "ℹ fail 0",
+        "ℹ skipped 0",
+        "Project guidance passed: budgets, links, commands, migration integrity and session provenance."
+      ]
+    },
+    {
+      "command": "VITEST_MAX_WORKERS=2 corepack pnpm typecheck",
+      "exitCode": 0,
+      "originalLog": ".artifacts/constitution-copy/typecheck.log",
+      "logSha256": "0f5e73196031513a16c8ca6b91b6df55670f542959642e3e3c7d413dc1a6d7ef",
+      "summaryLines": [
+        "Production CSS checked: 2 stylesheet(s), no development host rules."
+      ]
+    },
+    {
+      "command": "VITEST_MAX_WORKERS=2 corepack pnpm test:coverage",
+      "exitCode": 0,
+      "originalLog": ".artifacts/constitution-copy/coverage.log",
+      "logSha256": "a69517b4117b5c6c8572845a5cad6618feb488f9fde6ec0b4cb182ba8bcf5151",
+      "summaryLines": [
+        "Production CSS checked: 2 stylesheet(s), no development host rules.",
+        "RUN  v4.1.10 /workspace/scratch/51b5cbc41fca/yunqi/packages/yunqi-domain",
+        "Test Files  15 passed (15)",
+        "Tests  283 passed (283)",
+        "Statements   : 95.51% ( 447/468 )",
+        "Branches     : 93.6% ( 249/266 )",
+        "Functions    : 100% ( 103/103 )",
+        "Lines        : 97.18% ( 414/426 )",
+        "RUN  v4.1.10 /workspace/scratch/51b5cbc41fca/yunqi/packages/yunqi-client",
+        "Test Files  2 passed (2)",
+        "Tests  11 passed (11)",
+        "Statements   : 100% ( 42/42 )",
+        "Branches     : 100% ( 14/14 )",
+        "Functions    : 100% ( 21/21 )",
+        "Lines        : 100% ( 42/42 )",
+        "RUN  v4.1.10 /workspace/scratch/51b5cbc41fca/yunqi/packages/yunqi-service",
+        "Test Files  18 passed (18)",
+        "Tests  286 passed (286)",
+        "Statements   : 96.44% ( 353/366 )",
+        "Branches     : 87.09% ( 135/155 )",
+        "Functions    : 98.93% ( 93/94 )",
+        "Lines        : 97.68% ( 337/345 )",
+        "RUN  v4.1.10 /workspace/scratch/51b5cbc41fca/yunqi/apps/yunqi-workbench",
+        "Test Files  127 passed (127)",
+        "Tests  1177 passed (1177)",
+        "Statements   : 93.14% ( 5177/5558 )",
+        "Branches     : 89.72% ( 4446/4955 )",
+        "Functions    : 94.76% ( 1194/1260 )",
+        "Lines        : 95.4% ( 4405/4617 )"
+      ]
+    }
+  ],
+  "workbench": {
+    "testFiles": 127,
+    "testsPassed": 1177,
+    "coveragePercent": {
+      "statements": 93.14,
+      "branches": 89.72,
+      "functions": 94.76,
+      "lines": 95.4
+    },
+    "thresholdsPercent": {
+      "statements": 90,
+      "branches": 85,
+      "functions": 90,
+      "lines": 90
+    },
+    "copyButton": {
+      "statements": 100,
+      "branches": 93.54,
+      "functions": 100,
+      "lines": 100
+    },
+    "clipboard": {
+      "statements": 100,
+      "branches": 94.11,
+      "functions": 100,
+      "lines": 100
+    }
+  },
+  "review": {
+    "specConfirmedFindings": 0,
+    "standardsInitialFindings": 2,
+    "standardsRemainingFindingsAfterFix": 0
+  },
+  "notRunLocally": [
+    "Full browser matrix",
+    "Windows desktop/WebView2 live validation",
+    "Paste into a hospital EMR"
+  ]
+}
