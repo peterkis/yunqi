@@ -14,6 +14,7 @@ import {verifyLocalhostHttp} from './localhost-http.mjs';
 import {verifySwaggerHttp} from './swagger-http.mjs';
 
 const publishedContract = parse(await readFile(new URL('../../packages/yunqi-service/openapi/yunqi-service.openapi.yaml', import.meta.url), 'utf8'));
+const swaggerLayout = (await readFile(new URL('./swagger-layout.css', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
 const [original, program, output] = process.argv.slice(2);
 if (!original || !program) throw Error('Expected original-worktree yunqi-http-binary [report.json]');
 const load = path => import(pathToFileURL(resolve(original,path)).href);
@@ -125,6 +126,7 @@ try {
     let expected = Buffer.from(await o.arrayBuffer());
     if (p === '/docs/json') expected = Buffer.from(JSON.stringify(publishedContract));
     if (p === '/docs/yaml') expected = Buffer.from(stringify(publishedContract));
+    if (p === '/docs/static/index.css') expected = Buffer.concat([expected, Buffer.from('\n' + swaggerLayout)]);
     let actual = Buffer.from(await n.arrayBuffer());
     if (p === '/docs' || p === '/docs/') {
       const viewport = '      <meta name="viewport" content="width=device-width, initial-scale=1.0">\n';

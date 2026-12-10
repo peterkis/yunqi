@@ -1,0 +1,47 @@
+/* Keep Swagger's Try it out controls and documented responses in place
+   when the optional Clear button and the live response arrive. */
+.swagger-ui .opblock-body:has(> :is(.execute-wrapper, .btn-group) > .execute) {
+    position: relative;
+}
+
+.swagger-ui .opblock-body > :is(.execute-wrapper, .btn-group):has(> .execute) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 20px;
+}
+
+.swagger-ui .opblock-body > :is(.execute-wrapper, .btn-group):has(> .execute) > .btn {
+    inline-size: 100%;
+    min-inline-size: 0;
+    padding: 8px 12px;
+    border-radius: 4px;
+    transition-property: background-color, border-color, box-shadow, color;
+}
+
+.swagger-ui .opblock-body:has(> :is(.execute-wrapper, .btn-group) > .execute) > .loading-container {
+    position: absolute;
+    inset-inline: 0;
+    z-index: 1;
+    margin: 5rem 0 0;
+    padding: 2rem 0;
+    pointer-events: none;
+}
+
+.swagger-ui .opblock-body:has(> :is(.execute-wrapper, .btn-group) > .execute) .responses-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: [live] clamp(12rem, 36svh, 22rem) [documented] auto;
+    row-gap: 1rem;
+}
+
+.swagger-ui .opblock-body:has(> :is(.execute-wrapper, .btn-group) > .execute) .responses-inner > div {
+    grid-row: live;
+    min-block-size: 0;
+    overflow: auto;
+    scrollbar-gutter: stable;
+}
+
+.swagger-ui .opblock-body:has(> :is(.execute-wrapper, .btn-group) > .execute) .responses-table {
+    grid-row: documented;
+}

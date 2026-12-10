@@ -15,23 +15,14 @@ export interface AsyncStateProps<T> {
   readonly onRetry?: () => void;
   readonly renderData: (data: T) => ReactNode;
   readonly renderLoading?: (message: string | undefined) => ReactNode;
+  readonly wrapFeedback?: (feedback: ReactNode) => ReactNode;
 }
 
 function isEmptyData<T>(data: T): boolean {
   return Array.isArray(data) && data.length === 0;
 }
 
-export function AsyncState<T>({
-  data,
-  error,
-  isPending,
-  loadingMessage = '正在加载',
-  errorMessage = '加载失败',
-  emptyMessage = '暂无数据',
-  onRetry,
-  renderData,
-  renderLoading,
-}: AsyncStateProps<T>) {
+export function useDelayedLoading(isPending: boolean) {
   const [loading, setLoading] = useState<'hidden' | 'minimum' | 'ready'>('hidden');
 
   useEffect(() => {
@@ -50,24 +41,39 @@ export function AsyncState<T>({
     if (!isPending && loading === 'ready') setLoading('hidden');
   }, [isPending, loading]);
 
-  if (loading === 'minimum' || (isPending && loading === 'ready')) {
-    return renderLoading ? <>{renderLoading(loadingMessage)}</> : <LoadingState message={loadingMessage} />;
+  return loading === 'minimum' || (isPending && loading === 'ready');
+}
+
+export function AsyncState<T>({
+  data,
+  error,
+  isPending,
+  loadingMessage = '正在加载',
+  errorMessage = '加载失败',
+  emptyMessage = '暂无数据',
+  onRetry,
+  renderData,
+  renderLoading,
+  wrapFeedback = feedback => feedback,
+}: AsyncStateProps<T>) {
+  if (useDelayedLoading(isPending)) {
+    return wrapFeedback(renderLoading ? renderLoading(loadingMessage) : <LoadingState message={loadingMessage} />);
   }
 
-  if (isPending) return renderLoading ? <>{renderLoading(undefined)}</> : null;
+  if (isPending) return wrapFeedback(renderLoading?.(undefined) ?? null);
 
   if (error !== null && error !== undefined) {
-    return (
+    return wrapFeedback(
       <ErrorState
         message={errorMessage}
         onRetry={onRetry}
         retryLabel="重试"
-      />
+      />,
     );
   }
 
   if (data === null || data === undefined || isEmptyData(data)) {
-    return <EmptyState message={emptyMessage} />;
+    return wrapFeedback(<EmptyState message={emptyMessage} />);
   }
 
   return <>{renderData(data)}</>;

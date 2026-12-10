@@ -55,6 +55,11 @@
 }
 .constitution-context-rows dt { color: var(--ink-tertiary); font-size: var(--ts-small); letter-spacing: var(--type-label-tracking); }
 .constitution-context-rows dd { min-width: 0; margin: 0; overflow-wrap: break-word; font-size: var(--ts-small); font-weight: var(--type-body-strong-weight); }
+.constitution-context-current { min-block-size: calc(2lh + var(--space-0_5)); }
+.constitution-current-retry {
+  padding: 0; border: 0; background: transparent; color: var(--accent);
+  font: inherit; text-decoration: underline; cursor: pointer;
+}
 .constitution-context-rows a { color: var(--accent); }
 .constitution-context-fact, .constitution-context-candidates {
   display: grid;
@@ -500,6 +505,9 @@
   .constitution-answer-options[aria-disabled="true"] .ds-scale-option[aria-checked="true"] .ds-scale-option__face { box-shadow: var(--constitution-answer-confirm-shadow); }
 }
 .constitution-notes { display: grid; gap: 0; }
+.constitution-notes[data-reserve-context]::after {
+  content: ''; block-size: calc(var(--more-row-height) + var(--constitution-hairline));
+}
 .constitution-actions {
   position: relative;
   isolation: isolate;

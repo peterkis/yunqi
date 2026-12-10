@@ -46,13 +46,13 @@
 
 | 用途 | 黑体 | 宋体 |
 | --- | --- | --- |
-| 常用界面文字 | `YunQiUISans-VF.woff2`（311,824 B） | `YunQiUISerif-VF.woff2`（413,292 B） |
+| 常用界面文字 | `YunQiUISans-VF.woff2`（311,864 B） | `YunQiUISerif-VF.woff2`（413,116 B） |
 | 其余文字的离线回退 | `NotoSansSC-VF.woff2` | `NotoSerifSC-VF.woff2` |
 
 - [字体样式](../../apps/yunqi-workbench/src/styles/fonts.css)在原有 CSS 家族名 `Noto Sans SC`、`Noto Serif SC` 下分别声明两个字体文件。每一家族的两组 `unicode-range` 互斥，合起来覆盖 U+0000–U+10FFFF。浏览器按实际文字和字体可用字形选择，其中“甲”命中常用字库，“龘”由对应的完整原字体绘制。各声明使用 `font-display: swap`、`font-weight: 400 700`。
-- HTML 只预载常用黑体，页面出现宋体文字时加载常用宋体。当下页可用常用字“甲”提前加载环中央的宋体标题。空缓存浏览器进入当下、先天、量表默认页面，当前两份常用字库的字体资源正文合计 725,116 B。展现常用范围以外的文字时允许增加完整字库请求。所有字体、许可、图标均随应用离线分发，禁止远程字体或图标服务。网页部署若配置不可变缓存，更换字库内容时须同步更新字体 URL 及引用。
+- HTML 只预载常用黑体，页面出现宋体文字时加载常用宋体。当下页可用常用字“甲”提前加载环中央的宋体标题。空缓存浏览器进入当下、先天、量表默认页面，当前两份常用字库的字体资源正文合计 724,980 B。展现常用范围以外的文字时允许增加完整字库请求。所有字体、许可、图标均随应用离线分发，禁止远程字体或图标服务。网页部署若配置不可变缓存，更换字库内容时须同步更新字体 URL 及引用。
 - 原始黑体、宋体和 SIL OFL 1.1 许可从上游同步，随[工作台字体资源](../../apps/yunqi-workbench/public/fonts)完整分发。派生字库使用自己的内部名称 YunQi UI Sans／YunQi UI Serif，并保留原版权及许可。更新上游文件时，同时核对上表原件摘要、两种字库的字重、字形和同家族回退。
-- 两份常用字库的 CSS 常用区各声明 1,147 个码点，包括判定标准使用的“阈”和“ƒ”。调整文字范围时，审阅[字符表](../../apps/yunqi-workbench/scripts/ui-font-characters.txt)，按[生成脚本](../../apps/yunqi-workbench/scripts/build-ui-fonts.py)的依赖说明重新生成并检入两份常用字体与四条 CSS 声明。普通构建直接使用仓库内的产物。更新本表的大小和 [Workbench 验收](../agents/verification.md#ui验收门禁)，验证冷启动请求、实际字形、稀有字回退和换行。
+- 两份常用字库各覆盖 1,148 个码点，包括“阈”“ƒ”和 U+202F 窄不换行空格。生成子集时将 U+202F 映射到思源字库已有的空白字形。Windows 本地回退微软雅黑和宋体使用与思源匹配的垂直指标，保留汉字的一字宽。调整时按[字符表](../../apps/yunqi-workbench/scripts/ui-font-characters.txt)和[生成脚本](../../apps/yunqi-workbench/scripts/build-ui-fonts.py)再生字库及 CSS，更新本表并按 [Workbench 验收](../agents/verification.md#ui验收门禁)核对字体请求、字形和换行。
 
 ## 原型画板
 

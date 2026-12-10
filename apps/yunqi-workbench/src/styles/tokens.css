@@ -196,9 +196,9 @@
   --stage-node-ring-strong: 2.5px;
   --z-panel: 1000;
   --z-popover: 1020;
-  --font-mono: "Lucida Console", "Courier New", ui-monospace, Consolas, "Liberation Mono", "Noto Sans SC", monospace;
-  --font-sans: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif;
-  --font-serif: "Noto Serif SC", "SimSun", "Songti SC", serif;
+  --font-mono: "Lucida Console", "Courier New", ui-monospace, Consolas, "Liberation Mono", "Noto Sans SC", "YunQi Sans Fallback", monospace;
+  --font-sans: "Noto Sans SC", "YunQi Sans Fallback", "Microsoft YaHei", "PingFang SC", sans-serif;
+  --font-serif: "Noto Serif SC", "YunQi Serif Fallback", "SimSun", "Songti SC", serif;
   --type-display-xl-size: 40px;
   --type-display-xl-line: 1;
   --type-display-xl-weight: 700;
@@ -462,9 +462,9 @@
   --stage-node-ring-strong: 2.5px;
   --z-panel: 1000;
   --z-popover: 1020;
-  --font-mono: "Lucida Console", "Courier New", ui-monospace, Consolas, "Liberation Mono", "Noto Sans SC", monospace;
-  --font-sans: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif;
-  --font-serif: "Noto Serif SC", "SimSun", "Songti SC", serif;
+  --font-mono: "Lucida Console", "Courier New", ui-monospace, Consolas, "Liberation Mono", "Noto Sans SC", "YunQi Sans Fallback", monospace;
+  --font-sans: "Noto Sans SC", "YunQi Sans Fallback", "Microsoft YaHei", "PingFang SC", sans-serif;
+  --font-serif: "Noto Serif SC", "YunQi Serif Fallback", "SimSun", "Songti SC", serif;
   --type-display-xl-size: 40px;
   --type-display-xl-line: 1;
   --type-display-xl-weight: 700;

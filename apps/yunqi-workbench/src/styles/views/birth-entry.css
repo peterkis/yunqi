@@ -68,14 +68,16 @@
 .birth-slot[data-invalid=true], .birth-slot[data-invalid=true] .birth-slot__value { color: var(--input-error-fg); }
 .birth-slot__badge { color: var(--accent); font-size: var(--ts-small); white-space: nowrap; font-family: var(--font-mono); }
 .birth-entry__preview {
-  min-height: var(--space-6); display: flex; justify-content: center; align-items: baseline; flex-wrap: wrap;
-  column-gap: var(--space-1_5); text-align: center; color: var(--ink-secondary);
+  display: grid; grid-template-columns: minmax(0, 1fr) 5em; align-items: baseline;
+  min-block-size: 2lh; column-gap: var(--space-1_5); color: var(--ink-secondary);
   font-size: var(--ts-small); line-height: var(--ts-small-line); font-variant-numeric: tabular-nums;
 }
+.birth-entry__preview-copy { overflow-wrap: anywhere; }
 .birth-entry__preview [data-preview-date] { font-family: var(--font-mono); }
 .birth-entry__preview[data-tone=error] { color: var(--input-error-fg); }
 .birth-entry__preview[data-tone=attention] { color: var(--relation-adverse-fg); }
 .birth-entry__preview button { color: inherit; background: transparent; border: 0; padding: 0; font: inherit; text-decoration: underline; cursor: pointer; }
+.birth-entry__time-toggle { inline-size: 100%; text-align: end; white-space: nowrap; }
 .birth-entry__boundaries { margin: var(--space-1) 0 0; text-align: center; color: var(--relation-adverse-fg); font-size: var(--ts-small); }
 .birth-entry__matches { display: grid; gap: var(--space-1); margin-top: var(--space-2); }
 .birth-entry__time { display: flex; justify-content: center; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
@@ -232,7 +234,7 @@
   font-size: var(--ts-display-hero); line-height: var(--ts-display-hero-line);
   font-weight: var(--type-title-weight); letter-spacing: .04em;
 }
-.birth-seal__caption { max-width: 79%; font-size: var(--ts-body); line-height: var(--ts-body-line); }
+.birth-seal__caption { inline-size: 79%; font-size: var(--ts-body); line-height: var(--ts-body-line); }
 .birth-entry--inline .birth-slots {
   width: min(85%, 320px); margin: var(--space-1) auto; align-items: center;
 }
@@ -269,9 +271,9 @@
   .birth-landscape { padding-block: 0; }
   .birth-entry--inline .birth-entry__body > .ds-segmented-control > button { height: var(--segment-height); }
   .birth-entry--inline .birth-keypad button { min-height: var(--control-height); }
-  .birth-entry--inline .birth-keypad { gap: var(--space-1); margin-bottom: var(--space-1); }
+  .birth-entry--inline .birth-keypad { gap: var(--space-0_5) var(--space-1); margin-bottom: var(--space-1); }
   .birth-entry--inline .birth-slot__value { min-height: var(--segment-height); }
-  .birth-entry--inline .birth-entry__dock { padding: var(--space-1_5); }
+  .birth-entry--inline .birth-entry__dock { padding: var(--space-1_5); padding-block: var(--space-1); }
   .birth-entry--inline .birth-seal__caption { font-size: var(--ts-small); }
   .birth-seal__separator { display: none; }
   .birth-seal__movement { display: block; white-space: nowrap; }

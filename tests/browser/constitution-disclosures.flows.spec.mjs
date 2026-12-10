@@ -7,6 +7,31 @@ import {
 
 const linkedResult = { result: true, snapshot: 'present', birthCandidates: 1 };
 
+test('the available questionnaire stays in place when current context arrives', async ({ page }) => {
+  const { promise: hold, resolve: release } = Promise.withResolvers();
+  await page.route('**/api/v1/yunqi/learning/current', async route => {
+    await hold;
+    await route.fallback();
+  });
+  try {
+    await page.goto('/yunqi/constitution');
+    const card = page.getByRole('radio', { name: '男性量表', exact: true });
+    await expect(card).toBeVisible();
+    await expect(page.getByText('正在加载当前运气', { exact: true })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const source = page.locator('.constitution-source > summary');
+    const positions = () => Promise.all([card.boundingBox(), source.boundingBox()]);
+    const before = await positions();
+    expect(before).not.toContain(null);
+    release();
+    await expect(page.locator('.constitution-context-rows .constitution-context-fact')).toBeVisible();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    expect(await positions()).toEqual(before);
+  } finally {
+    release();
+  }
+});
+
 async function linkedResultPage(page) {
   await page.goto('/yunqi/birth');
   await fillBirthDate(page, '1990-05-12');

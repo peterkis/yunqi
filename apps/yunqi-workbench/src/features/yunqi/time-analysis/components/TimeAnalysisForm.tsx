@@ -136,15 +136,17 @@ export function TimeAnalysisForm({ draft, inputError, isPending, onInputChange, 
         </label>
       </div>;
     })}
-    {inputError && <p id="time-analysis-error" role="alert">{inputError.message}</p>}
+    <div className="specified-time-feedback">
+      {inputError && <p id="time-analysis-error" role="alert">{inputError.message}</p>}
+      {anchorLoading && <p role="status">正在读取快捷时点</p>}
+      {anchorError && <p role="alert">未能读取快捷时点，请重试或手动填写。</p>}
+    </div>
     <div className="specified-time-anchors" role="group" aria-label="快捷锚点">
       <span>快捷锚点</span>
       <button type="button" disabled={isPending || anchorLoading} onClick={() => onAnchor('now')}>当前时刻</button>
       <button type="button" disabled={isPending || anchorLoading} onClick={() => onAnchor('boundary')}>{anchorYear ?? '本年'} 大寒交运</button>
       <button type="button" disabled={isPending || anchorLoading} onClick={() => onAnchor('midnight')}>整点 00:00:00</button>
     </div>
-    {anchorLoading && <p role="status">正在读取快捷时点</p>}
-    {anchorError && <p role="alert">未能读取快捷时点，请重试或手动填写。</p>}
     <NumericKeypad disabled={isPending} clearLabel="清空日期和时刻" onKey={pressKey} />
     <Button disabled={isPending} type="submit">{isPending ? '正在分析' : '开始分析'}<ArrowRight aria-hidden="true" /></Button>
   </form>;

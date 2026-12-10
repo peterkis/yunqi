@@ -18,6 +18,8 @@ FONTS = WORKBENCH / "public" / "fonts"
 CHARACTERS = Path(__file__).with_name("ui-font-characters.txt")
 MAX_CODEPOINT = 0x10FFFF
 STYLES = ("Sans", "Serif")
+LOCAL_FALLBACKS = {"Sans": "Microsoft YaHei", "Serif": "SimSun"}
+NARROW_NO_BREAK_SPACE = 0x202F
 
 
 def intervals(points):
@@ -58,6 +60,11 @@ def face(style, filename, coverage):
 
 def build_font(style, points, destination):
     with TTFont(FONTS / f"Noto{style}SC-VF.woff2", recalcTimestamp=False) as font:
+        # Noto ships a sub-em space but no U+202F. Alias its glyph in the
+        # derivative only, keeping U+202F's line-breaking behavior.
+        for table in font["cmap"].tables:
+            if table.isUnicode() and 0x20 in getattr(table, "cmap", {}):
+                table.cmap.setdefault(NARROW_NO_BREAK_SPACE, table.cmap[0x20])
         missing = points.difference(font.getBestCmap())
         if missing:
             raise ValueError(f"{style} source lacks selected codepoints: {sorted(missing)}")
@@ -83,6 +90,21 @@ def build_font(style, points, destination):
         font.save(destination)
 
 
+def fallback_face(style):
+    # The local CJK fallbacks and Noto use one em for ideographic advances.
+    # Match Noto's vertical metrics without scaling those advances.
+    with TTFont(FONTS / f"Noto{style}SC-VF.woff2") as font:
+        metrics = font["hhea"]
+        units = font["head"].unitsPerEm
+        return f'''@font-face {{
+  font-family: "YunQi {style} Fallback";
+  src: local("{LOCAL_FALLBACKS[style]}");
+  ascent-override: {metrics.ascent / units:.4%};
+  descent-override: {-metrics.descent / units:.4%};
+  line-gap-override: {metrics.lineGap / units:.4%};
+}}'''
+
+
 def write_stylesheet(path, points):
     common = list(intervals(points))
     rest = list(remaining_ranges(common))
@@ -90,12 +112,13 @@ def write_stylesheet(path, points):
     for style in STYLES:
         blocks.append(face(style, f"Noto{style}SC-VF.woff2", rest))
         blocks.append(face(style, f"YunQiUI{style}-VF.woff2", common))
+        blocks.append(fallback_face(style))
     path.write_text("\n\n".join(blocks) + "\n", encoding="utf-8", newline="\n")
 
 
 def main():
     text = "".join(CHARACTERS.read_text(encoding="utf-8").splitlines())
-    points = set(range(0x20, 0x7F)) | set(map(ord, text))
+    points = set(range(0x20, 0x7F)) | set(map(ord, text)) | {NARROW_NO_BREAK_SPACE}
     with TemporaryDirectory(dir=WORKBENCH) as temporary:
         stage = Path(temporary)
         for style in STYLES:

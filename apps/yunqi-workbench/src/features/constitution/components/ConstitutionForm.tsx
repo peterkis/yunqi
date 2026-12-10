@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { ArrowLeft, ChevronDown } from 'lucide-react';
 import { Button } from '../../../components/design/Button';
 import { InlineText } from '../../../components/design/InlineText';
@@ -51,11 +51,12 @@ export interface ConstitutionFormProps {
   readonly onProgressChange?: (progress: ConstitutionSessionProgress) => void;
   readonly questionnaire: ConstitutionQuestionnaireViewModel;
   readonly context?: ConstitutionContextViewModel;
+  readonly currentFallback?: ReactNode;
   readonly onSessionChange?: (active: boolean) => void;
   readonly actionsEnabled?: boolean;
 }
 
-export function ConstitutionForm({ questionnaire, context, onSessionChange, onProgressChange, actionsEnabled = true }: ConstitutionFormProps) {
+export function ConstitutionForm({ questionnaire, context, currentFallback, onSessionChange, onProgressChange, actionsEnabled = true }: ConstitutionFormProps) {
   const mutation = useConstitutionAssessment();
   const visible = useSessionVisible();
   const level = useMotionLevel();
@@ -412,7 +413,7 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
     if (!confirming && (!hasSession || completed < questions.length || mutation.isError)) score(answers);
   }
 
-  const disclosureRows = !assessment && <div className="constitution-notes">
+  const disclosureRows = !assessment && <div className="constitution-notes" data-reserve-context={!context && currentFallback !== undefined || undefined}>
     <details className="constitution-disclosure constitution-source">
       <MoreRowSummary>量表来源与适用说明</MoreRowSummary>
       <p className="constitution-meta num"><InlineText>{`${questionnaire.title} · ${questionnaire.version}`}</InlineText></p>
@@ -444,7 +445,7 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
           <Button disabled={mutation.isPending} onClick={saveCorrection}>保存并重新计分</Button>
         </div> : answering || review ? undefined : actions} />
       <form ref={formRef} id={formId} className="constitution-answer-form" onSubmit={submit} aria-label="中医体质量表" aria-busy={mutation.isPending}>
-        {!review && <ConstitutionContext context={context}>
+        {!review && <ConstitutionContext context={context} currentFallback={currentFallback}>
           {progress && !assessment ? <section className="constitution-dimensions">
             <div className="constitution-progress-header" onKeyDown={event => {
               if (event.key !== 'Escape' || nativeSexPopover || !confirmingSexChange) return;

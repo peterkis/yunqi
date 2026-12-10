@@ -280,7 +280,8 @@
 }
 
 .panel-shell__byline { display: inline-flex; align-items: center; gap: var(--space-0_5); }
-.panel-shell__footer > .num,
+.panel-shell__byline > :last-child { min-inline-size: 4.25em; }
+.panel-shell__footer > .num { font-family: var(--font-mono); white-space: nowrap; }
 .panel-shell__byline { white-space: nowrap; }
 @container workbench (width < 360px) {
   .panel-shell__footer { padding-inline: var(--space-2); gap: var(--space-1); }
@@ -288,12 +289,15 @@
 }
 
 .panel-shell__credit {
-  display: inline-block;
+  display: inline-grid;
+  grid-template-columns: 3em .8em 5em;
+  column-gap: var(--space-0_5);
   padding-inline: var(--space-2);
   border-radius: var(--radius-full);
   background: var(--accent-subtle);
   color: var(--ink-primary);
 }
+.panel-shell__credit > span { text-align: center; }
 
 .panel-shell__skip-link {
   position: absolute;

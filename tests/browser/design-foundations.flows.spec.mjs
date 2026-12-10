@@ -143,9 +143,8 @@ for (const theme of ['light', 'dark']) {
         await testInfo.attach('foundation-metrics', { body: JSON.stringify({ theme, fonts: [...fonts], metrics }, null, 2), contentType: 'application/json' });
       }
     }
-    // The fixture's U+202F status separator can also request the full sans font.
     const uiFonts = ['/fonts/YunQiUISans-VF.woff2', '/fonts/YunQiUISerif-VF.woff2'];
-    expect([...fonts].filter(path => path !== '/fonts/NotoSansSC-VF.woff2').sort()).toEqual(uiFonts);
+    expect([...fonts].sort()).toEqual(uiFonts);
     expect(diagnostics.requests).toEqual([]);
     const quoteCard = page.getByRole('region', { name: '当下原文', exact: true });
     await expect(quoteCard.getByText('文献线索，非个体发病预测。', { exact: true })).toHaveCount(1);

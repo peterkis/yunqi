@@ -1,5 +1,5 @@
 // Rebuild the embedded HTTP bodies from a built reference workspace with locked dependencies.
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -13,6 +13,7 @@ const [{ buildApp }, { tyme4tsCalendarProvider: provider }] = await Promise.all(
 ]);
 const app = await buildApp({ provider, now: () => 0 });
 const dest = new URL('../assets/', import.meta.url);
+const layoutCss = (await readFile(new URL('./swagger-layout.css', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
 const entries = [
   ['/docs', 'index.html'],
   ['/docs/', 'index-slash.html'],
@@ -39,6 +40,7 @@ try {
         '$1<meta name="viewport" content="width=device-width, initial-scale=1.0">\n$1$2',
       ));
     } else if (filename.endsWith('.gz')) {
+      if (filename === 'index.css.gz') bytes = Buffer.concat([bytes, Buffer.from('\n' + layoutCss)]);
       bytes = gzipSync(bytes, { level: 9 });
     }
     await writeFile(new URL(filename, dest), bytes);

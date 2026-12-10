@@ -395,6 +395,38 @@ test('specified time keyboard segments advance through minutes and accept an omi
   expect(diagnostics.requests).toHaveLength(1);
 });
 
+test('specified time keeps its actions stationary through an invalid field and a delayed anchor response', async ({ page }) => {
+  const { promise: hold, resolve: release } = Promise.withResolvers();
+  await page.route('**/api/v1/yunqi/learning/current', async route => {
+    await hold;
+    await route.fallback();
+  });
+  try {
+    await page.goto('/yunqi/calculate');
+    const form = page.getByRole('form', { name: '指定时点分析表单' });
+    const submit = form.getByRole('button', { name: '开始分析' });
+    const keypad = form.getByRole('group', { name: '数字键盘' });
+    const positions = () => Promise.all([keypad.boundingBox(), submit.boundingBox()]);
+    await expect(submit).toBeVisible();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const before = await positions();
+    expect(before).not.toContain(null);
+    await submit.click();
+    await expect(form.getByRole('alert')).toHaveText('请输入四位有效年份。');
+    expect(await positions()).toEqual(before);
+    await form.getByRole('button', { name: '当前时刻' }).click();
+    await expect(form.getByRole('status')).toHaveText('正在读取快捷时点');
+    expect(await positions()).toEqual(before);
+    release();
+    await expect(form.getByRole('status')).toHaveCount(0);
+    await expect(form.getByRole('alert')).toHaveCount(0);
+    await expect(form.getByRole('textbox', { name: '年', exact: true })).toHaveValue('2024');
+    expect(await positions()).toEqual(before);
+  } finally {
+    release();
+  }
+});
+
 test('specified time keypad replaces the prefill and submits a mouse-entered date and time', async ({ page, diagnostics }) => {
   await loadCurrent(page);
   await page.getByRole('link', { name: '指定时点', exact: true }).click();
