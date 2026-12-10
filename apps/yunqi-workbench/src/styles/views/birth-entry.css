@@ -178,7 +178,7 @@
 
 /* Landscape composition for the initial page. The edit sheet uses the plain form above. */
 .birth-entry--inline {
-  --birth-seal-size: clamp(126px, calc(48vh - 196px), 204px);
+  --birth-seal-size: clamp(126px, calc(48dvh - 196px), 204px);
   --birth-seal-ink: var(--accent);
   --birth-rim: var(--accent-muted);
   --birth-key-tint: var(--accent-subtle);
@@ -266,7 +266,8 @@
 .birth-entry--inline .birth-keypad button:active:not(:disabled) { color: var(--accent); background: var(--surface-card); }
 .birth-entry--inline .birth-entry__privacy { margin-top: var(--space-1); }
 [data-theme=dark] .birth-landscape::before { opacity: .23; filter: grayscale(1) invert(1); mix-blend-mode: screen; }
-@media (max-height: 690px) {
+/* The regular spacing needs room for the reserved preview and all four keypad rows. */
+@media (max-height: 800px) {
   .birth-entry--inline .birth-entry__canvas { padding-bottom: 0; }
   .birth-landscape { padding-block: 0; }
   .birth-entry--inline .birth-entry__body > .ds-segmented-control > button { height: var(--segment-height); }

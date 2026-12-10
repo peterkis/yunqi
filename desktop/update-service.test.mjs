@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, verify } from 'node:crypto';
 import { once } from 'node:events';
+import fs from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -43,12 +45,46 @@ test('signed release, bounded concurrent transfer, resume, and signed withdrawal
   const manifest = verifyResponse(releaseEnvelope, releaseKeys.publicKey);
   assert.deepEqual(manifest, release);
 
+  const firstPath = '/chunks/' + manifest.digest + '/0';
+  const firstPackage = join(root, 'packages', release.digest + '.exe');
+  const readEnded = Promise.withResolvers();
+  const closeRead = Promise.withResolvers();
+  const readStream = fs.createReadStream;
+  // Hold EOF after the last filesystem buffer has been read. A Windows file
+  // close can be delayed in the same gap before the async iterator ends.
+  const mockStream = t.mock.method(fs, 'createReadStream', (file, options) => {
+    const stream = readStream(file, options);
+    if (file === firstPackage && options?.start === 0) {
+      const chunks = stream[Symbol.asyncIterator].bind(stream);
+      stream[Symbol.asyncIterator] = async function* () {
+        yield* { [Symbol.asyncIterator]: chunks };
+        readEnded.resolve();
+        await closeRead.promise;
+      };
+    }
+    return stream;
+  });
+  syncBuiltinESMExports();
+  t.after(() => { closeRead.resolve(); mockStream.mock.restore(); syncBuiltinESMExports(); });
+  let bytesWritten = 0;
+  service.prependListener('request', (request, response) => {
+    if (request.url !== firstPath) return;
+    const write = response.write.bind(response);
+    response.write = (chunk, ...args) => { bytesWritten += chunk.length; return write(chunk, ...args); };
+  });
+
   const start = performance.now();
-  const first = await get('/chunks/' + manifest.digest + '/0');
+  const first = await get(firstPath);
   const busy = await get('/chunks/' + manifest.digest + '/1');
   assert.equal(busy.status, 503);
   assert.equal(busy.headers.get('retry-after'), '3');
-  const prefix = Buffer.from(await first.arrayBuffer());
+  const body = first.arrayBuffer();
+  try {
+    await Promise.race([readEnded.promise, body.then(() => readEnded.promise)]);
+    assert.ok(bytesWritten < Number(first.headers.get('content-length')),
+      'a client cannot receive the whole chunk while the file stream still holds the transfer slot');
+  } finally { closeRead.resolve(); }
+  const prefix = Buffer.from(await body);
   assert.ok(performance.now() - start >= 980, '2 MiB transfers respect the configured 2 MiB/s rate');
   assert.equal(createHash('sha256').update(prefix).digest('hex'), manifest.chunks[0]);
 

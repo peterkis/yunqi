@@ -9,6 +9,8 @@ import { emptyBirthDraft, sameBirthSubmission, type BirthDraft, type BirthSlot, 
 import { QuoteBlock } from '../../../../components/design/QuoteBlock';
 import { PanelSummary } from '../../../../components/layout/PanelSummary';
 import { PanelView } from '../../../../components/layout/PanelView';
+import { syncScrollHeader } from '../../../../lib/scroll-header';
+import { restoreScrollTabs } from '../../../../lib/scroll-tabs';
 import { useSessionVisible } from '../../../../components/layout/SessionVisibility';
 import { YunQiTimeDisplay } from '../../../../components/time/YunQiTimeDisplay';
 import { YunQiTimeDetails } from '../../../../components/time/YunQiTimeDetails';
@@ -141,7 +143,18 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
   useLayoutEffect(() => {
     if (wasShowingForm.current && !showForm && visible && !reading) {
       if (sheetOpener.current?.isConnected) sheetOpener.current.focus({ preventScroll: true });
-      else resultSummary.current?.focus();
+      else {
+        const summary = resultSummary.current;
+        const content = summary?.closest('main');
+        summary?.focus({ preventScroll: true });
+        // A newly submitted comparison starts at the top of its reading pane.
+        // Reset the glass header and tabs before the queued scroll event.
+        if (content) {
+          content.scrollTop = 0;
+          syncScrollHeader(content);
+          restoreScrollTabs(content, 0, false);
+        }
+      }
       sheetOpener.current = null;
     }
     wasShowingForm.current = showForm;
