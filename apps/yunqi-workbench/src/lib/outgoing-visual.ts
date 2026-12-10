@@ -234,3 +234,49 @@ export function createOutgoingVisual(scope: string) {
     }
   } };
 }
+
+let sectionFreeze: CSSStyleSheet | undefined;
+
+/** Clone one measured section inside its theme and container-query ancestry. */
+export function createOutgoingSectionVisual(scope: string, source: HTMLElement, bounds: DOMRectReadOnly, viewport: DOMRectReadOnly) {
+  const theme = source.closest('.theme-root');
+  const panel = source.closest<HTMLElement>('.panel-shell');
+  if (!theme || !panel) throw new Error('No workbench section to decorate');
+
+  const host = document.createElement('div');
+  host.dataset.motionOutgoing = scope;
+  host.inert = true;
+  host.setAttribute('aria-hidden', 'true');
+  Object.assign(host.style, { inset: `${viewport.top}px auto auto ${viewport.left}px`, width: `${viewport.width}px`, height: `${viewport.height}px` });
+  const picture = document.createElement('div');
+  picture.dataset.motionPicture = '';
+  const shadow = picture.attachShadow({ mode: 'closed' });
+  if (!sectionFreeze) {
+    sectionFreeze = new CSSStyleSheet();
+    sectionFreeze.replaceSync('*, *::before, *::after { animation: none !important; transition: none !important; pointer-events: none !important; } *::details-content { animation: none !important; transition: none !important; pointer-events: none !important; }');
+  }
+  shadow.adoptedStyleSheets = [...snapshotStyles(), sectionFreeze];
+
+  const copy = source.cloneNode(true) as HTMLElement;
+  Object.assign(copy.style, { position: 'absolute', left: `${bounds.left - viewport.left}px`, top: `${bounds.top - viewport.top}px`, width: `${bounds.width}px` });
+  const focused = document.activeElement;
+  if (focused instanceof HTMLElement && source.contains(focused) && focused.matches(':focus-visible')) {
+    const mirror = counterpart(source, copy, focused) as HTMLElement;
+    const style = getComputedStyle(focused);
+    mirror.style.outline = style.outline;
+    mirror.style.outlineOffset = style.outlineOffset;
+  }
+  let branch = copy;
+  for (let parent = source.parentElement; parent; parent = parent.parentElement) {
+    const wrapper = parent.cloneNode(false) as HTMLElement;
+    if (parent === panel) {
+      Object.assign(wrapper.style, { width: `${viewport.width}px`, background: 'none', boxShadow: 'none' });
+    } else wrapper.style.display = 'contents';
+    wrapper.append(branch);
+    branch = wrapper;
+    if (parent === theme) break;
+  }
+  shadow.append(branch);
+  host.append(picture);
+  return { host, picture, copy, mount() { document.body.append(host); } };
+}

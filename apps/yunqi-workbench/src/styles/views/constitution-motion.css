@@ -178,6 +178,12 @@
 @keyframes constitution-bar-in { from { opacity: 0; transform: scaleX(0); } to { opacity: 1; transform: scaleX(1); } }
 @keyframes constitution-fade-in { from { opacity: 0; } to { opacity: 1; } }
 
+/* The inert pictures provide the moving paint while the live reading pane
+   keeps its original layout, keyboard focus and pointer hit testing. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion="full"] .panel-shell__content[data-constitution-review-motion] > * { opacity: 0; }
+}
+
 .constitution-destroy-ghost {
   position: absolute;
   z-index: var(--z-popover);

@@ -26,10 +26,28 @@ async function openDestroyCapsule(bar, trigger, button, row, testInfo) {
 
   const cancel = bar.getByRole('button', { name: '取消', exact: true });
   const read = () => bar.evaluate(element => {
-    const pill = getComputedStyle(element, '::before');
+    const paintedFace = host => {
+      const style = getComputedStyle(host, '::before');
+      const width = Number.parseFloat(style.width);
+      const height = Number.parseFloat(style.height);
+      const [originX, originY] = style.transformOrigin.split(' ').map(Number.parseFloat);
+      const transform = new DOMMatrixReadOnly(style.transform === 'none' ? undefined : style.transform);
+      // Pseudo-elements lack a DOM rect. Project their corners about the
+      // computed transform origin to measure the surface at this frame.
+      const corners = [[0, 0], [width, 0], [0, height], [width, height]].map(([x, y]) =>
+        transform.transformPoint(new DOMPoint(x - originX, y - originY)));
+      const xs = corners.map(point => point.x);
+      const ys = corners.map(point => point.y);
+      return {
+        width: Math.max(...xs) - Math.min(...xs),
+        height: Math.max(...ys) - Math.min(...ys),
+        right: Number.parseFloat(style.right) + width - (originX + Math.max(...xs)),
+      };
+    };
+    const pill = paintedFace(element);
     const core = element.querySelector('[data-confirm-destroy]');
     const confirm = element.querySelector('.constitution-actions__state--confirm');
-    const coreFace = getComputedStyle(core, '::before');
+    const coreFace = paintedFace(core);
     const { x, y, width, height } = element.getBoundingClientRect();
     const host = element.parentElement;
     const fixed = host.matches('.panel-shell__actions') ? {
@@ -38,8 +56,7 @@ async function openDestroyCapsule(bar, trigger, button, row, testInfo) {
     } : undefined;
     return {
       row: { x, y, width, height }, fixed,
-      width: parseFloat(pill.width), height: parseFloat(pill.height), right: parseFloat(pill.right),
-      coreWidth: parseFloat(coreFace.width), coreRight: parseFloat(coreFace.right),
+      ...pill, coreWidth: coreFace.width, coreRight: coreFace.right,
       triggerOpacity: Number(getComputedStyle(element.querySelector('.constitution-actions__trigger-label')).opacity),
       confirmOpacity: Number(getComputedStyle(core.firstElementChild).opacity),
       promptOpacity: Number(getComputedStyle(confirm.firstElementChild).opacity),

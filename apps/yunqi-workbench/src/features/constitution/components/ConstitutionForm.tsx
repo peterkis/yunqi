@@ -21,6 +21,7 @@ import { ConstitutionContext, ConstitutionContextDetails } from './ConstitutionC
 import { ConstitutionDimension } from './ConstitutionDimension';
 import { FloatingConfirmHud } from './FloatingConfirmHud';
 import { fadeDestroyedAnswer } from './destroy-answer-visual';
+import { useConstitutionReviewMotion } from './useConstitutionReviewMotion';
 
 export const ANSWER_HOLD_MS = 300;
 
@@ -83,6 +84,7 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
   const sexRef = useRef<HTMLFieldSetElement>(null);
   const changeSexRef = useRef<HTMLButtonElement>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
+  const transitionReview = useConstitutionReviewMotion(formRef, reviewButton, actionsEnabled);
   const correctionActions = useRef<HTMLDivElement>(null);
   const reviewFocus = useRef<'entry' | 'decision' | undefined>(undefined);
   const focusSex = useRef(false);
@@ -298,9 +300,11 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
   }
 
   function openReview() {
-    cancelEnd();
-    setRevealResult(false);
-    setReview('list');
+    transitionReview(true, () => {
+      cancelEnd();
+      setRevealResult(false);
+      setReview('list');
+    });
   }
 
   function editAnswer(index: number) {
@@ -317,6 +321,10 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
     setReview(returnToList ? 'list' : undefined);
     if (!returnToList) setQuestionIndex(questions.length);
     setCorrection(undefined);
+  }
+
+  function closeReview() {
+    transitionReview(false, leaveReviewEditor);
   }
 
   function saveCorrection() {
@@ -435,11 +443,15 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
   return (
     <div className="constitution-session" data-entry={!hasSession || undefined} onKeyDown={(event) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (review) { event.preventDefault(); leaveReviewEditor(); }
+      if (review) {
+        event.preventDefault();
+        if (editing) leaveReviewEditor();
+        else closeReview();
+      }
     }}>
       <PanelView enabled={actionsEnabled}
         title={showResult ? '体质测评结果' : undefined}
-        drilldown={review ? { title: editing ? '修改作答' : '核对作答', onBack: () => leaveReviewEditor(editing) } : undefined}
+        drilldown={review ? { title: editing ? '修改作答' : '核对作答', onBack: editing ? () => leaveReviewEditor(true) : closeReview } : undefined}
         actions={editing ? <div ref={correctionActions} className="constitution-correction-actions">
           <Button variant="text" onClick={() => leaveReviewEditor()}>取消修改</Button>
           <Button disabled={mutation.isPending} onClick={saveCorrection}>保存并重新计分</Button>
