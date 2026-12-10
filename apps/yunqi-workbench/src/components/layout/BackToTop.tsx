@@ -18,7 +18,8 @@ export function BackToTop({ contentRef }: { readonly contentRef: RefObject<HTMLE
     const anchor = anchorRef.current;
     const button = buttonRef.current;
     const main = contentRef.current;
-    if (!anchor || !button || !main) return;
+    const shell = main?.parentElement;
+    if (!anchor || !button || !main || !shell) return;
     const doc = main.ownerDocument;
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     const hasFrames = typeof requestAnimationFrame === 'function' && typeof cancelAnimationFrame === 'function';
@@ -37,8 +38,16 @@ export function BackToTop({ contentRef }: { readonly contentRef: RefObject<HTMLE
       anchor.removeAttribute('data-returning');
     };
 
+    const positionAnchor = () => {
+      const bottom = Math.max(0, shell.offsetHeight - main.offsetTop - main.offsetHeight) + 'px';
+      if (anchor.style.getPropertyValue('--panel-content-bottom-space') !== bottom) {
+        anchor.style.setProperty('--panel-content-bottom-space', bottom);
+      }
+    };
+
     const update = () => {
       updateFrame = undefined;
+      if (!resize) positionAnchor();
       const next = reader && reader.scrollTop > BACK_TO_TOP_REVEAL_PX ? reader : main.scrollTop > BACK_TO_TOP_REVEAL_PX ? main : undefined;
       if (target !== next) {
         if (!next && doc.activeElement === button) (target?.isConnected && !target.closest(unavailable) ? target : main).focus({ preventScroll: true });
@@ -58,7 +67,10 @@ export function BackToTop({ contentRef }: { readonly contentRef: RefObject<HTMLE
       if (!hasFrames) update();
       else if (updateFrame === undefined) updateFrame = requestAnimationFrame(update);
     };
-    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(scheduleUpdate) : undefined;
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+      positionAnchor();
+      scheduleUpdate();
+    }) : undefined;
     const syncReader = () => {
       const next = [...main.querySelectorAll<HTMLElement>(readingRegion)].find(node => !node.closest(unavailable));
       if (reader !== next) {
@@ -104,8 +116,10 @@ export function BackToTop({ contentRef }: { readonly contentRef: RefObject<HTMLE
     reduced?.addEventListener?.('change', stopReturn, { signal: listeners.signal });
     button.addEventListener('click', returnToTop, { signal: listeners.signal });
     resize?.observe(main);
+    if (!resize) window.addEventListener('resize', positionAnchor, { signal: listeners.signal });
     const mutations = typeof MutationObserver === 'function' ? new MutationObserver(syncReader) : undefined;
     mutations?.observe(main, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'inert', 'open'] });
+    positionAnchor();
     syncReader();
     return () => {
       listeners.abort();

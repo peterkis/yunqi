@@ -43,11 +43,17 @@ export function PanelShell(props: PanelShellProps) {
   return <PanelNavigation><PanelFrame {...props} /></PanelNavigation>;
 }
 
+function ThemeToggle() {
+  const { theme, toggleTheme } = useTheme();
+  return <Button variant="icon" data-theme-toggle="" aria-label={`切换至${theme === 'light' ? '深色' : '浅色'}主题`} aria-pressed={theme === 'dark'} onClick={toggleTheme}>
+    {theme === 'light' ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}
+  </Button>;
+}
+
 function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotchFrame, notchCare, onTitleDrag, onResizeHeight, pin, updates }: PanelShellProps) {
   const { key, pathname, state } = useLocation();
   const navigate = useNavigate();
   const route = getPanelRoute(pathname, state);
-  const { theme, toggleTheme } = useTheme();
   const level = useMotionLevel();
   const manualStandard = useMotionPreference() === 'full';
   const [phase, setPhase] = useState<'expanded' | 'collapsing' | 'collapsed' | 'notch-exit' | 'expanding'>('expanded');
@@ -151,9 +157,7 @@ function PanelFrame({ children, actions, onBeforeCollapse, onAfterExpand, onNotc
         <div className="panel-shell jade-surface" id="yunqi-panel" data-route={route.id} ref={shellRef} hidden={collapsed}>
           <a className="panel-shell__skip-link" href="#workbench-content" onClick={() => mainRef.current?.focus()}>跳至主要内容</a>
           <PanelHeader title="运气通" status="测试版 · 待接入HIS" onTitleDrag={onTitleDrag} actions={<>
-            <Button variant="icon" data-theme-toggle="" aria-label={`切换至${theme === 'light' ? '深色' : '浅色'}主题`} aria-pressed={theme === 'dark'} onClick={toggleTheme}>
-              {theme === 'light' ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}
-            </Button>
+            <ThemeToggle />
             {pin && <WindowPinButton pin={pin} />}
             <Button ref={collapseRef} variant="icon" aria-label="收起为贴顶刘海" aria-expanded={!collapsed} aria-controls="yunqi-panel" onClick={collapse}>
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10" /></svg>

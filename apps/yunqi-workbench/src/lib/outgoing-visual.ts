@@ -9,6 +9,10 @@ const sheets = new WeakMap<CSSStyleSheet, CSSStyleSheet>();
 const SCROLLERS = 'main, [data-panel-scroll], .birth-entry--sheet, textarea, select';
 const HIDDEN_SESSION = '.retained-session[hidden]';
 
+export function outgoingStylesPrepared(): boolean {
+  return [...document.styleSheets].every(sheet => sheets.has(sheet));
+}
+
 function snapshotStyles() {
   return [...document.styleSheets].map(source => {
     let copy = sheets.get(source);
@@ -21,9 +25,7 @@ function snapshotStyles() {
   });
 }
 
-// Prepare the same cache used by the synchronous interaction path. Request
-// optional idle work after load and an initial frame; an earlier interaction
-// or a browser without idle callbacks still prepares styles on demand.
+// Prepare loaded styles after a frame, including styles arriving with lazy views.
 export function prepareOutgoingStylesOnIdle(): () => void {
   if (typeof window.requestIdleCallback !== 'function'
     || typeof window.requestAnimationFrame !== 'function'
@@ -31,20 +33,36 @@ export function prepareOutgoingStylesOnIdle(): () => void {
   let stopped = false;
   let frame: number | undefined;
   let idle: number | undefined;
-  const afterLoad = () => {
+  const schedule = () => {
+    if (stopped || document.hidden || frame !== undefined || idle !== undefined || outgoingStylesPrepared()) return;
     frame = window.requestAnimationFrame(() => {
+      frame = undefined;
       if (stopped) return;
       idle = window.requestIdleCallback(() => {
+        idle = undefined;
         if (stopped || document.hidden) return;
         try { snapshotStyles(); } catch { /* Optional preparation cannot interrupt the live page. */ }
       });
     });
   };
-  if (document.readyState === 'complete') afterLoad();
-  else window.addEventListener('load', afterLoad, { once: true });
+  const isStylesheet = (node: unknown) => node instanceof HTMLLinkElement && node.relList.contains('stylesheet');
+  const stylesheetLoaded = (event: Event) => {
+    if (isStylesheet(event.target)) schedule();
+  };
+  const additions = typeof MutationObserver === 'function' ? new MutationObserver(records => {
+    if (records.some(record => [...record.addedNodes].some(node => node instanceof HTMLStyleElement || isStylesheet(node)))) schedule();
+  }) : undefined;
+  additions?.observe(document.head, { childList: true });
+  document.head.addEventListener('load', stylesheetLoaded, true);
+  document.addEventListener('visibilitychange', schedule);
+  if (document.readyState === 'complete') schedule();
+  else window.addEventListener('load', schedule, { once: true });
   return () => {
     stopped = true;
-    window.removeEventListener('load', afterLoad);
+    additions?.disconnect();
+    document.head.removeEventListener('load', stylesheetLoaded, true);
+    document.removeEventListener('visibilitychange', schedule);
+    window.removeEventListener('load', schedule);
     if (frame !== undefined) window.cancelAnimationFrame(frame);
     if (idle !== undefined) window.cancelIdleCallback(idle);
   };

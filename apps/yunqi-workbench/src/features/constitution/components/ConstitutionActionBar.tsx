@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Trash2 } from 'lucide-react';
 import { Button } from '../../../components/design/Button';
 import { PanelExpanded, useSessionVisible } from '../../../components/layout/SessionVisibility';
@@ -26,8 +26,13 @@ export function ConstitutionActionBar({ confirming, onRequest, onCancel, onDestr
   const bar = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
+  const confirm = useRef<HTMLButtonElement>(null);
   const restoreTriggerFocus = useRef(false);
   const spring = useRef<SpringAxis>({ value: Number(confirming), velocity: 0 });
+  const cancelAndReturnFocus = useCallback(() => {
+    restoreTriggerFocus.current = true;
+    onCancel();
+  }, [onCancel]);
 
   useLayoutEffect(() => {
     if (!visible) return;
@@ -39,15 +44,32 @@ export function ConstitutionActionBar({ confirming, onRequest, onCancel, onDestr
   useLayoutEffect(() => {
     const row = bar.current;
     const button = trigger.current;
-    if (!morph || !visible || !expanded || !row || !button) return;
+    const confirmButton = confirm.current;
+    if (!morph || !visible || !expanded || !row || !button || !confirmButton) return;
 
     const measure = () => {
-      row.style.setProperty('--destroy-trigger-width', `${button.offsetWidth}px`);
+      const rowWidth = row.offsetWidth;
+      const triggerWidth = button.offsetWidth;
+      const triggerHeight = button.offsetHeight;
+      const confirmWidth = confirmButton.offsetWidth;
+      const confirmHeight = confirmButton.offsetHeight;
+      if (!rowWidth || !triggerWidth || !triggerHeight || !confirmWidth || !confirmHeight) return;
+      const tokens = getComputedStyle(row);
+      const overshoot = parseFloat(tokens.getPropertyValue('--space-4')) || 0;
+      const growth = parseFloat(tokens.getPropertyValue('--space-2')) || 0;
+      const inset = parseFloat(tokens.getPropertyValue('--space-0_5')) || 0;
+      row.style.setProperty('--destroy-shell-start-x', String(triggerWidth / rowWidth));
+      row.style.setProperty('--destroy-shell-max-x', String(1 + overshoot / rowWidth));
+      row.style.setProperty('--destroy-shell-start-y', String(triggerHeight / (triggerHeight + growth)));
+      row.style.setProperty('--destroy-core-start-x', String(triggerWidth / confirmWidth));
+      row.style.setProperty('--destroy-core-inset-y', String(inset / confirmHeight));
     };
     measure();
     if (typeof ResizeObserver !== 'function') return;
     const observer = new ResizeObserver(measure);
+    observer.observe(row);
     observer.observe(button);
+    observer.observe(confirmButton);
     return () => observer.disconnect();
   }, [expanded, morph, visible]);
 
@@ -64,8 +86,7 @@ export function ConstitutionActionBar({ confirming, onRequest, onCancel, onDestr
 
     const paint = () => {
       row.style.setProperty('--destroy-spring', String(axis.value));
-      // Keep the newly visible data-destruction controls out of pointer reach
-      // until their labels have appeared. Keyboard focus stays on Cancel.
+      // The destructive action becomes pointer-reachable after its label appears.
       row.toggleAttribute('data-destroy-revealing', confirming && axis.value <= 0.71);
     };
     const clear = () => {
@@ -97,28 +118,26 @@ export function ConstitutionActionBar({ confirming, onRequest, onCancel, onDestr
 
   useEffect(() => {
     const row = bar.current;
-    if (!confirming || !visible || !row) return;
+    if (!confirming || !visible || !expanded || !row) return;
     const doc = row.ownerDocument;
     const dismissOutside = (event: MouseEvent) => {
       if (!event.composedPath().includes(row)) onCancel();
     };
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      cancelAndReturnFocus();
+    };
     doc.addEventListener('click', dismissOutside, true);
-    return () => doc.removeEventListener('click', dismissOutside, true);
-  }, [confirming, visible, onCancel]);
-
-  function cancelAndReturnFocus() {
-    restoreTriggerFocus.current = true;
-    onCancel();
-  }
+    doc.addEventListener('keydown', dismissOnEscape);
+    return () => {
+      doc.removeEventListener('click', dismissOutside, true);
+      doc.removeEventListener('keydown', dismissOnEscape);
+    };
+  }, [confirming, visible, expanded, onCancel, cancelAndReturnFocus]);
 
   const triggerLabel = <><Trash2 aria-hidden="true" />结束并销毁</>;
-  return <div ref={bar} className="constitution-actions" data-confirming={confirming || undefined} data-destroy-fluid={morph || undefined} onKeyDown={event => {
-    if (confirming && event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      cancelAndReturnFocus();
-    }
-  }}>
+  return <div ref={bar} className="constitution-actions" data-confirming={confirming || undefined} data-destroy-fluid={morph || undefined}>
     {(morph || !confirming) && <div key="edit" className="constitution-actions__state" inert={confirming} aria-hidden={confirming || undefined}>
       {children}
       <Button ref={trigger} variant="secondary" data-request-destroy onClick={onRequest}>
@@ -129,7 +148,7 @@ export function ConstitutionActionBar({ confirming, onRequest, onCancel, onDestr
       role="group" aria-label="销毁本次答卷与结果？" inert={!confirming} aria-hidden={!confirming || undefined}>
       <span className="constitution-actions__prompt">销毁本次答卷与结果？</span>
       <Button ref={cancel} variant="text" onClick={cancelAndReturnFocus}>取消</Button>
-      <Button variant="secondary" data-confirm-destroy onClick={onDestroy}><span>确认销毁</span></Button>
+      <Button ref={confirm} variant="secondary" data-confirm-destroy onClick={onDestroy}><span>确认销毁</span></Button>
     </div>}
   </div>;
 }

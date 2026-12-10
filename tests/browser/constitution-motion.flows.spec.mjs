@@ -472,6 +472,53 @@ test('answer confirmation blocks repeats and switches hover only after real poin
   expect(await title.evaluate(node => node.getAnimations().length)).toBe(0);
 });
 
+test('destroy confirmation can be cancelled during the reveal and with focus outside the action row', async ({ page, motionMode }) => {
+  await page.goto('/yunqi/constitution');
+  await page.getByRole('radio', { name: '男性量表', exact: true }).click();
+  await expect(page.locator('.constitution-question-title')).toBeFocused();
+  await page.keyboard.press('3');
+  await expect(page.getByText(/^第 2 \/ \d+ 题$/)).toBeVisible();
+  await waitForAnimations(page);
+
+  const trigger = page.getByRole('button', { name: '结束并销毁', exact: true });
+  const confirmation = page.getByRole('group', { name: '销毁本次答卷与结果？', exact: true });
+  const full = motionMode === 'full';
+  if (full) await page.evaluate(() => {
+    // Give trusted pointer input time to reach the same intermediate spring pose.
+    const now = performance.now.bind(performance);
+    const frame = window.requestAnimationFrame.bind(window);
+    const origin = now();
+    const slowTime = time => origin + (time - origin) * .25;
+    performance.now = () => slowTime(now());
+    window.requestAnimationFrame = callback => frame(time => callback(slowTime(time)));
+  });
+  await trigger.press('Enter');
+  const cancel = confirmation.getByRole('button', { name: '取消', exact: true });
+  await expect(cancel).toBeFocused();
+  if (full) {
+    const point = await page.waitForFunction(() => {
+      const cancel = document.querySelector('.constitution-actions[data-destroy-revealing] .constitution-actions__state--confirm .ds-button--text');
+      if (!cancel || Number(getComputedStyle(cancel).opacity) < .05) return false;
+      const { x, y, width, height } = cancel.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2 };
+    }, undefined, { polling: 'raf' }).then(handle => handle.jsonValue());
+    await page.mouse.click(point.x, point.y);
+  } else {
+    await cancel.click();
+  }
+  await expect(confirmation).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  await trigger.press('Enter');
+  await expect(cancel).toBeFocused();
+  const main = page.getByRole('main');
+  await main.focus();
+  await page.keyboard.press('Escape');
+  await expect(confirmation).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(page.getByRole('img', { name: /已答 1 \/ 26/ })).toBeVisible();
+});
+
 test('M1-c off meets the answer hold and reverses, edits and destroys without animation events', async ({ page }, testInfo) => {
   await page.goto('/yunqi/constitution?motion=off');
   await page.getByRole('radio', { name: '男性量表', exact: true }).click();

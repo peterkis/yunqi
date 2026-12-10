@@ -434,8 +434,7 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
   return (
     <div className="constitution-session" data-entry={!hasSession || undefined} onKeyDown={(event) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (confirmingEnd) { event.preventDefault(); cancelEnd(); }
-      else if (review) { event.preventDefault(); leaveReviewEditor(); }
+      if (review) { event.preventDefault(); leaveReviewEditor(); }
     }}>
       <PanelView enabled={actionsEnabled}
         title={showResult ? '体质测评结果' : undefined}
