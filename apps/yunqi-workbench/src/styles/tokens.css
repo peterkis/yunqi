@@ -84,7 +84,8 @@
   --stage-node-ring: #a8b8af;
   --stage-node-open: #2e634e;
   --stage-node-current: #1f4b3e;
-  --stage-marker-ink: #d5ebde;
+  --stage-marker-qi-ink: #ffe83e;
+  --stage-marker-movement-ink: #ff64b9;
   --stage-node-halo: rgba(31,75,62,0.15);
   --stage-node-label-bg: #e2efe7;
   --sheet-scrim: rgba(29,35,32,0.35);
@@ -349,7 +350,8 @@
   --stage-node-ring: #81988c;
   --stage-node-open: #79b399;
   --stage-node-current: #b6dfcc;
-  --stage-marker-ink: #233a30;
+  --stage-marker-qi-ink: #4f3900;
+  --stage-marker-movement-ink: #662247;
   --stage-node-halo: rgba(182,223,204,0.18);
   --stage-node-label-bg: #284437;
   --sheet-scrim: rgba(8,14,11,0.60);

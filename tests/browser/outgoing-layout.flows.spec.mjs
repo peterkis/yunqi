@@ -523,8 +523,10 @@ for (const viewport of [{ width: 400, height: 640 }, { width: 1366, height: 900 
             const node = document.querySelector(selector);
             return { selector, ...(node ? describe(node) : { missing: true }) };
           }),
-          markers: [...document.querySelectorAll('.current-stage-marker[data-marked]')].map(node =>
-            ({ text: node.textContent, ...describe(node) })),
+          markers: [...document.querySelectorAll('.current-stage-marker[data-marked]')].map(node => {
+            const { backgroundImage, clipPath, transform } = getComputedStyle(node, '::before');
+            return { text: node.textContent, ...describe(node), markerPaint: { backgroundImage, clipPath, transform } };
+          }),
           unfinishedAnimations: document.getAnimations().filter(animation => animation.playState !== 'finished' && !approvedLoop(animation))
             .map(animation => ({ name: animation.animationName ?? null,
               property: animation.transitionProperty ?? null, state: animation.playState })),

@@ -383,6 +383,29 @@ export async function expectConstitutionTitle(result, assessment) {
   expect(assessment).not.toHaveProperty('boundaryNote');
 }
 
+export async function expectCopyInResultRow(button) {
+  const placement = await button.evaluate(element => {
+    const card = element.closest('.constitution-decision');
+    const cardBox = card.getBoundingClientRect();
+    const buttonBox = element.getBoundingClientRect();
+    const labels = [...card.querySelectorAll('.constitution-match-chip')];
+    const tendencies = [...card.querySelectorAll('.constitution-tendency-types .ds-relation__chip')];
+    const label = labels.at(-1) ?? tendencies.at(-1) ?? card.querySelector('.constitution-result-title');
+    const labelBox = label.getBoundingClientRect();
+    const style = getComputedStyle(card);
+    return {
+      right: cardBox.right - buttonBox.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth),
+      centerOffset: Math.abs(buttonBox.top + buttonBox.bottom - labelBox.top - labelBox.bottom) / 2,
+      rowRadius: Math.min(buttonBox.height, labelBox.height) / 2,
+      inlineGap: buttonBox.left - labelBox.right,
+    };
+  });
+  expect(Math.abs(placement.right)).toBeLessThanOrEqual(1);
+  expect(placement.centerOffset, 'The copy button shares the last result row').toBeLessThan(placement.rowRadius);
+  expect(placement.inlineGap).toBeGreaterThan(0);
+  return placement;
+}
+
 /** F5 geometry and token checks, reused after selecting each visual theme. */
 export async function expectConstitutionResultLayout(result, testInfo) {
   await expect(result.locator(':scope > section')).toHaveCount(3);
@@ -398,6 +421,7 @@ export async function expectConstitutionResultLayout(result, testInfo) {
   await expect(heading).toHaveCSS('line-height', '33px');
   await expect(heading).toHaveCSS('font-weight', '700');
   await waitForAnimations(result.page());
+  await expectCopyInResultRow(result.getByRole('button', { name: '复制体质测评结果', exact: true }));
   const metrics = await result.evaluate(element => {
     const firstGlyph = node => {
       const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);

@@ -18,7 +18,7 @@ const FEEDBACK_DURATION_MS = 1800;
 export function CopyButton({ value, label = '复制', successLabel = '已复制', errorLabel = '未能复制，请手动复制', active = true }: CopyButtonProps) {
   const [state, setState] = useState<CopyState>('idle');
   const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
+  const [keyboardFocused, setKeyboardFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const operation = useRef(0);
   const pending = useRef(false);
@@ -31,7 +31,7 @@ export function CopyButton({ value, label = '复制', successLabel = '已复制'
   useLayoutEffect(() => {
     setState('idle');
     setHovered(false);
-    setFocused(false);
+    setKeyboardFocused(false);
     setDismissed(false);
     return () => {
       operation.current += 1;
@@ -41,7 +41,7 @@ export function CopyButton({ value, label = '复制', successLabel = '已复制'
     };
   }, [value, active]);
 
-  const tooltipOpen = enabled && !dismissed && (hovered || focused || state === 'success' || state === 'error');
+  const tooltipOpen = enabled && !dismissed && (hovered || keyboardFocused || state === 'success' || state === 'error');
   const tooltipLabel = state === 'success' ? successLabel : state === 'error' ? errorLabel : state === 'pending' ? '正在复制' : label;
   const announcement = active && (state === 'success' || state === 'error') ? tooltipLabel : '';
 
@@ -81,13 +81,28 @@ export function CopyButton({ value, label = '复制', successLabel = '已复制'
     <span className="ds-copy__anchor"
       onPointerEnter={event => { if (event.pointerType !== 'touch') { setHovered(true); setDismissed(false); } }}
       onPointerLeave={event => {
-        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setHovered(false);
-      }}
-      onFocus={() => { setFocused(true); setDismissed(false); }}
-      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}>
+        if (event.pointerType === 'touch' || (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) return;
+        setHovered(false);
+        if (!keyboardFocused) setDismissed(true);
+      }}>
       <Button variant="icon" type="button" aria-label={label} disabled={!enabled}
         aria-disabled={state === 'pending' || undefined} aria-busy={state === 'pending' || undefined}
-        aria-describedby={tooltipOpen ? tooltipId : undefined} onClick={() => { void copy(); }}>
+        aria-describedby={tooltipOpen ? tooltipId : undefined}
+        onPointerDown={() => setKeyboardFocused(false)}
+        onFocus={event => {
+          const focusVisible = event.currentTarget.matches(':focus-visible');
+          setKeyboardFocused(focusVisible);
+          // Selection fallback restores focus while the write is still pending.
+          if (focusVisible && !pending.current) setDismissed(false);
+        }}
+        onBlur={() => {
+          setKeyboardFocused(false);
+          if (!hovered && !pending.current) setDismissed(true);
+        }}
+        onClick={event => {
+          if (event.detail === 0 && event.currentTarget.matches(':focus-visible')) setKeyboardFocused(true);
+          void copy();
+        }}>
         <span className="ds-copy__icon" key={state} aria-hidden="true"><Icon /></span>
       </Button>
       {tooltipOpen && <span className="ds-copy__tooltip ds-tooltip-surface" id={tooltipId} role="tooltip">{tooltipLabel}</span>}
