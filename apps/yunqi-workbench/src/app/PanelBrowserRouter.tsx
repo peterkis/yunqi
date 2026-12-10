@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type PropsWithChildren } from 'react';
 import { UNSAFE_createBrowserHistory, unstable_HistoryRouter as HistoryRouter } from 'react-router-dom';
 import { useMotionInFlightObserver, useMotionLevel } from '../providers/MotionProvider';
-import { slideRouteDirection, slideFade } from './navigation-transition';
+import { transitionPanelRoute } from './navigation-transition';
 import { getPanelRoute } from './routes';
 
 /** A POP must capture the outgoing DOM before React Router renders the incoming location.
@@ -25,14 +25,10 @@ export function PanelBrowserRouter({ children }: PropsWithChildren) {
         const to = getPanelRoute(change.location.pathname).id;
         previous = change.location;
         const request = ++revision;
-        const direction = slideRouteDirection(from, to);
-        if (change.action === 'POP' && !nativeVisual && direction) {
-          slideFade(() => { if (request === revision) listener(change); }, motion.current,
-            direction,
-            { onStart: observeInFlight });
-        } else {
-          listener(change);
-        }
+        const commit = () => { if (request === revision) listener(change); };
+        if (change.action === 'POP' && !nativeVisual &&
+            transitionPanelRoute(from, to, commit, motion.current, { onStart: observeInFlight })) return;
+        commit();
       });
       return () => {
         ++revision;

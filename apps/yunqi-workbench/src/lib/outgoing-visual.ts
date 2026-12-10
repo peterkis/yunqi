@@ -257,14 +257,22 @@ export function createOutgoingSectionVisual(scope: string, source: HTMLElement, 
   }
   shadow.adoptedStyleSheets = [...snapshotStyles(), sectionFreeze];
 
-  const copy = source.cloneNode(true) as HTMLElement;
+  const scrollport = source.matches('.panel-shell__content');
+  const copy = scrollport ? copyVisibleSessions(source) : source.cloneNode(true) as HTMLElement;
   Object.assign(copy.style, { position: 'absolute', left: `${bounds.left - viewport.left}px`, top: `${bounds.top - viewport.top}px`, width: `${bounds.width}px` });
+  const scrollTop = source.scrollTop;
+  const scrollLeft = source.scrollLeft;
   const focused = document.activeElement;
   if (focused instanceof HTMLElement && source.contains(focused) && focused.matches(':focus-visible')) {
     const mirror = counterpart(source, copy, focused) as HTMLElement;
     const style = getComputedStyle(focused);
     mirror.style.outline = style.outline;
     mirror.style.outlineOffset = style.outlineOffset;
+  }
+  if (scrollport) {
+    // Keep the scrollport's own box independent of the cloned shell slots.
+    Object.assign(copy.style, { height: `${bounds.height}px`, margin: '0' });
+    pruneClosedDisclosureBodies(source, node => counterpart(source, copy, node));
   }
   let branch = copy;
   for (let parent = source.parentElement; parent; parent = parent.parentElement) {
@@ -278,5 +286,9 @@ export function createOutgoingSectionVisual(scope: string, source: HTMLElement, 
   }
   shadow.append(branch);
   host.append(picture);
-  return { host, picture, copy, mount() { document.body.append(host); } };
+  const restoreScroll = () => {
+    if (scrollport && scrollTop !== 0) copy.scrollTop = scrollTop;
+    if (scrollport && scrollLeft !== 0) copy.scrollLeft = scrollLeft;
+  };
+  return { host, picture, copy, restoreScroll, mount() { document.body.append(host); restoreScroll(); } };
 }

@@ -106,20 +106,21 @@ test('the incoming page stays within the desktop viewport throughout forward and
     window.slideExtents = [];
     const observed = new WeakSet();
     const sample = () => {
-      // Inspect the real incoming surface, regardless of how the outgoing
-      // decoration was captured. Never substitute a mocked transition ready.
-      const slide = document.querySelector('#workbench-content').getAnimations()
-        .find(animation => animation.animationName === 'workbench-slide-in');
+      // Freeze the moving pictures and inspect the live desktop scrollport.
+      const frames = document.getAnimations().filter(animation =>
+        animation.effect.target?.matches('[data-motion-outgoing="shared-axis"] > [data-motion-picture]'));
+      const slide = frames[0];
       if (slide && !observed.has(slide)) {
         observed.add(slide);
-        for (const animation of document.getAnimations()) {
-          if (['workbench-slide-in', 'workbench-slide-out'].includes(animation.animationName)) {
-            animation.pause(); animation.currentTime = 0;
-          }
-        }
+        for (const animation of frames) { animation.pause(); animation.currentTime = 0; }
         const scroller = document.scrollingElement;
         scroller.scrollLeft = 20;
-        window.slideExtents.push({ width: scroller.clientWidth, scrollWidth: scroller.scrollWidth,
+        const panel = document.querySelector('.panel-shell').getBoundingClientRect();
+        const clipped = frames.every(animation => {
+          const host = animation.effect.target.parentElement.getBoundingClientRect();
+          return host.left === panel.left && host.right === panel.right;
+        });
+        window.slideExtents.push({ clipped, width: scroller.clientWidth, scrollWidth: scroller.scrollWidth,
           scrollLeft: scroller.scrollLeft, footer: document.querySelector('.panel-shell__footer').getBoundingClientRect().toJSON() });
       }
       if (!window.stopViewportSampling) requestAnimationFrame(sample);
@@ -134,11 +135,12 @@ test('the incoming page stays within the desktop viewport throughout forward and
       try {
         expect(extent.scrollWidth).toBe(extent.width);
         expect(extent.scrollLeft).toBe(0);
+        expect(extent.clipped).toBe(true);
         expect(extent.footer.x).toBe(Math.max(0, extent.width - 400));
         expect(extent.footer.right).toBe(extent.width);
       } finally {
         await page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'paused' &&
-          ['workbench-slide-in', 'workbench-slide-out'].includes(animation.animationName)).forEach(animation => animation.play()));
+          animation.effect.target?.matches('[data-motion-outgoing="shared-axis"] > [data-motion-picture]')).forEach(animation => animation.play()));
       }
     } else {
       expect(await page.evaluate(() => document.scrollingElement.scrollWidth)).toBe(page.viewportSize().width);

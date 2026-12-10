@@ -132,6 +132,8 @@ export async function expectMotionDurations(page, testInfo, name = 'motion-durat
             properties.length === 1 && ['block-size', 'height'].includes(properties[0])) return { duration: 300, end: 300 };
       }
       if (level === 'full' && !pseudo && target?.matches?.('[data-motion-picture]') && properties.length) {
+        if (!animationName && target.matches('[data-motion-outgoing="shared-axis"] > [data-motion-picture]') &&
+          properties.every(key => ['transform', 'opacity'].includes(key))) return { duration: 480, end: 480 };
         if (animationName === 'theme-circle-reveal'
           && properties.every(key => key === 'clipPath')) return { duration: 600, end: 600 };
         if (animationName === 'workbench-slide-out'

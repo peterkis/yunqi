@@ -4,7 +4,8 @@ import { PANEL_BEFORE_LEAVE_EVENT, syncScrollHeader } from '../lib/scroll-header
 import { restoreScrollTabs } from '../lib/scroll-tabs';
 import { skipActiveOutgoingViewTransition } from '../lib/outgoing-view-transition';
 import { useMotionInFlightObserver, useMotionLevel } from '../providers/MotionProvider';
-import { slideRouteDirection, slideFade, updateWithViewTransition } from './navigation-transition';
+import { transitionPanelRoute, updateWithViewTransition } from './navigation-transition';
+import { stopSharedAxisTransition } from './shared-axis-transition';
 import { getPanelRoute, navigationItems } from './routes';
 
 interface FocusEntry {
@@ -120,6 +121,7 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
   const request = useRef(0);
   const previous = useRef(location);
   const arrival = useRef<Arrival | undefined>(undefined);
+  useLayoutEffect(() => stopSharedAxisTransition, [level]);
 
   function ancestor(key: string | undefined, pathname: string): [string, Visit] | undefined {
     while (key !== undefined) {
@@ -177,11 +179,7 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
       const toIndex = navigationItems.findIndex(item => item.to === target.id);
       const direction = returning || (fromIndex >= 0 && toIndex >= 0 && toIndex < fromIndex) ? 'backward' : 'forward';
       const commit = () => { if (attempt === request.current) navigation.navigator[method](to, state, options); };
-      const slideDirection = slideRouteDirection(from.id, target.id);
-      if (slideDirection) {
-        slideFade(commit, level, slideDirection, { onStart: observeInFlight });
-        return;
-      }
+      if (transitionPanelRoute(from.id, target.id, commit, level, { onStart: observeInFlight })) return;
       updateWithViewTransition(() => {
         if (attempt !== request.current) return;
         // Capture the old surface before changing inherited navigation styles.

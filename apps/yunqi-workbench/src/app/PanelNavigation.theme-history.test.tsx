@@ -66,8 +66,8 @@ describe('theme picture across same-area history', () => {
     render(<MotionProvider><ThemeProvider><MemoryRouter initialEntries={['/yunqi/year/2024']} useTransitions={false}>
       <PanelNavigation><YearView /></PanelNavigation>
     </MemoryRouter></ThemeProvider></MotionProvider>);
-    await act(async () => { void navigate('/yunqi/current', { replace: method === 'replace' }); });
-    expect(screen.getByLabelText('年度路由')).toHaveTextContent('/yunqi/current');
+    await act(async () => { void navigate('/yunqi/inquiry', { replace: method === 'replace' }); });
+    expect(screen.getByLabelText('年度路由')).toHaveTextContent('/yunqi/inquiry');
     expect(host.dataset.motionOutgoing).toBe('navigation');
     expect(host.isConnected, 'The picture prepared for this commit must reach playback').toBe(true);
     expect(cancel).not.toHaveBeenCalled();
