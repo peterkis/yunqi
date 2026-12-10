@@ -32,7 +32,15 @@ try {
   for (const [url, filename] of entries) {
     const reply = await app.inject({ method: 'GET', url });
     if (reply.statusCode !== 200) throw Error(url + ' returned ' + reply.statusCode);
-    const bytes = filename.endsWith('.gz') ? gzipSync(reply.rawPayload, { level: 9 }) : reply.rawPayload;
+    let bytes = reply.rawPayload;
+    if (url === '/docs' || url === '/docs/') {
+      bytes = Buffer.from(reply.payload.replace(
+        /^([ \t]*)(<title>)/m,
+        '$1<meta name="viewport" content="width=device-width, initial-scale=1.0">\n$1$2',
+      ));
+    } else if (filename.endsWith('.gz')) {
+      bytes = gzipSync(bytes, { level: 9 });
+    }
     await writeFile(new URL(filename, dest), bytes);
   }
 } finally {

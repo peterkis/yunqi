@@ -250,13 +250,30 @@ test('specified time is submit-only, rejects empty input and hides stale results
   const input = page.getByRole('textbox', { name: '年', exact: true });
   await input.fill('');
   await page.getByRole('button', { name: '开始分析', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('请输入有效的日期和时刻');
+  await expect(page.getByRole('alert')).toHaveText('请输入四位有效年份。');
   await expect(input).toBeFocused();
+  const form = page.getByRole('form', { name: '指定时点分析表单' });
+  const invalid = form.locator('input[aria-invalid="true"]');
+  await expect(invalid).toHaveCount(1);
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
   await settle(page);
   expect(calculationRequests()).toHaveLength(0);
   expect(diagnostics.requests).toHaveLength(1);
 
+  await fillAnalysisTime(page, '2024-02-29T12:05');
+  const day = form.getByRole('textbox', { name: '日', exact: true });
+  await day.fill('31');
+  await page.getByRole('button', { name: '开始分析', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('所填年月日无法组成有效日期，请核对日期。');
+  await expect(day).toBeFocused();
+  await expect(day).toHaveAttribute('aria-describedby', 'time-analysis-hint time-analysis-error');
+  await expect(invalid).toHaveCount(1);
+  await expect(input).toHaveAttribute('aria-invalid', 'false');
+  await expect(form.getByRole('textbox', { name: '秒', exact: true })).toHaveAttribute('aria-describedby', 'time-analysis-hint');
+  expect(calculationRequests()).toHaveLength(0);
+
   await fillAnalysisTime(page, '2024-01-20T22:07');
+  await expect(invalid).toHaveCount(0);
   const responsePromise = page.waitForResponse(response => response.url().endsWith('/api/v1/yunqi/calculate'));
   await page.getByRole('button', { name: '开始分析', exact: true }).click();
   const response = await responsePromise;
@@ -266,7 +283,7 @@ test('specified time is submit-only, rejects empty input and hides stale results
   await expect(result).toBeVisible();
   await expect(result.getByRole('status')).toBeFocused();
   await expect(result.getByRole('status')).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole('form', { name: '指定时点分析表单' })).toHaveCount(0);
+  await expect(form).toHaveCount(0);
   await expect(result.locator('.drilldown-time-result__time time')).toHaveAttribute('datetime', data.input.localTime);
   const selected = result.getByRole('region', { name: `所选时点所在阶段：${data.currentStep.name}`, exact: true });
   await expect(selected.locator('time').first()).toHaveAttribute('datetime', data.currentStep.start.localTime);

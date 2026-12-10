@@ -216,6 +216,14 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
   }, [showResult, visible]);
   const dismissSexChange = useCallback(() => setConfirmingSexChange(false), []);
   useEffect(() => { if (!visible) dismissSexChange(); }, [visible, dismissSexChange]);
+  // Without both features, the confirmation stays inside the progress card.
+  const nativeSexPopover = typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function'
+    && globalThis.CSS?.supports?.('top: anchor(bottom)') === true;
+
+  function cancelSexChange() {
+    dismissSexChange();
+    changeSexRef.current?.focus({ preventScroll: true });
+  }
 
   function resetScoring() {
     revision.current += 1;
@@ -439,7 +447,11 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
       <form ref={formRef} id={formId} className="constitution-answer-form" onSubmit={submit} aria-label="中医体质量表" aria-busy={mutation.isPending}>
         {!review && <ConstitutionContext context={context}>
           {progress && !assessment ? <section className="constitution-dimensions">
-            <div className="constitution-progress-header">
+            <div className="constitution-progress-header" onKeyDown={event => {
+              if (event.key !== 'Escape' || nativeSexPopover || !confirmingSexChange) return;
+              event.preventDefault();
+              cancelSexChange();
+            }}>
               <div className="constitution-sex-summary">
                 <button type="button" className="constitution-dimension-toggle" aria-label="体质维度作答进度"
                   aria-expanded={dimensionsOpen} aria-controls={dimensionsId} onClick={() => setDimensionsOverride(!dimensionsOpen)}>
@@ -447,13 +459,13 @@ export function ConstitutionForm({ questionnaire, context, onSessionChange, onPr
                 </button>
                 <span className="constitution-edition-badge" data-edition={sex}>{sex === 'male' ? '男性版' : '女性版'}</span>
                 <Button ref={changeSexRef} variant="text" disabled={mutation.isPending} onClick={requestSexChange}
-                  popoverTarget={completed ? confirmationId : undefined} aria-haspopup={completed ? 'dialog' : undefined} aria-expanded={completed ? confirmingSexChange : undefined}
+                  popoverTarget={completed && nativeSexPopover ? confirmationId : undefined} aria-haspopup={completed ? 'dialog' : undefined} aria-expanded={completed ? confirmingSexChange : undefined}
                   aria-controls={completed ? confirmationId : undefined}>更换</Button>
               </div>
               <span className="constitution-position num" role="img" aria-label={progress.label} aria-live="polite">已答 <b>{progress.completed}</b> / {progress.total}</span>
-              {completed > 0 && <FloatingConfirmHud id={confirmationId} trigger={changeSexRef}
+              {completed > 0 && <FloatingConfirmHud id={confirmationId} trigger={changeSexRef} nativePopover={nativeSexPopover}
                 open={confirmingSexChange && visible} message={`更换将清空已作答的 ${completed} 题`}
-                onDismiss={dismissSexChange} onConfirm={clearSex} />}
+                onDismiss={dismissSexChange} onCancel={cancelSexChange} onConfirm={clearSex} />}
             </div>
             <div ref={dimensionsPanelRef} id={dimensionsId} className="constitution-dimensions-panel" data-disclosure-panel=""
               data-automatic-disclosure={dimensionsOverride === undefined || undefined}

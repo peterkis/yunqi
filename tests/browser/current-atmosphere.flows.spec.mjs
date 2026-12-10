@@ -566,7 +566,11 @@ for (const input of ['pointer', 'keyboard']) {
     await calculatedCurrent(page, () => dateTime);
     const before = await readCurrent(page);
     const prefix = `year:${before.facts.year}:`;
-    const relation = surface(page, prefix + 'relation:annual');
+    const relation = surface(page, prefix + 'relation:annual').and(page.getByRole('group', { name: /^年度关系 · / }));
+    const annualFacts = page.getByRole('group', { name: '年度三项', exact: true });
+    for (const name of [/^岁运 · /, /^司天 · /, /^在泉 · /]) {
+      await expect(annualFacts.getByRole('group', { name })).toBeVisible();
+    }
     const movementSectors = page.locator('[data-ring="movement"] > [data-index]');
     if (input === 'pointer') {
       await relation.hover();

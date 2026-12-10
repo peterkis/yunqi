@@ -30,14 +30,14 @@ export function AtmosphereAnnualCard({ learning }: { readonly learning: Learning
         <span className="fusion-live-mark" aria-hidden="true"><span className="fusion-live-halo fusion-loop" /></span>
         <span>交运 <YunQiTimeDisplay value={summary.interval.start} variant="compact" /></span>
       </span>}
-      hint={<AtmosphereSurface binding={bindings.annualRelation} className="fusion-annual-relation" readOnlyFocus aria-label={'年度关系 · ' + learning.annualRelation.label}>
+      hint={<AtmosphereSurface binding={bindings.annualRelation} className="fusion-annual-relation" readOnlyFocus role="group" aria-label={'年度关系 · ' + learning.annualRelation.label}>
         <CurrentRelation relation={learning.annualRelation} />
       </AtmosphereSurface>}>
       <QiBreathAuraLayer />
       <YunQiAstrolabe learning={learning} />
       <div className="current-annual-grid" role="group" aria-label="年度三项">
         {fields.map(field => <AtmosphereSurface key={field.label} binding={field.binding}
-          className="fusion-annual-value" readOnlyFocus aria-label={field.label + ' · ' + field.value}>
+          className="fusion-annual-value" readOnlyFocus role="group" aria-label={field.label + ' · ' + field.value}>
           <dl><dt>{field.label}</dt><dd><CurrentElementValue element={field.element} label={field.value} /></dd></dl>
         </AtmosphereSurface>)}
       </div>

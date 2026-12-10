@@ -326,6 +326,36 @@ test('constitution workflow keeps its snapshot, prevents partial scoring and pre
   expect(diagnostics.requests.filter(request => request.url.endsWith('/learning/current'))).toHaveLength(1);
 });
 
+test('constitution gender confirmation fallback handles Escape from both the trigger and the popover', async ({ page }) => {
+  await page.addInitScript(() => {
+    const supports = CSS.supports.bind(CSS);
+    CSS.supports = (...args) => args[0] === 'top: anchor(bottom)' ? false : supports(...args);
+  });
+  await page.goto('/yunqi/constitution');
+  await page.getByRole('radio', { name: '男性量表', exact: true }).click();
+  await expect(page.locator('.constitution-question-title')).toBeFocused();
+  await page.keyboard.press('3');
+  const progress = page.getByRole('img', { name: /已答 1 \/ 26.*第 2 题/ });
+  await expect(progress).toBeVisible();
+  const change = page.getByRole('button', { name: '更换', exact: true });
+  const confirmation = page.getByRole('alertdialog', { name: '更换将清空已作答的 1 题', exact: true });
+  for (const focus of ['trigger', 'cancel']) {
+    await change.press('Enter');
+    await expect(confirmation).toBeVisible();
+    await expect(confirmation).not.toHaveAttribute('popover');
+    await expect(confirmation.getByRole('button', { name: '取消', exact: true })).toBeFocused();
+    if (focus === 'trigger') {
+      await page.keyboard.press('Shift+Tab');
+      await expect(change).toBeFocused();
+    }
+    await page.keyboard.press('Escape');
+    await expect(confirmation).toHaveCount(0);
+    await expect(change).toHaveAttribute('aria-expanded', 'false');
+    await expect(change).toBeFocused();
+    await expect(progress).toBeVisible();
+  }
+});
+
 for (const theme of ['light', 'dark']) {
   test(`constitution gender change: ${theme} anchored confirmation, outside interaction, Escape and empty answers`, async ({ page, diagnostics }, testInfo) => {
     await page.goto('/yunqi/constitution');

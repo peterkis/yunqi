@@ -125,7 +125,14 @@ try {
     let expected = Buffer.from(await o.arrayBuffer());
     if (p === '/docs/json') expected = Buffer.from(JSON.stringify(publishedContract));
     if (p === '/docs/yaml') expected = Buffer.from(stringify(publishedContract));
-    assert.deepEqual(Buffer.from(await n.arrayBuffer()),expected,p);
+    let actual = Buffer.from(await n.arrayBuffer());
+    if (p === '/docs' || p === '/docs/') {
+      const viewport = '      <meta name="viewport" content="width=device-width, initial-scale=1.0">\n';
+      const html = actual.toString('utf8');
+      assert.ok(html.includes(viewport), p + ' responsive viewport');
+      actual = Buffer.from(html.replace(viewport, ''));
+    }
+    assert.deepEqual(actual,expected,p);
     checked.push(p);cases++;
   }
   const staticPath='/docs/static/swagger-ui-bundle.js';

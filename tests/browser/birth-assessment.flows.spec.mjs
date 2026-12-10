@@ -222,6 +222,36 @@ test('the closing birth drawer releases focus and hits immediately, including a 
   await expect(modify).toBeFocused();
 });
 
+test('wheel over the birth drawer scrim keeps the opener visible after Escape in a short viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 256 });
+  await page.goto('/yunqi/birth');
+  const form = page.getByRole('form', { name: '出生运气输入' });
+  await form.getByRole('radio', { name: '按出生年份' }).click();
+  await form.getByRole('textbox', { name: '年', exact: true }).fill('1990');
+  await form.getByRole('button', { name: '仅按年份对照' }).click();
+  const modify = page.getByRole('button', { name: '修改', exact: true });
+  await modify.click();
+  const sheet = page.getByRole('dialog', { name: '修改出生信息' });
+  await expectBirthSheetSettled(sheet);
+  const before = await page.evaluate(() => ({
+    top: scrollY, remaining: document.scrollingElement.scrollHeight - innerHeight - scrollY,
+  }));
+  expect(before.remaining).toBeGreaterThan(150);
+  await page.mouse.move(160, 22);
+  await sheet.evaluate(dialog => {
+    dialog.addEventListener('wheel', event => {
+      if (event.isTrusted) requestAnimationFrame(() => requestAnimationFrame(() => { dialog.dataset.testWheelPainted = ''; }));
+    }, { passive: true, once: true });
+  });
+  await page.mouse.wheel(0, 330);
+  await expect(sheet).toHaveAttribute('data-test-wheel-painted', '');
+  expect(await page.evaluate(() => scrollY)).toBe(before.top);
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(modify).toBeFocused();
+  await expect(modify).toBeInViewport({ ratio: 1 });
+});
+
 test('birth overlay motion keeps the modal centred and the edit sheet follows the handle', async ({ page, motionMode }) => {
   await page.setViewportSize({ width: 400, height: 640 });
   await page.goto('/yunqi/birth');
