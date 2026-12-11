@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ArrowLeft, ChevronDown } from 'lucide-react';
 import { Button } from '../../../components/design/Button';
 import { InlineText } from '../../../components/design/InlineText';
@@ -117,6 +117,7 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
   const hasSession = sex !== '';
   const complete = hasSession && !question && !assessment;
   const progress = sex !== '' ? mapQuestionnaireProgress(questionnaire, sex, answers, question?.id) : undefined;
+  const completionPercent = total > 0 ? completed / total * 100 : 0;
   const dimensionsOpen = dimensionsOverride ?? dimensionsFit;
   const measureDimensions = visible && !review && !assessment && question !== undefined && dimensionsOverride === undefined;
 
@@ -517,9 +518,16 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
           ) : question ? (
             <div className="constitution-question-screen" data-edition-entry={editionEntry || undefined} data-direction={direction} onKeyDownCapture={(event) => { if (event.key === 'ArrowLeft' || event.key === 'Backspace') questionKey(event); }} onKeyDown={questionKey}>
               <div className="constitution-question-header">
-                {!editing && progress && <progress className="constitution-progress-ribbon" aria-label="量表作答进度"
-                  value={progress.completed} max={progress.total} aria-valuetext={`已答 ${progress.completed} / ${progress.total} 题`} />}
-                <span ref={questionNumberRef} className="constitution-question-number num">第 {questionIndex + 1} / {total} 题</span>
+                <div className="constitution-question-meta">
+                  <span ref={questionNumberRef} className="constitution-question-number num">第 {questionIndex + 1} / {total} 题</span>
+                  {!editing && !dimensionsOpen && progress && <>
+                    <span className="constitution-progress-ribbon" style={{ '--constitution-ribbon-completion': `${completionPercent}%` } as CSSProperties}>
+                      <progress aria-label="量表作答进度" value={progress.completed} max={progress.total}
+                        aria-valuetext={`已答 ${progress.completed} / ${progress.total} 题`} />
+                    </span>
+                    <span className="num" aria-hidden="true">{Math.round(completionPercent)}%</span>
+                  </>}
+                </div>
                 <div className="constitution-prompt-slot">
                   {/* Overlay the edition's prompts for intrinsic sizing at the current font and width. */}
                   {questions.map(item => <span key={item.id} aria-hidden="true" data-prompt={item.text} />)}

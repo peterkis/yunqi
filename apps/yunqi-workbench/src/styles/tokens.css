@@ -68,6 +68,10 @@
   --constitution-answer-hover-shadow: 0 8px 22px -6px rgba(42,84,70,0.13);
   --constitution-answer-confirm-shadow: 0 8px 20px -6px rgba(42,84,70,0.36);
   --constitution-question-shadow: 0 8px 22px -8px rgba(42,84,70,0.42);
+  --constitution-ribbon-track: rgba(255,255,255,0.15);
+  --constitution-ribbon-fill: linear-gradient(90deg, #d4a974 0%, #f0d2a4 100%);
+  --constitution-ribbon-marker: #b85a3f;
+  --constitution-ribbon-marker-ring: rgba(122,169,150,0.9);
   --constitution-answer-face-duration: 200ms;
   --constitution-answer-dot-stagger: 20ms;
   --constitution-answer-title-motion: 728ms;
@@ -336,6 +340,10 @@
   --constitution-answer-hover-shadow: 0 8px 22px -6px rgba(42,84,70,0.13);
   --constitution-answer-confirm-shadow: 0 8px 20px -6px rgba(42,84,70,0.36);
   --constitution-question-shadow: 0 8px 22px -8px rgba(0,0,0,0.42);
+  --constitution-ribbon-track: rgba(20,38,31,0.16);
+  --constitution-ribbon-fill: #18362b;
+  --constitution-ribbon-marker: #b85a3f;
+  --constitution-ribbon-marker-ring: rgba(122,169,150,0.9);
   --constitution-answer-face-duration: 200ms;
   --constitution-answer-dot-stagger: 20ms;
   --constitution-answer-title-motion: 728ms;

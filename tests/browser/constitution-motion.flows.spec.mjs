@@ -192,6 +192,7 @@ test('edition glaze layers and glyph follow the mouse in reverse without moving 
 });
 
 test('forced colors keeps edition focus and the later question progress and check visible', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 640 });
   await page.emulateMedia({ forcedColors: 'active' });
   await page.goto('/yunqi/constitution');
   const female = page.getByRole('radio', { name: '女性量表', exact: true });
@@ -205,7 +206,8 @@ test('forced colors keeps edition focus and the later question progress and chec
   await expect(page.locator('.constitution-question-number')).toHaveText('第 2 / 26 题');
   const ribbon = page.getByRole('progressbar', { name: '量表作答进度' });
   await expect(ribbon).toHaveAttribute('value', '1');
-  await expect(ribbon).toHaveCSS('height', '2px');
+  await expect(ribbon).toHaveCSS('height', '3px');
+  await expect(ribbon).toHaveCSS('forced-color-adjust', 'none');
   await page.clock.install();
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await page.keyboard.press('4');
@@ -606,7 +608,7 @@ test('answer confirmation blocks repeats and switches hover only after real poin
   const mutedInk = await form.locator('.constitution-sex-summary').evaluate(node => getComputedStyle(node).color);
   await expect(third.locator('.ds-scale-option__degree > [data-filled="false"]').first()).toHaveCSS('border-top-color', mutedInk);
   await expect(fifthFace).toHaveCSS('opacity', '1');
-  await expect(form.getByRole('progressbar')).toHaveAttribute('value', '2');
+  await expect(form.locator('.constitution-position')).toHaveText('已答 2 / 26');
   await page.keyboard.press('ArrowLeft');
   await expect(number).toHaveText('第 1 / 26 题');
   if (full) {

@@ -275,14 +275,17 @@ describe('ConstitutionForm', () => {
     for (const instruction of questionnaire.instructions) expect(within(result).queryByText(instruction)).not.toBeInTheDocument();
   });
 
-  it('combines the context and nine dimensions, counts shared answers, and keeps only the question and hint in the header', async () => {
+  it('alternates the nine dimensions with the question ribbon and counts shared answers once', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderForm();
     await user.click(screen.getByRole('radio', { name: '男性量表' }));
     const context = screen.getByRole('complementary', { name: '本次测评对照背景' });
     const toggle = screen.getByRole('button', { name: '体质维度作答进度' });
+    const ribbon = () => screen.getByRole('progressbar', { name: '量表作答进度' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(ribbon()).toHaveValue(0);
     await user.click(toggle);
+    expect(screen.queryByRole('progressbar', { name: '量表作答进度' })).not.toBeInTheDocument();
     screen.getByRole('heading', { name: '测试问题 1？' }).focus();
     const progress = within(context).getByRole('list', { name: '九种体质作答进度' });
     expect(within(progress).getAllByRole('listitem')).toHaveLength(9);
@@ -301,10 +304,13 @@ describe('ConstitutionForm', () => {
     await user.click(screen.getByRole('button', { name: '上一题' }));
     expect(current()).toEqual(['平和', '阳虚']);
     expect(within(context).getByRole('img', { name: '已答 2 / 8 题，当前第 2 题' })).toBeVisible();
-    const ribbon = screen.getByRole('progressbar', { name: '量表作答进度' });
-    expect(ribbon).toHaveValue(2);
+    expect(screen.queryByRole('progressbar', { name: '量表作答进度' })).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(ribbon()).toHaveValue(2);
+    expect(screen.getByText('25%')).toBeVisible();
+    screen.getByRole('heading', { name: '测试问题 2？' }).focus();
     await answerByKey(user, '4');
-    expect(ribbon).toHaveValue(2);
+    expect(ribbon()).toHaveValue(2);
     const notes = document.querySelector('.constitution-notes')!;
     expect(within(notes as HTMLElement).getByText('量表来源与适用说明')).toBeVisible();
   });

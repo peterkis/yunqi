@@ -65,10 +65,12 @@ test('dimension progress follows available height until the clinician chooses a 
   const form = page.getByRole('form', { name: '中医体质量表' });
   const toggle = form.getByRole('button', { name: '体质维度作答进度' });
   const grid = form.getByRole('list', { name: '九种体质作答进度' });
+  const ribbon = form.getByRole('progressbar', { name: '量表作答进度' });
   const viewport = page.locator('.panel-shell__content');
   const fifth = form.getByRole('radio', { name: '5 总是（非常）', exact: true });
   await page.evaluate(() => document.fonts.ready);
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(ribbon).toHaveCount(0);
   await waitForAnimations(page);
   const reading = await readingBounds(viewport);
   expect((await grid.boundingBox()).y).toBeGreaterThanOrEqual(reading.top);
@@ -78,12 +80,16 @@ test('dimension progress follows available height until the clinician chooses a 
   await page.setViewportSize({ width: 400, height: 820 });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(grid).toBeHidden();
+  await expect(ribbon).toHaveAttribute('value', '0');
+  await expect(ribbon).toHaveAttribute('max', '26');
   await page.setViewportSize({ width: 400, height: 640 });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(grid).toBeHidden();
+  await expect(ribbon).toBeVisible();
   await page.setViewportSize({ width: 400, height: 860 });
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(grid).toBeVisible();
+  await expect(ribbon).toHaveCount(0);
 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -91,10 +97,19 @@ test('dimension progress follows available height until the clinician chooses a 
   await page.setViewportSize({ width: 400, height: 860 });
   await waitForAnimations(page);
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(ribbon).toBeVisible();
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await page.setViewportSize({ width: 400, height: 640 });
+  await expect(grid).toBeVisible();
+  await expect(ribbon).toHaveCount(0);
+  await page.setViewportSize({ width: 400, height: 860 });
 
   await form.getByRole('button', { name: '更换', exact: true }).click();
   await form.getByRole('radio', { name: '女性量表', exact: true }).click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(ribbon).toHaveCount(0);
 });
 
 for (const [width, height, edition] of [[400, 860, '男性量表'], [400, 640, '男性量表'], [320, 640, '女性量表']]) {
@@ -132,9 +147,8 @@ for (const [width, height, edition] of [[400, 860, '男性量表'], [400, 640, '
     const targets = await expectReadable();
     const questionHeights = new Set();
     for (let number = 1; number <= 26; number++) {
-      await expect(position).toHaveAttribute('aria-label', new RegExp(`当前第 ${number} 题$`));
+      await expect(position).toHaveAttribute('aria-label', `已答 ${number - 1} / 26 题，当前第 ${number} 题`);
       await expect(heading).toBeFocused();
-      await expect(form.getByRole('progressbar', { name: '量表作答进度' })).toHaveAttribute('value', String(number - 1));
       questionHeights.add((await heading.boundingBox()).height);
       expect(await expectReadable()).toEqual(targets);
       if (number < 26) await clickFifth(targets);
@@ -198,7 +212,17 @@ test('large text keeps the inline change confirmation beside its trigger and the
   await expect(change).toBeFocused();
   const ribbon = form.getByRole('progressbar', { name: '量表作答进度' });
   await expect(ribbon).toHaveAttribute('value', '1');
-  expect((await ribbon.boundingBox()).y).toBeCloseTo((await header.boundingBox()).y, 0);
+  await expect(ribbon).toHaveCSS('height', '3px');
+  const [number, track, percent] = await Promise.all([
+    header.locator('.constitution-question-number').boundingBox(),
+    ribbon.boundingBox(),
+    header.getByText('4%', { exact: true }).boundingBox(),
+  ]);
+  const middle = box => box.y + box.height / 2;
+  expect(middle(track)).toBeCloseTo(middle(number), 0);
+  expect(middle(track)).toBeCloseTo(middle(percent), 0);
+  expect(track.x).toBeGreaterThan(number.x + number.width);
+  expect(track.x + track.width).toBeLessThan(percent.x);
 });
 
 test('a late local serif font keeps the active prompt and answer targets in view', async ({ page }) => {

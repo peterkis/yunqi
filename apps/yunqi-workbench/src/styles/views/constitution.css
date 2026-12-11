@@ -374,25 +374,61 @@
 .constitution-progress-grid > [data-current="true"] .constitution-dimension-name { font-weight: var(--type-display-xl-weight); }
 .constitution-dimension-track { width: 100%; height: calc(var(--space-0_5) + var(--constitution-hairline)); overflow: hidden; border-radius: var(--space-0_5); background: var(--surface-sunken); }
 .constitution-dimension-track > span { display: block; width: var(--constitution-progress); height: 100%; background: var(--accent); }
-.constitution-question-header { position: relative; padding: var(--space-4_5) var(--space-4_5) var(--space-4); border-radius: var(--radius-lg); background: var(--accent); color: var(--accent-on); }
+.constitution-question-header { padding: var(--space-4_5) var(--space-4_5) var(--space-4); border-radius: var(--radius-lg); background: var(--accent); color: var(--accent-on); }
+.constitution-question-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-block-end: var(--space-1);
+  font-size: var(--ts-small);
+}
+.constitution-question-meta > .num { flex: none; white-space: nowrap; }
 .constitution-progress-ribbon {
-  --ribbon-track: color-mix(in srgb, var(--accent-on) 22%, var(--accent));
-  --ribbon-fill: var(--accent-on);
+  position: relative;
+  flex: 1;
+  min-inline-size: 0;
+  block-size: calc(var(--space-0_5) + var(--constitution-hairline));
+}
+.constitution-progress-ribbon > progress {
   appearance: none;
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-start: var(--space-4_5);
-  inline-size: calc(100% - 2 * var(--space-4_5));
-  block-size: var(--space-0_5);
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
   border: 0;
-  background: var(--ribbon-track);
+  border-radius: var(--radius-full);
+  overflow: clip;
+  background: var(--constitution-ribbon-track);
+}
+.constitution-progress-ribbon > progress::-webkit-progress-bar { background: transparent; }
+.constitution-progress-ribbon > progress::-webkit-progress-value {
+  border-radius: var(--radius-full);
+  background: var(--constitution-ribbon-fill);
+}
+.constitution-progress-ribbon > progress::-moz-progress-bar {
+  border-radius: var(--radius-full);
+  background: var(--constitution-ribbon-fill);
+}
+:where([data-theme="dark"]) .constitution-progress-ribbon::after {
+  --marker-size: calc(var(--space-1) + var(--constitution-hairline));
+  content: '';
+  position: absolute;
+  inset-inline-start: calc(var(--constitution-ribbon-completion) - var(--marker-size) / 2);
+  inset-block-start: 50%;
+  inline-size: var(--marker-size);
+  block-size: var(--marker-size);
+  translate: 0 -50%;
+  border-radius: var(--radius-full);
+  background: var(--constitution-ribbon-marker);
+  box-shadow: 0 0 0 calc(var(--space-0_5) - var(--constitution-hairline) / 2) var(--constitution-ribbon-marker-ring);
   pointer-events: none;
 }
-.constitution-progress-ribbon::-webkit-progress-bar { background: var(--ribbon-track); }
-.constitution-progress-ribbon::-webkit-progress-value { background: var(--ribbon-fill); }
-.constitution-progress-ribbon::-moz-progress-bar { background: var(--ribbon-fill); }
 @media (forced-colors: active) {
-  .constitution-progress-ribbon { forced-color-adjust: none; --ribbon-track: GrayText; --ribbon-fill: CanvasText; }
+  .constitution-progress-ribbon > progress {
+    forced-color-adjust: none;
+    --constitution-ribbon-track: GrayText;
+    --constitution-ribbon-fill: CanvasText;
+  }
+  .constitution-progress-ribbon::after { content: none; }
 }
 .constitution-question-screen, .constitution-prompt-slot { scroll-margin-block: var(--space-2); }
 .constitution-prompt-slot { display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -842,7 +878,6 @@
 :is(.constitution-question-title, .constitution-result-title)[tabindex="-1"]:focus { outline: none; }
 .birth-constitution { margin-top: var(--space-3); }
 
-.constitution-question-number { display: block; margin-block-end: var(--space-1); font-size: var(--ts-small); font-variant-numeric: tabular-nums; }
 .constitution-dimension-toggle {
   display: inline-flex; align-items: center; gap: var(--space-0_5); min-height: var(--segment-height);
   padding: 0 var(--space-1) 0 0; border: 0; color: var(--accent); font: inherit; background: transparent;
