@@ -7,6 +7,7 @@ import { mapConstitutionContext, mapQuestionnaire } from '../presentation/map-co
 import { mapLearning } from '../../yunqi/presentation/map-learning';
 import { ConstitutionForm, ANSWER_HOLD_MS } from './ConstitutionForm';
 import { answerByKey } from '../../../test/constitution-input';
+import { registerOutgoingPlayback } from '../../../lib/outgoing-view-transition';
 
 function renderForm(client = createClientStub()) {
   const questionnaire = mapQuestionnaire(createQuestionnaireDto());
@@ -38,35 +39,30 @@ describe('ConstitutionForm', () => {
     act(() => { vi.advanceTimersByTime(ANSWER_HOLD_MS); });
     fireEvent.click(screen.getByRole('button', { name: '结束并销毁' }));
     fireEvent.click(screen.getByRole('button', { name: '确认销毁' }));
-    const copy = document.querySelector('.constitution-destroy-ghost');
-    if (level === 'off') expect(copy).toBeNull();
-    else {
-      expect(copy).toHaveAttribute('aria-hidden', 'true');
-      expect(copy).toHaveAttribute('inert');
-      expect(copy!.querySelector('[id], [aria-live], [tabindex], [role], [aria-label]')).toBeNull();
-    }
+    expect(document.querySelector('.constitution-destroy-ghost')).toBeNull();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: '男性量表' })).toHaveFocus();
     fireEvent.click(screen.getByRole('radio', { name: '男性量表' }));
     expect(screen.getAllByRole('heading', { name: /测试问题 \d+？/ })).toHaveLength(1);
     expect(screen.getAllByRole('img', { name: /当前第 .* 题/ })).toHaveLength(1);
     expect(screen.getByRole('img', { name: /当前第 1 题/ })).toHaveTextContent('已答 0 / 8');
     expect(screen.getByRole('form').querySelectorAll('.constitution-position')).toHaveLength(1);
-    act(() => { vi.advanceTimersByTime(120); });
-    expect(document.querySelector('.constitution-destroy-ghost')).toBeNull();
+    expect(screen.getByRole('progressbar', { name: '量表作答进度' })).toHaveValue(0);
   });
 
-  it.each(['full', 'reduced', 'off'])('confirms immediately and keeps the first keyboard choice for 300ms in %s', (level) => {
+  it.each(['full', 'reduced', 'off'])('confirms immediately and keeps the first keyboard choice for 140ms in %s', (level) => {
     vi.stubGlobal('CSS', { supports: () => true });
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })));
     localStorage.setItem('yunqi-motion', level);
     renderForm();
     expect(document.querySelector('.theme-root')).toHaveAttribute('data-motion', level);
-    expect(ANSWER_HOLD_MS).toBe(300);
+    expect(ANSWER_HOLD_MS).toBe(140);
     fireEvent.click(screen.getByRole('radio', { name: '男性量表' }));
     const heading = screen.getByRole('heading', { name: '测试问题 1？' });
     fireEvent.keyDown(heading, { key: '1' });
     expect(screen.getByRole('radio', { name: '1 没有（根本不）' })).toBeChecked();
     expect(screen.getByRole('radiogroup')).toHaveAttribute('aria-disabled', 'true');
-    act(() => { vi.advanceTimersByTime(299); });
+    act(() => { vi.advanceTimersByTime(139); });
     expect(heading).toBeVisible();
     expect(screen.getAllByRole('heading', { level: 3 })).toEqual([heading]);
     expect(screen.getAllByRole('img', { name: /当前第 .* 题/ })).toHaveLength(1);
@@ -82,6 +78,90 @@ describe('ConstitutionForm', () => {
     expect(screen.getAllByRole('radiogroup')).toHaveLength(1);
     expect(screen.getByRole('radiogroup')).not.toHaveAttribute('aria-disabled');
     expect(document.querySelector('.constitution-question-screen')).toHaveAttribute('data-direction', 'forward');
+    const ribbon = screen.getByRole('progressbar', { name: '量表作答进度' });
+    expect(ribbon).toHaveValue(1);
+    expect(ribbon).toHaveAttribute('max', '8');
+    fireEvent.click(screen.getByRole('radio', { name: /^2 / }));
+    expect(ribbon).toHaveValue(2);
+    expect(screen.getByRole('radio', { name: /^2 / })).toBeChecked();
+    act(() => { vi.advanceTimersByTime(139); });
+    fireEvent.keyDown(screen.getByRole('heading', { name: '测试问题 2？' }), { key: '5' });
+    expect(screen.getByRole('radio', { name: /^2 / })).toBeChecked();
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(screen.getByRole('heading', { name: '测试问题 3？' })).toHaveFocus();
+  });
+
+  it('measures the magnetic backdrop only on the first question and waits for fresh mouse movement on the second', () => {
+    renderForm();
+    fireEvent.click(screen.getByRole('radio', { name: '男性量表' }));
+    const group = screen.getByRole('radiogroup');
+    const first = within(group).getByRole('radio', { name: /^1 / });
+    const firstOffset = vi.spyOn(first, 'offsetTop', 'get').mockReturnValue(24);
+    const move = (target: HTMLElement, x: number, pointerType = 'mouse') =>
+      fireEvent.pointerMove(target, { clientX: x, clientY: 80, pointerType });
+
+    move(first, 20, 'touch');
+    expect(firstOffset).not.toHaveBeenCalled();
+    move(first, 20);
+    expect(first).toHaveAttribute('data-pointer-hovered');
+    expect(group.querySelector('.constitution-answer-backdrop')).toHaveStyle({ '--constitution-answer-backdrop-top': '24px' });
+    fireEvent.pointerCancel(first);
+    expect(first).not.toHaveAttribute('data-pointer-hovered');
+    fireEvent.click(first);
+    move(first, 24);
+    expect(fireEvent.pointerDown(first, { cancelable: true })).toBe(false);
+    act(() => { vi.advanceTimersByTime(140); });
+    const next = within(group).getByRole('radio', { name: /^1 / });
+    const nextOffset = vi.spyOn(next, 'offsetTop', 'get');
+    move(next, 26);
+    expect(next).not.toHaveAttribute('data-pointer-hovered');
+    move(next, 28);
+    expect(next).toHaveAttribute('data-pointer-hovered');
+    expect(nextOffset).not.toHaveBeenCalled();
+    expect(group.querySelector('.constitution-answer-backdrop')).toBeNull();
+    fireEvent.pointerLeave(group);
+    expect(next).not.toHaveAttribute('data-pointer-hovered');
+  });
+
+  it.each(['slide-fade', 'theme'])('a first answer interrupts an edition entrance but preserves other playback (%s)', (scope) => {
+    renderForm();
+    fireEvent.click(screen.getByRole('radio', { name: '男性量表' }));
+    const skipTransition = vi.fn();
+    const release = registerOutgoingPlayback({ isPlaying: true, skipTransition });
+    document.documentElement.dataset.viewTransition = scope;
+    try {
+      fireEvent.click(screen.getByRole('radio', { name: /^2 / }));
+      expect(skipTransition).toHaveBeenCalledTimes(scope === 'slide-fade' ? 1 : 0);
+      act(() => { vi.advanceTimersByTime(140); });
+      expect(screen.getByRole('heading', { name: '测试问题 2？' })).toHaveFocus();
+    } finally {
+      release();
+      delete document.documentElement.dataset.viewTransition;
+    }
+  });
+
+  it('animates the prompt when returning to the first question and cancels it on advancing', () => {
+    vi.stubGlobal('CSS', { supports: () => true });
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })));
+    localStorage.setItem('yunqi-motion', 'full');
+    const titles: HTMLElement[] = [];
+    const cancel = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value(this: HTMLElement) {
+      if (this.matches('.constitution-question-title, .constitution-question-number')) titles.push(this);
+      return { cancel };
+    } });
+    renderForm();
+    fireEvent.click(screen.getByRole('radio', { name: '男性量表' }));
+    fireEvent.click(screen.getByRole('radio', { name: /^1 / }));
+    act(() => { vi.advanceTimersByTime(140); });
+    expect(titles).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: '上一题' }));
+    expect(titles.map(node => node.textContent)).toEqual(['第 1 / 8 题', '测试问题 1？']);
+    fireEvent.click(screen.getByRole('radio', { name: /^3 / }));
+    act(() => { vi.advanceTimersByTime(140); });
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(titles).toHaveLength(2);
+    expect(screen.getByRole('heading', { name: '测试问题 2？' })).toHaveFocus();
   });
 
   it.each(['ArrowLeft', 'Backspace'])('returns with %s from the question or an option, cancels the hold and keeps the answer', (key) => {
@@ -157,7 +237,7 @@ describe('ConstitutionForm', () => {
     expect(option).toBeChecked();
     expect(option).toHaveFocus();
     expect(screen.queryByRole('button', { name: '确认销毁' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog', { name: /更换将清空/ })).not.toBeInTheDocument();
     expect(client.assessConstitution).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(ANSWER_HOLD_MS); });
     await screen.findByRole('region', { name: '体质测评结果' });
@@ -195,14 +275,17 @@ describe('ConstitutionForm', () => {
     for (const instruction of questionnaire.instructions) expect(within(result).queryByText(instruction)).not.toBeInTheDocument();
   });
 
-  it('combines the context and nine dimensions, counts shared answers, and keeps only the question and hint in the header', async () => {
+  it('alternates the nine dimensions with the question ribbon and counts shared answers once', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderForm();
     await user.click(screen.getByRole('radio', { name: '男性量表' }));
     const context = screen.getByRole('complementary', { name: '本次测评对照背景' });
     const toggle = screen.getByRole('button', { name: '体质维度作答进度' });
+    const ribbon = () => screen.getByRole('progressbar', { name: '量表作答进度' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(ribbon()).toHaveValue(0);
     await user.click(toggle);
+    expect(screen.queryByRole('progressbar', { name: '量表作答进度' })).not.toBeInTheDocument();
     screen.getByRole('heading', { name: '测试问题 1？' }).focus();
     const progress = within(context).getByRole('list', { name: '九种体质作答进度' });
     expect(within(progress).getAllByRole('listitem')).toHaveLength(9);
@@ -221,6 +304,13 @@ describe('ConstitutionForm', () => {
     await user.click(screen.getByRole('button', { name: '上一题' }));
     expect(current()).toEqual(['平和', '阳虚']);
     expect(within(context).getByRole('img', { name: '已答 2 / 8 题，当前第 2 题' })).toBeVisible();
+    expect(screen.queryByRole('progressbar', { name: '量表作答进度' })).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(ribbon()).toHaveValue(2);
+    expect(screen.getByText('25%')).toBeVisible();
+    screen.getByRole('heading', { name: '测试问题 2？' }).focus();
+    await answerByKey(user, '4');
+    expect(ribbon()).toHaveValue(2);
     const notes = document.querySelector('.constitution-notes')!;
     expect(within(notes as HTMLElement).getByText('量表来源与适用说明')).toBeVisible();
   });
@@ -235,7 +325,8 @@ describe('ConstitutionForm', () => {
     expect(document.querySelector('.constitution-session-footer')).not.toBeInTheDocument();
     expect(destroy()).toHaveLength(1);
     expect(destroy()[0].closest('.constitution-actions')).toContainElement(screen.getByRole('button', { name: '上一题' }));
-    expect(document.querySelector('.constitution-progress-header')).toHaveTextContent('体质维度男性版更换已答 0 / 8');
+    expect(screen.getByRole('button', { name: '体质维度作答进度' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '更换' })).toBeVisible();
     await answerByKey(user, '1');
     expect(destroy()).toHaveLength(1);
     expect(destroy()[0]).toHaveClass('ds-button--secondary');
@@ -289,7 +380,7 @@ describe('ConstitutionForm', () => {
     expect(screen.getAllByRole('radiogroup')).toHaveLength(1);
     expect(screen.getAllByRole('radio', { checked: false })).toHaveLength(5);
     expect(screen.queryByRole('radiogroup', { name: '量表所用性别' })).not.toBeInTheDocument();
-    expect(document.querySelector('.constitution-sex-summary')).toHaveTextContent('体质维度男性版更换');
+    expect(screen.getByText('男性版', { exact: true })).toBeVisible();
     expect(screen.getByRole('button', { name: '上一题' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: '查看结果' })).not.toBeInTheDocument();
     fireEvent.submit(screen.getByRole('form'));
@@ -356,6 +447,7 @@ describe('ConstitutionForm', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('重新计分失败');
     await user.click(screen.getByRole('button', { name: '保存并重新计分' }));
     expect(await screen.findByRole('region', { name: '体质测评结果' })).toBeVisible();
+    expect(screen.getByRole('region', { name: '体质测评结果' })).toHaveAttribute('data-reveal', 'false');
     const initial = vi.mocked(client.assessConstitution).mock.calls[0][0];
     expect(client.assessConstitution).toHaveBeenLastCalledWith({ ...initial, answers: { ...initial.answers, q4: 2 } });
     expect(client.assessConstitution).toHaveBeenCalledTimes(4);
@@ -555,6 +647,7 @@ describe('ConstitutionForm', () => {
   });
 
   it('retains confirmation, Escape and focus in clients without native anchored popovers', async () => {
+    vi.stubGlobal('CSS', { supports: () => false });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { client } = renderForm();
     await user.click(screen.getByRole('radio', { name: '男性量表' }));
@@ -562,7 +655,9 @@ describe('ConstitutionForm', () => {
     const change = screen.getByRole('button', { name: '更换' });
     for (const cancel of ['button', 'Escape']) {
       await user.click(change);
-      expect(screen.getByRole('alertdialog', { name: '更换将清空已作答的 1 题' })).toBeVisible();
+      const confirmation = screen.getByRole('alertdialog', { name: '更换将清空已作答的 1 题' });
+      expect(confirmation).toBeVisible();
+      expect(confirmation).not.toHaveAttribute('popover');
       expect(screen.getByRole('button', { name: '取消' })).toHaveFocus();
       fireEvent.submit(screen.getByRole('form'));
       expect(client.assessConstitution).not.toHaveBeenCalled();
@@ -581,8 +676,47 @@ describe('ConstitutionForm', () => {
     expect(screen.queryByRole('img', { name: /已答/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: '女性量表' }));
     expect(screen.getByRole('img', { name: /已答 0/ })).toBeVisible();
-    expect(document.querySelector('.constitution-sex-summary')).toHaveTextContent('体质维度女性版更换');
+    expect(screen.getByText('女性版', { exact: true })).toBeVisible();
     expect(document.querySelector('input[type="radio"]')).toBeNull();
+  });
+
+  it('keeps the selected edition and clears expanded state when the native popup closes', async () => {
+    vi.stubGlobal('CSS', { supports: (condition: string) => condition === 'top: anchor(bottom)' });
+    const prototype = HTMLElement.prototype;
+    const original = Object.getOwnPropertyDescriptors(prototype);
+    // JSDOM does not paint popovers, so reflect the browser's visibility change.
+    const showPopover = vi.fn(function (this: HTMLElement) { this.style.display = 'flex'; });
+    const hidePopover = vi.fn(function (this: HTMLElement) { this.style.display = 'none'; });
+    Object.defineProperties(prototype, {
+      showPopover: { configurable: true, value: showPopover },
+      hidePopover: { configurable: true, value: hidePopover },
+    });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderForm();
+      await user.click(screen.getByRole('radio', { name: '男性量表' }));
+      await answerByKey(user, '3');
+      const change = screen.getByRole('button', { name: '更换' });
+      await user.click(change);
+      const confirmation = screen.getByRole('alertdialog', { name: '更换将清空已作答的 1 题' });
+      expect(confirmation).toHaveAttribute('popover', 'auto');
+      expect(change).toHaveAttribute('popovertarget', confirmation.id);
+      expect(showPopover).toHaveBeenCalledOnce();
+      expect(within(confirmation).getByRole('button', { name: '取消' })).toHaveFocus();
+
+      hidePopover.mockClear();
+      fireEvent(confirmation, Object.assign(new Event('beforetoggle'), { newState: 'closed' }));
+      expect(hidePopover).toHaveBeenCalledOnce();
+      expect(change).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(screen.getByRole('img', { name: /已答 1/ })).toBeVisible();
+    } finally {
+      for (const method of ['showPopover', 'hidePopover']) {
+        const descriptor = original[method];
+        if (descriptor) Object.defineProperty(prototype, method, descriptor);
+        else Reflect.deleteProperty(prototype, method);
+      }
+    }
   });
 
   it('returns directly to gender selection with no confirmation before any answer exists', async () => {

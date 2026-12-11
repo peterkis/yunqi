@@ -366,7 +366,6 @@ for (const theme of ['light', 'dark']) {
     await checkAccessibility(page, testInfo);
     await gender.getByRole('radio', { name: '男性量表', exact: true }).click();
     await expect(gender).toHaveCount(0);
-    await expect(page.locator('.constitution-sex-summary')).toHaveText('体质维度男性版更换');
     const edition = page.locator('.constitution-edition-badge');
     await expect(edition).toHaveText('男性版');
     await waitForAnimations(page);
@@ -383,7 +382,6 @@ for (const theme of ['light', 'dark']) {
     expect(target.height).toBeGreaterThanOrEqual(32);
     await changeConstitutionSex(page, '女', 0);
     await expect(page.getByRole('button', { name: '确认', exact: true })).toHaveCount(0);
-    await expect(page.locator('.constitution-sex-summary')).toHaveText('体质维度女性版更换');
     await expect(edition).toHaveText('女性版');
     await expectTextContrast(edition);
     await expect(edition).not.toHaveCSS('background-color', maleTint);
@@ -402,6 +400,10 @@ for (const theme of ['light', 'dark']) {
       // Measure the resting question, after its page entrance and prior action.
       await waitForAnimations(page);
       const before = await question.boundingBox();
+      const trigger = await change.boundingBox();
+      const badge = await edition.boundingBox();
+      expect(trigger.x - badge.x - badge.width).toBeGreaterThanOrEqual(0);
+      expect(trigger.x - badge.x - badge.width).toBeLessThanOrEqual(8);
       await change.click();
       await expect(confirmation).toBeVisible();
       await expect(confirmation).toHaveAttribute('popover', 'auto');
@@ -410,8 +412,12 @@ for (const theme of ['light', 'dark']) {
       await waitForAnimations(page);
       if (testInfo.project.use.motionMode === 'full') await expect(confirmation).toHaveAttribute('data-test-saw-expansion', 'yes');
       else await expect(confirmation).not.toHaveAttribute('data-test-saw-expansion', 'yes');
+      await expect(confirmation).toHaveCSS('background-color', theme === 'light' ? 'rgb(30, 51, 43)' : 'rgb(39, 64, 54)');
+      await expect(confirmation).toHaveCSS('border-radius', '999px');
+      await expect(confirmation.getByRole('button', { name: '确认', exact: true })).toHaveCSS('background-color', 'rgb(184, 76, 43)');
       expect(await question.boundingBox()).toEqual(before);
-      const [trigger, hud] = await Promise.all([change.boundingBox(), confirmation.boundingBox()]);
+      expect(await change.boundingBox()).toEqual(trigger);
+      const hud = await confirmation.boundingBox();
       expect(hud.y).toBeGreaterThanOrEqual(trigger.y + trigger.height);
       expect(hud.y - trigger.y - trigger.height).toBeLessThan(20);
       expect(trigger.x).toBeGreaterThanOrEqual(hud.x);

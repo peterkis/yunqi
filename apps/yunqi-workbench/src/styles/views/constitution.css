@@ -322,8 +322,8 @@
   font-size: var(--ts-small);
   line-height: var(--type-label-line);
 }
-.constitution-sex-summary .ds-button { min-height: 0; padding: 0; font-size: var(--ts-small); line-height: inherit; }
 .constitution-edition-badge {
+  margin-inline-start: auto;
   padding: var(--space-0_5) var(--space-1_5); border-radius: var(--radius-full);
   background: var(--constitution-male-bg); color: var(--constitution-male-ink); white-space: nowrap;
   font-weight: var(--type-body-strong-weight);
@@ -331,6 +331,25 @@
 .constitution-edition-badge[data-edition="female"] { background: var(--countdown-bg); color: var(--countdown-fg); }
 @media (forced-colors: active) {
   .constitution-edition-badge { outline: var(--constitution-hairline) solid CanvasText; }
+}
+.constitution-progress-header {
+  anchor-name: --constitution-progress;
+  anchor-scope: --constitution-progress;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-2);
+  color: var(--ink-tertiary);
+  font-size: var(--ts-small);
+}
+.constitution-progress-header > .ds-button {
+  grid-area: 1 / 2;
+  min-height: var(--space-6);
+  padding: 0 var(--space-1);
+  font-size: var(--ts-small);
+  line-height: var(--type-label-line);
+  white-space: nowrap;
 }
 .constitution-sex-confirmation {
   position: absolute; z-index: var(--z-popover); inset-inline: 0; top: calc(100% + var(--space-1));
@@ -385,8 +404,7 @@
 }
 .constitution-meta,
 .constitution-session-footer { margin: 0; color: var(--ink-tertiary); font-size: var(--ts-small); line-height: var(--type-caption-line); }
-.constitution-progress-header { anchor-name: --constitution-progress; anchor-scope: --constitution-progress; position: relative; display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); color: var(--ink-tertiary); font-size: var(--ts-small); }
-.constitution-position { flex: none; font-variant-numeric: tabular-nums; }
+.constitution-position { flex: none; margin-inline-start: var(--space-1); font-variant-numeric: tabular-nums; }
 .constitution-position b { color: var(--ink-primary); font-size: var(--ts-body); font-weight: var(--type-body-strong-weight); }
 .constitution-dimensions { padding: var(--space-2_5) var(--space-3) var(--space-3); border-top: var(--constitution-hairline) solid var(--border-subtle); }
 /* Keep the grid measurable inside the zero-height, inaccessible disclosure. */
@@ -399,6 +417,61 @@
 .constitution-dimension-track { width: 100%; height: calc(var(--space-0_5) + var(--constitution-hairline)); overflow: hidden; border-radius: var(--space-0_5); background: var(--surface-sunken); }
 .constitution-dimension-track > span { display: block; width: var(--constitution-progress); height: 100%; background: var(--accent); }
 .constitution-question-header { padding: var(--space-4_5) var(--space-4_5) var(--space-4); border-radius: var(--radius-lg); background: var(--accent); color: var(--accent-on); }
+.constitution-question-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-block-end: var(--space-1);
+  font-size: var(--ts-small);
+}
+.constitution-question-meta > .num { flex: none; white-space: nowrap; }
+.constitution-progress-ribbon {
+  position: relative;
+  flex: 1;
+  min-inline-size: 0;
+  block-size: calc(var(--space-0_5) + var(--constitution-hairline));
+}
+.constitution-progress-ribbon > progress {
+  appearance: none;
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  border: 0;
+  border-radius: var(--radius-full);
+  overflow: clip;
+  background: var(--constitution-ribbon-track);
+}
+.constitution-progress-ribbon > progress::-webkit-progress-bar { background: transparent; }
+.constitution-progress-ribbon > progress::-webkit-progress-value {
+  border-radius: var(--radius-full);
+  background: var(--constitution-ribbon-fill);
+}
+.constitution-progress-ribbon > progress::-moz-progress-bar {
+  border-radius: var(--radius-full);
+  background: var(--constitution-ribbon-fill);
+}
+:where([data-theme="dark"]) .constitution-progress-ribbon::after {
+  --marker-size: calc(var(--space-1) + var(--constitution-hairline));
+  content: '';
+  position: absolute;
+  inset-inline-start: calc(var(--constitution-ribbon-completion) - var(--marker-size) / 2);
+  inset-block-start: 50%;
+  inline-size: var(--marker-size);
+  block-size: var(--marker-size);
+  translate: 0 -50%;
+  border-radius: var(--radius-full);
+  background: var(--constitution-ribbon-marker);
+  box-shadow: 0 0 0 calc(var(--space-0_5) - var(--constitution-hairline) / 2) var(--constitution-ribbon-marker-ring);
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  .constitution-progress-ribbon > progress {
+    forced-color-adjust: none;
+    --constitution-ribbon-track: GrayText;
+    --constitution-ribbon-fill: CanvasText;
+  }
+  .constitution-progress-ribbon::after { content: none; }
+}
 .constitution-question-screen, .constitution-prompt-slot { scroll-margin-block: var(--space-2); }
 .constitution-prompt-slot { display: grid; grid-template-columns: minmax(0, 1fr); }
 .constitution-prompt-slot > * { grid-area: 1 / 1; align-self: start; }
@@ -498,11 +571,36 @@
 .constitution-answer-options[aria-disabled="true"] .ds-scale-option[aria-checked="true"] .ds-scale-option__degree > [data-filled="false"] { border-color: color-mix(in srgb, var(--constitution-answer-on-pine) 42%, transparent); }
 @media (prefers-contrast: no-preference) and (forced-colors: none) {
   .constitution-question-header { box-shadow: var(--constitution-question-shadow); }
-  .constitution-answer-options[data-has-hover] .constitution-answer-backdrop { opacity: 1; }
-  .constitution-answer-options[data-has-hover] .ds-scale-option:not([data-pointer-hovered]) .ds-scale-option__face { opacity: .65; }
-  .constitution-answer-options[aria-disabled="true"] .ds-scale-option[aria-checked="false"] .ds-scale-option__face { opacity: .42; }
-  .constitution-answer-options .ds-scale-option[data-pointer-hovered] .ds-scale-option__face { box-shadow: var(--constitution-answer-hover-shadow); }
-  .constitution-answer-options[aria-disabled="true"] .ds-scale-option[aria-checked="true"] .ds-scale-option__face { box-shadow: var(--constitution-answer-confirm-shadow); }
+  .constitution-answer-options[data-first-question][data-has-hover] .constitution-answer-backdrop { opacity: 1; }
+  .constitution-answer-options[data-first-question][data-has-hover] .ds-scale-option:not([data-pointer-hovered]) .ds-scale-option__face { opacity: .65; }
+  .constitution-answer-options[data-first-question][aria-disabled="true"] .ds-scale-option[aria-checked="false"] .ds-scale-option__face { opacity: .42; }
+  .constitution-answer-options[data-first-question] .ds-scale-option[data-pointer-hovered] .ds-scale-option__face { box-shadow: var(--constitution-answer-hover-shadow); }
+  .constitution-answer-options[data-first-question][aria-disabled="true"] .ds-scale-option[aria-checked="true"] .ds-scale-option__face { box-shadow: var(--constitution-answer-confirm-shadow); }
+}
+/* The fixed-size keycap gives an immediate, non-color indication during the short color transition. */
+.constitution-answer-options:not([data-first-question]) .ds-scale-option[aria-checked="true"] .ds-scale-option__face {
+  border-color: var(--accent);
+  background-color: var(--accent-subtle);
+  color: var(--ink-primary);
+}
+.constitution-answer-options:not([data-first-question]) .ds-scale-option[aria-checked="true"] .ds-scale-option__description { color: var(--ink-secondary); }
+.constitution-answer-options:not([data-first-question]) .ds-scale-option[aria-checked="true"] .ds-scale-option__degree > [data-filled="false"] {
+  border-color: var(--ink-tertiary);
+}
+.constitution-answer-options:not([data-first-question]) .ds-scale-option[aria-checked="true"] .ds-scale-option__degree > [data-filled="true"] {
+  background-color: var(--constitution-answer-pigment);
+  border-color: var(--constitution-answer-pigment);
+}
+.constitution-answer-options:not([data-first-question]) .ds-scale-option[aria-checked="true"] .ds-scale-option__key { position: relative; }
+.constitution-answer-options:not([data-first-question]) .ds-scale-option[aria-checked="true"] .ds-scale-option__key::after {
+  content: '✓';
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  color: var(--accent-on);
 }
 .constitution-notes { display: grid; gap: 0; }
 .constitution-notes[data-reserve-context]::after {
@@ -822,7 +920,6 @@
 :is(.constitution-question-title, .constitution-result-title)[tabindex="-1"]:focus { outline: none; }
 .birth-constitution { margin-top: var(--space-3); }
 
-.constitution-question-number { display: block; margin-block-end: var(--space-1); font-size: var(--ts-small); font-variant-numeric: tabular-nums; }
 .constitution-dimension-toggle {
   display: inline-flex; align-items: center; gap: var(--space-0_5); min-height: var(--segment-height);
   padding: 0 var(--space-1) 0 0; border: 0; color: var(--accent); font: inherit; background: transparent;

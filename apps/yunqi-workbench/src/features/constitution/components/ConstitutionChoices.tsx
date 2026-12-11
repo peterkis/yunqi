@@ -5,6 +5,7 @@ import type { ConstitutionQuestionnaireViewModel } from '../presentation/map-con
 interface Point { readonly x: number; readonly y: number }
 
 interface ConstitutionChoicesProps {
+  readonly firstQuestion: boolean;
   readonly questionKey: string;
   readonly labelId: string;
   readonly helpId: string;
@@ -16,7 +17,7 @@ interface ConstitutionChoicesProps {
   readonly onAnswer: (value: number) => void;
 }
 
-export function ConstitutionChoices({ questionKey, labelId, helpId, options, selectedValue, confirming, disabled, visible, onAnswer }: ConstitutionChoicesProps) {
+export function ConstitutionChoices({ firstQuestion, questionKey, labelId, helpId, options, selectedValue, confirming, disabled, visible, onAnswer }: ConstitutionChoicesProps) {
   const [hovered, setHovered] = useState<{ questionKey: string; shortcut: string }>();
   const hoveredShortcut = hovered?.questionKey === questionKey ? hovered.shortcut : undefined;
   const activeHover = visible && !disabled && !confirming ? hoveredShortcut : undefined;
@@ -53,17 +54,19 @@ export function ConstitutionChoices({ questionKey, labelId, helpId, options, sel
     const shortcut = option?.dataset.shortcut;
     const backdrop = backdropRef.current;
     // Crossing the space between cards keeps the existing target until another card is hit.
-    if (!option || !shortcut || !backdrop || shortcut === hoveredShortcut) return;
-    backdrop.style.setProperty('--constitution-answer-backdrop-top', `${option.offsetTop}px`);
-    backdrop.style.height = `${option.offsetHeight}px`;
+    if (!option || !shortcut || shortcut === hoveredShortcut) return;
+    if (backdrop) {
+      backdrop.style.setProperty('--constitution-answer-backdrop-top', `${option.offsetTop}px`);
+      backdrop.style.height = `${option.offsetHeight}px`;
+    }
     setHovered({ questionKey, shortcut });
   }
 
-  return <div className="constitution-answer-options" role="radiogroup" aria-labelledby={labelId} aria-describedby={helpId}
+  return <div className="constitution-answer-options" role="radiogroup" data-first-question={firstQuestion || undefined} aria-labelledby={labelId} aria-describedby={helpId}
     aria-disabled={confirming || undefined} data-has-hover={activeHover !== undefined || undefined} onPointerMove={movePointer}
     onPointerDown={event => { if (confirming) event.preventDefault(); }}
     onPointerLeave={() => setHovered(undefined)} onPointerCancel={() => setHovered(undefined)}>
-    <span ref={backdropRef} className="constitution-answer-backdrop" aria-hidden="true" />
+    {firstQuestion && <span ref={backdropRef} className="constitution-answer-backdrop" aria-hidden="true" />}
     {/* A release after advancing must not complete a press on the previous question. */}
     {options.map((option, index) => (
       <ScaleOption key={`${questionKey}:${option.value}`} shortcut={option.value} label={option.label} description={option.description} showDegree

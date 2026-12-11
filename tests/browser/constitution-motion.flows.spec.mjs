@@ -3,7 +3,7 @@ import { fillBirthDate, expectBirthComparison } from './birth-helpers.mjs';
 import { answerConstitution, confirmConstitutionDestruction, expectConstitutionResults, chartDimensions, openConstitutionAnswerEdit } from './constitution-helpers.mjs';
 import { expectedMotionLevel, expectMotionDurations } from './motion-helpers.mjs';
 
-const ANSWER_HOLD_MS = 300;
+const ANSWER_HOLD_MS = 140;
 
 test('answer review expands from its button, returns to it and retraces an interrupted morph', async ({ page, motionMode, diagnostics }, testInfo) => {
   const full = motionMode === 'full';
@@ -191,7 +191,8 @@ test('edition glaze layers and glyph follow the mouse in reverse without moving 
   }
 });
 
-test('a focused edition enters the first question in forced colors', async ({ page }) => {
+test('forced colors keeps edition focus and the later question progress and check visible', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 640 });
   await page.emulateMedia({ forcedColors: 'active' });
   await page.goto('/yunqi/constitution');
   const female = page.getByRole('radio', { name: '女性量表', exact: true });
@@ -201,6 +202,19 @@ test('a focused edition enters the first question in forced colors', async ({ pa
   await female.press('Enter');
   await expect(page.getByText('女性版', { exact: true })).toBeVisible();
   await expect(page.locator('.constitution-question-title')).toBeFocused();
+  await page.keyboard.press('1');
+  await expect(page.locator('.constitution-question-number')).toHaveText('第 2 / 26 题');
+  const ribbon = page.getByRole('progressbar', { name: '量表作答进度' });
+  await expect(ribbon).toHaveAttribute('value', '1');
+  await expect(ribbon).toHaveCSS('height', '3px');
+  await expect(ribbon).toHaveCSS('forced-color-adjust', 'none');
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await page.keyboard.press('4');
+  const selected = page.getByRole('radio', { name: /^4 / });
+  await expect(selected).toBeChecked();
+  expect(await selected.locator('.ds-scale-option__key').evaluate(el => getComputedStyle(el, '::after').content)).toBe('"✓"');
+  await expect(ribbon).toHaveAttribute('aria-valuetext', '已答 2 / 26 题');
 });
 
 test.describe('touch edition cards', () => {
@@ -228,6 +242,14 @@ test.describe('touch edition cards', () => {
     await male.tap();
     await expect(page.getByText('男性版', { exact: true })).toBeVisible();
     await expect(page.locator('.constitution-question-title')).toBeFocused();
+    const choices = page.locator('.constitution-answer-options').getByRole('radio');
+    await choices.nth(1).tap();
+    await expect(page.locator('.constitution-question-number')).toHaveText('第 2 / 26 题');
+    await choices.nth(3).tap();
+    await expect(page.locator('.constitution-question-number')).toHaveText('第 3 / 26 题');
+    await expect(page.getByRole('progressbar')).toHaveAttribute('value', '2');
+    await page.getByRole('button', { name: '上一题' }).tap();
+    await expect(choices.nth(3)).toBeChecked();
   });
 });
 
@@ -248,11 +270,12 @@ async function observeResult(page) {
     });
     window.resultShiftObserver.observe({ type: 'layout-shift' });
     window.resultEntryObserver = new MutationObserver(() => {
-      const result = document.querySelector('.constitution-result-view[data-reveal="true"]');
+      const result = [...document.querySelectorAll('.constitution-result-view')].find(view => !view.closest('[hidden], [inert]'));
       if (!result || window.resultReveal) return;
       // Force initial style resolution while the submit-only marker is live.
       result.getBoundingClientRect();
       window.resultReveal = {
+        revealing: result.dataset.reveal === 'true',
         animations: result.getAnimations({ subtree: true }).map(animation => ({
           target: animation.effect.target.className,
           duration: Number(animation.effect.getTiming().duration),
@@ -276,7 +299,7 @@ async function observeResult(page) {
   });
 }
 
-async function expectReveal(page, motionMode, testInfo, name, assessment) {
+async function expectReveal(page, motionMode, testInfo, name, assessment, firstReport = true) {
   await waitForAnimations(page);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const sample = await page.evaluate(() => {
@@ -289,7 +312,12 @@ async function expectReveal(page, motionMode, testInfo, name, assessment) {
   expect(sample.shifts.filter(shift => shift.start >= sample.paintBoundary).reduce((total, shift) => total + shift.value, 0), 'No layout shift after result entry paint, including input-associated shifts').toBe(0);
   expect(sample.reveal.labels).toEqual(chartDimensions(assessment).map(type => type.name.replace(/质$/, '')));
   expect(sample.reveal.guides).toEqual(Array(2).fill({ transform: 'none', animations: 0 }));
+  expect(sample.reveal.revealing).toBe(firstReport);
   const animations = sample.reveal.animations;
+  if (!firstReport) {
+    expect(animations.filter(track => /constitution-(decision|bar-fill|bar-score|reference-card|result-view)/.test(track.target))).toEqual([]);
+    return;
+  }
   expect(Math.max(0, ...animations.map(animation => animation.end))).toBeLessThanOrEqual(motionMode === 'full' ? 400 : motionMode === 'off' ? 0 : 120);
   if (motionMode === 'full') {
     const bars = animations.filter(animation => animation.target === 'constitution-bar-fill');
@@ -386,7 +414,7 @@ for (const input of ['keyboard', 'mouse']) for (const embedded of [false, true])
     expect(revised.status()).toBe(200);
     const revisedAssessment = (await revised.json()).data;
     await expect(result).toBeVisible();
-    await expectReveal(page, motionMode, testInfo, 'resubmit-reveal', revisedAssessment);
+    await expectReveal(page, motionMode, testInfo, 'corrected-report', revisedAssessment, false);
     // Native history and the visible result tabs both retain the scored session.
     await page.goBack();
     await expect(page).toHaveURL(/\/yunqi\/current(?:\?motion=off)?$/);
@@ -412,6 +440,7 @@ for (const input of ['keyboard', 'mouse']) for (const embedded of [false, true])
     await activate(page, actions.getByRole('button', { name: '结束并销毁', exact: true }), input);
     await confirmConstitutionDestruction(page, input === 'keyboard');
     await expect(scope.getByRole('radio', { name: '男性量表', exact: true })).toBeFocused();
+    await expect(page.locator('.constitution-destroy-ghost')).toHaveCount(0);
     await expect(scope.getByRole('region', { name: '体质测评结果', exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } }))).toEqual(storage);
     expect(new URL(page.url()).pathname).toBe('/yunqi/constitution');
@@ -421,6 +450,28 @@ for (const input of ['keyboard', 'mouse']) for (const embedded of [false, true])
     expect((await scanAccessibility(page)).violations).toEqual([]);
   });
 }
+
+test('retrying the full questionnaire reveals its first successful report', async ({ page, motionMode, diagnostics }, testInfo) => {
+  await page.goto('/yunqi/constitution');
+  await answerConstitution(page, page, { stopBeforeLast: true });
+  const path = '/api/v1/constitution/assess';
+  const isScore = response => new URL(response.url()).pathname === path;
+  diagnostics.allowHttpFailure(path, 503);
+  await page.route('**' + path, route => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }), { times: 1 });
+  const [failed] = await Promise.all([page.waitForResponse(isScore), page.keyboard.press('3')]);
+  expect(failed.status()).toBe(503);
+  await expect(page.getByRole('alert')).toContainText('测评暂未完成');
+  await expect(page.getByRole('region', { name: '体质测评结果', exact: true })).toHaveCount(0);
+  await expect(page.locator('.constitution-position:visible')).toHaveText('已答 26 / 26');
+  await observeResult(page);
+  const [retry] = await Promise.all([page.waitForResponse(isScore), page.getByRole('button', { name: '重新计分', exact: true }).click()]);
+  expect(retry.status()).toBe(200);
+  expect(retry.request().postDataJSON()).toEqual(failed.request().postDataJSON());
+  const assessment = (await retry.json()).data;
+  await expectConstitutionResults(page, assessment);
+  await expectReveal(page, motionMode, testInfo, 'first-success-after-retry', assessment);
+  expect(diagnostics.requests.filter(request => new URL(request.url).pathname === path)).toHaveLength(2);
+});
 
 test('answer confirmation blocks repeats and switches hover only after real pointer movement', async ({ page, motionMode }, testInfo) => {
   await page.clock.install();
@@ -536,6 +587,30 @@ test('answer confirmation blocks repeats and switches hover only after real poin
   await expect(number).toHaveText('第 1 / 26 题');
   await page.clock.runFor(1);
   await expect(number).toHaveText('第 2 / 26 题');
+  await expect(title).toHaveCSS('opacity', '1');
+  for (const node of [title, number]) expect(await node.evaluate(el => el.getAnimations().length)).toBe(0);
+  await expect(backdrop).toHaveCount(0);
+  await expect(group).not.toHaveAttribute('aria-disabled');
+  await expect(hovered).toHaveCount(0);
+  await expect(fifthFace).toHaveCSS('opacity', '1');
+  await page.mouse.move(locked.x + 2, locked.y);
+  await expect(hovered).toHaveCount(0);
+  await page.mouse.move(locked.x + 4, locked.y);
+  await expect(hovered).toHaveText(/总是/);
+
+  await expect(thirdFace).toHaveCSS('opacity', '1');
+  await expect(fifthFace).toHaveCSS('transform', 'none');
+  await expect(fifthFace).toHaveCSS('transition-duration', motionMode === 'off' ? '0s' : '0.12s, 0.12s');
+  await expect(dots.last()).toHaveCSS('animation-name', 'none');
+  await page.keyboard.press('3');
+  await expect(third).toBeChecked();
+  expect(await third.locator('.ds-scale-option__key').evaluate(node => getComputedStyle(node, '::after').content)).toBe('"✓"');
+  const mutedInk = await form.locator('.constitution-sex-summary').evaluate(node => getComputedStyle(node).color);
+  await expect(third.locator('.ds-scale-option__degree > [data-filled="false"]').first()).toHaveCSS('border-top-color', mutedInk);
+  await expect(fifthFace).toHaveCSS('opacity', '1');
+  await expect(form.locator('.constitution-position')).toHaveText('已答 2 / 26');
+  await page.keyboard.press('ArrowLeft');
+  await expect(number).toHaveText('第 1 / 26 题');
   if (full) {
     const entrance = await frames(title, ['opacity', 'transform'], [0, 364, 728]);
     expect(entrance.durations).toEqual([728]);
@@ -548,16 +623,6 @@ test('answer confirmation blocks repeats and switches hover only after real poin
     expect((await frames(number, ['opacity', 'transform'], [0, 728])).frames).toEqual([start, end]);
     await testInfo.attach('reference-question-frames', { body: JSON.stringify(entrance), contentType: 'application/json' });
   } else await expect(title).toHaveCSS('transform', 'none');
-  await expect(group).not.toHaveAttribute('aria-disabled');
-  await expect(hovered).toHaveCount(0);
-  await expect(fifthFace).toHaveCSS('opacity', '1');
-  await page.mouse.move(locked.x + 2, locked.y);
-  await expect(hovered).toHaveCount(0);
-  await page.mouse.move(locked.x + 4, locked.y);
-  await expect(hovered).toHaveText(/总是/);
-
-  await page.keyboard.press('ArrowLeft');
-  await expect(number).toHaveText('第 1 / 26 题');
   await expect(third).toBeChecked();
   await expect(hovered).toHaveCount(0);
   await expect(fifthFace).toHaveCSS('transform', 'none');
@@ -701,10 +766,27 @@ test('M1-c off meets the answer hold and reverses, edits and destroys without an
 
 test('M1-c selection is immediate, confirmation stops hover pulses and editable shortcuts stay local', async ({ page, motionMode }, testInfo) => {
   await page.goto('/yunqi/constitution');
+  await page.evaluate(() => {
+    const main = document.querySelector('main');
+    const observer = new MutationObserver(() => {
+      if (!main.querySelector('.constitution-question-title')) return;
+      observer.disconnect();
+      const entrance = main.getAnimations().find(animation => animation.animationName === 'workbench-slide-in');
+      if (entrance) {
+        entrance.pause();
+        entrance.currentTime = 80;
+      }
+      window.firstQuestionSlide = { active: Boolean(entrance), opacity: Number(getComputedStyle(main).opacity) };
+    });
+    observer.observe(main, { childList: true, subtree: true });
+  });
   await page.getByRole('radio', { name: '男性量表', exact: true }).click();
   // The edition commits in the native transition callback. Exercise the first
   // live question as soon as it exists, while preserving the immediate check.
   await expect(page.locator('.constitution-question-title')).toBeVisible();
+  const entrance = await page.evaluate(() => window.firstQuestionSlide);
+  expect(entrance.active).toBe(motionMode === 'full');
+  if (entrance.active) expect(entrance.opacity).toBeLessThan(1);
   const immediate = await page.evaluate(async () => {
     document.querySelector('.constitution-question-title').dispatchEvent(new KeyboardEvent('keydown', { key: '5', bubbles: true }));
     await new Promise(resolve => queueMicrotask(resolve));
@@ -719,6 +801,9 @@ test('M1-c selection is immediate, confirmation stops hover pulses and editable 
   expect(immediate.dots).toEqual(Array.from({ length: 5 }, () => ({ animation: 'none', transition: dotTransition })));
   await expectMotionDurations(page, testInfo, 'M1-c-dot-durations');
   await expect(page.getByRole('form', { name: '中医体质量表', exact: true }).locator('.constitution-position')).toHaveAttribute('aria-label', /当前第 2 题/);
+  await expect(page.getByRole('main')).toHaveCSS('translate', 'none');
+  await expect(page.getByRole('main')).toHaveCSS('opacity', '1');
+  expect(await page.getByRole('main').evaluate(main => main.getAnimations().some(animation => animation.animationName === 'workbench-slide-in'))).toBe(false);
   const untouched = await page.evaluate(() => {
     const screen = document.querySelector('.constitution-question-screen');
     const input = document.createElement('input'); screen.append(input); input.focus();
