@@ -1,5 +1,6 @@
 import { test, expect, loadCurrent, waitForAnimations } from './fixtures.mjs';
 import { fillBirthDate, expectBirthComparison } from './birth-helpers.mjs';
+import { observeViewTransitions } from './motion-helpers.mjs';
 
 // Observe both real surfaces when playback starts. Reading timings after the
 // click alone could miss a skipped or already-finished decoration.
@@ -136,6 +137,7 @@ for (const [label, heading, width, height, turnAt] of [
     await cdp.send('Animation.enable');
     await link.scrollIntoViewIfNeeded();
     await waitForAnimations(page);
+    await observeViewTransitions(page);
     await cdp.send('Animation.setPlaybackRate', { playbackRate: 0.12 });
     try {
       await link.press('Enter');
@@ -156,6 +158,8 @@ for (const [label, heading, width, height, turnAt] of [
       await expect(target).toBeVisible();
       expect(await page.evaluate(() => window.axisPlayback.every(animation =>
         animation.playbackRate === 1 && animation.effect.target.isConnected))).toBe(true);
+      expect(await page.evaluate(() => window.motionTransitions.map(sample => sample.direction)))
+        .toEqual(['forward', 'backward', 'forward']);
     } finally {
       await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 });
       await cdp.detach();

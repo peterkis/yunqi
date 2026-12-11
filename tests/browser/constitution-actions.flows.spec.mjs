@@ -13,6 +13,25 @@ const profiles = [
   { count: 7, title: '偏颇质兼夹', values: [1, 2, 2, 3, 5, 4, 3, 2, 5, 5, 4, 2, 3, 5, 3, 1, 5, 3, 3, 4, 1, 4, 5, 4, 4, 3] },
 ];
 
+async function measureDestroyCapsuleWidth(page) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    // CSSOM rounds transform matrix components. Use the renderer's transformed
+    // pseudo-element quad for the exact peak-width limit.
+    const { root } = await cdp.send('DOM.getDocument');
+    const { nodeId } = await cdp.send('DOM.querySelector', {
+      nodeId: root.nodeId, selector: '.constitution-actions[data-confirming]',
+    });
+    const { node } = await cdp.send('DOM.describeNode', { nodeId });
+    const face = node.pseudoElements.find(pseudo => pseudo.pseudoType === 'before');
+    const { model } = await cdp.send('DOM.getBoxModel', { backendNodeId: face.backendNodeId });
+    const xs = model.border.filter((_, index) => index % 2 === 0);
+    return Math.max(...xs) - Math.min(...xs);
+  } finally {
+    await cdp.detach();
+  }
+}
+
 async function openDestroyCapsule(bar, trigger, button, row, testInfo) {
   const page = bar.page();
   const level = await bar.evaluate(element => element.closest('[data-motion]').dataset.motion);
@@ -96,7 +115,7 @@ async function openDestroyCapsule(bar, trigger, button, row, testInfo) {
 
     await trigger.press('Enter');
     await page.clock.runFor(176);
-    const peak = await read();
+    const peak = { ...await read(), width: await measureDestroyCapsuleWidth(page) };
     expect(peak.width).toBeGreaterThan(row.width + 5);
     expect(peak.width).toBeLessThanOrEqual(row.width + 16);
     expect(peak).toMatchObject({ height: row.height, confirmOpacity: 1, promptOpacity: 1, cancelOpacity: 1, pointer: 'auto' });

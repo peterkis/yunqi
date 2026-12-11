@@ -247,6 +247,7 @@ export async function expectIndicatorAligned(page, track) {
 export async function observeViewTransitions(page) {
   await page.evaluate(() => {
     window.motionTransitions = [];
+    const html = document.documentElement;
     const retainedVisibility = () => [...document.querySelectorAll('main .retained-session')]
       .map(session => ({ hidden: session.hidden, inert: session.inert }));
     const readLive = () => ({ text: document.querySelector('main')?.innerText, sessions: retainedVisibility() });
@@ -254,16 +255,19 @@ export async function observeViewTransitions(page) {
     for (const event of ['click', 'keydown', 'popstate']) {
       window.addEventListener(event, () => { before = readLive(); }, true);
     }
-    const seen = new WeakSet();
+    const seenDirections = new WeakMap();
     const observe = () => {
-      if (document.documentElement.dataset.motionPhase !== 'playing') return;
+      if (html.dataset.motionPhase !== 'playing') return;
       const outgoing = document.querySelector('[data-motion-outgoing]');
-      if (!outgoing || seen.has(outgoing)) return;
-      seen.add(outgoing);
+      const direction = html.dataset.navigationDirection;
+      const directionKey = direction ?? '';
+      // A shared-axis reversal changes direction on the same decorative layers.
+      if (!outgoing || seenDirections.get(outgoing) === directionKey) return;
+      seenDirections.set(outgoing, directionKey);
       const root = document.querySelector('.theme-root');
       const after = readLive();
-      window.motionTransitions.push({ scope: document.documentElement.dataset.viewTransition,
-        direction: document.documentElement.dataset.navigationDirection,
+      window.motionTransitions.push({ scope: html.dataset.viewTransition,
+        direction,
         before: before.text, after: after.text, beforeSessions: before.sessions, afterSessions: after.sessions,
         outgoing: { scope: outgoing.dataset.motionOutgoing, inert: outgoing.inert,
           ariaHidden: outgoing.getAttribute('aria-hidden'), pointerEvents: getComputedStyle(outgoing).pointerEvents,
@@ -273,8 +277,9 @@ export async function observeViewTransitions(page) {
           getComputedStyle(element).transitionDuration.split(',').every(duration => Number.parseFloat(duration) === 0)),
       });
     };
-    new MutationObserver(observe).observe(document.documentElement, {
-      attributes: true, attributeFilter: ['data-motion-phase', 'data-view-transition'], childList: true, subtree: true,
+    new MutationObserver(observe).observe(html, {
+      attributes: true, attributeFilter: ['data-motion-phase', 'data-view-transition', 'data-navigation-direction'],
+      childList: true, subtree: true,
     });
   });
 }
