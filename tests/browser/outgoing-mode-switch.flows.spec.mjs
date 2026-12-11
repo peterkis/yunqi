@@ -7,7 +7,8 @@ async function holdPlayback(page, scope) {
       const root = document.documentElement;
       if (root.dataset.motionPhase !== 'playing' || root.dataset.viewTransition !== scope) return;
       window.modeSwitchAnimations = document.getAnimations().filter(animation =>
-        /^(workbench-slide-|motion-view-|theme-circle-reveal)/.test(animation.animationName ?? ''));
+        /^(workbench-slide-|motion-view-|theme-circle-reveal)/.test(animation.animationName ?? '') ||
+        animation.effect.target?.matches('[data-motion-outgoing="shared-axis"] > [data-motion-picture]'));
       for (const animation of window.modeSwitchAnimations) { animation.pause(); animation.currentTime = 40; }
       observer.disconnect();
     });
@@ -23,7 +24,8 @@ async function motionState(page) {
     hosts: document.querySelectorAll('[data-motion-outgoing]').length,
     phase: document.documentElement.dataset.motionPhase,
     motion: document.getAnimations().filter(animation =>
-      /^(workbench-slide-|motion-view-|theme-circle-reveal)/.test(animation.animationName ?? ''))
+      /^(workbench-slide-|motion-view-|theme-circle-reveal)/.test(animation.animationName ?? '') ||
+      animation.effect.target?.matches('[data-motion-outgoing="shared-axis"] > [data-motion-picture]'))
       .map(animation => ({ name: animation.animationName, state: animation.playState })),
   }));
 }
@@ -36,7 +38,7 @@ async function clickActual(page, locator) {
 test('a live OS reduce-motion change clears every outgoing surface and leaves editable inputs usable', async ({ page, motionMode }, testInfo) => {
   test.skip(motionMode !== 'full', 'Changes a running standard animation to the OS reduced setting.');
   const observations = [];
-  for (const scope of ['navigation', 'slide-fade', 'theme']) {
+  for (const scope of ['navigation', 'shared-axis', 'theme']) {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     if (scope === 'theme') await page.goto('/yunqi/birth');
     else await loadCurrent(page);
@@ -48,7 +50,7 @@ test('a live OS reduce-motion change clears every outgoing surface and leaves ed
     await holdPlayback(page, scope);
     await trigger.click();
     await page.waitForFunction(() => window.modeSwitchAnimations.length > 0);
-    await expect(page.locator('[data-motion-outgoing]')).toHaveCount(1);
+    await expect(page.locator('[data-motion-outgoing]')).toHaveCount(scope === 'shared-axis' ? 2 : 1);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', 'reduced');
     const state = await motionState(page);
@@ -57,8 +59,8 @@ test('a live OS reduce-motion change clears every outgoing surface and leaves ed
     expect.soft(state.hosts, `${scope}: outgoing copy removed after OS reduction`).toBe(0);
     expect.soft(state.phase, `${scope}: motion lifecycle completed after OS reduction`).toBeUndefined();
     expect.soft(state.motion, `${scope}: no paused/running decorative animation survives`).toEqual([]);
-    const field = page.getByRole('textbox', { name: scope === 'slide-fade' ? '年' : '年龄', exact: true });
-    const value = scope === 'slide-fade' ? '2025' : '32';
+    const field = page.getByRole('textbox', { name: scope === 'shared-axis' ? '年' : '年龄', exact: true });
+    const value = scope === 'shared-axis' ? '2025' : '32';
     await clickActual(page, field);
     await expect(field).toBeFocused();
     await page.keyboard.press('Control+A');
@@ -84,7 +86,7 @@ test('choosing Off with a real mouse during a return slide ends the whole motion
   await entry.click();
   await expect(page.getByRole('heading', { name: '指定时点分析', exact: true })).toBeVisible();
   await waitForAnimations(page);
-  await holdPlayback(page, 'slide-fade');
+  await holdPlayback(page, 'shared-axis');
   await page.getByRole('button', { name: '返回', exact: true }).click();
   await page.waitForFunction(() => window.modeSwitchAnimations.length === 2);
   await expect(off).toBeInViewport();

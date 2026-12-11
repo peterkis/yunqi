@@ -2,6 +2,7 @@ import { startOutgoingViewTransition, type OutgoingViewTransition } from '../lib
 import { flushSync } from 'react-dom';
 import { observeTransitionPlayback, type InFlightProbeHandle } from '../lib/in-flight-motion-probe';
 import type { MotionLevel } from '../providers/MotionProvider';
+import { sharedAxisTransition } from './shared-axis-transition';
 
 export interface ViewTransitionHooks {
   readonly scope?: string;
@@ -52,11 +53,20 @@ export function updateWithViewTransition(
 
 let slideRequest = 0;
 
-export function slideRouteDirection(from: string, to: string) {
-  for (const [parent, child] of [['/yunqi/current', 'calculate'], ['/yunqi/birth', 'birth-classics']]) {
-    if (from === parent && to === child) return 'forward';
-    if (from === child && to === parent) return 'backward';
+/** Link navigation and browser history use the same effect for each route pair. */
+export function transitionPanelRoute(from: string, to: string, update: () => void, level: MotionLevel, hooks?: ViewTransitionHooks) {
+  const direction = from === '/yunqi/current' || from === '/yunqi/birth' ? 'forward' : 'backward';
+  const parent = direction === 'forward' ? from : to;
+  const child = direction === 'forward' ? to : from;
+  if (parent === '/yunqi/current' && (child === 'annual' || child === 'calculate')) {
+    sharedAxisTransition(update, level, child, direction, hooks?.onStart);
+    return true;
   }
+  if (parent === '/yunqi/birth' && child === 'birth-classics') {
+    slideFade(update, level, direction, hooks);
+    return true;
+  }
+  return false;
 }
 
 /** The route and the local edition chooser share a stationary shell and a live incoming page. */

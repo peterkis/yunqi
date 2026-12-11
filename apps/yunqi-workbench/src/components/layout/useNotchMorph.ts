@@ -10,17 +10,6 @@ interface NotchLifecycle {
   readonly onCareFailure: () => void;
 }
 
-function paint(button: HTMLButtonElement, contour: Contour) {
-  const { width, height } = contour.shape;
-  button.style.width = `${width}px`;
-  button.style.height = `${height}px`;
-  const svg = button.querySelector<SVGSVGElement>('.yqt-notch__shell')!;
-  svg.setAttribute('viewBox', `${-notchEar} 0 ${width + 2 * notchEar} ${height}`);
-  svg.querySelector('[data-shell="fill"]')!.setAttribute('d', contour.path);
-  svg.querySelector('[data-shell="rim"]')!.setAttribute('d', contour.rim);
-  button.querySelector<HTMLElement>('.yqt-notch__clip')!.style.clipPath = `path("${contour.path}")`;
-}
-
 // The shell never uses transforms: only the fixed-size content layers soften and move.
 function animateLayer(layer: HTMLElement, entering: boolean, opening: boolean, motion: Motion | 'crossfade', delay: number) {
   const current = getComputedStyle(layer);
@@ -138,6 +127,10 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
     let waiting = false;
     let watchdog: ReturnType<typeof setTimeout> | undefined;
     let firstFrame = true;
+    const svg = button.querySelector<SVGSVGElement>('.yqt-notch__shell')!;
+    const fill = svg.querySelector('[data-shell="fill"]')!;
+    const rim = svg.querySelector('[data-shell="rim"]')!;
+    const clip = button.querySelector<HTMLElement>('.yqt-notch__clip')!;
     const compact = button.querySelector<HTMLElement>('.yqt-notch__compact')!;
     const preview = button.querySelector<HTMLElement>('.yqt-notch__preview')!;
     const care = button.querySelector<HTMLElement>('.yqt-notch__care');
@@ -188,11 +181,22 @@ export function useNotchMorph(buttonRef: RefObject<HTMLButtonElement | null>, ta
       if (!active) return;
       if (commit) { settled(); return; }
       const before = state.drawn.shape;
-      paint(button!, contour);
+      const { width, height } = contour.shape;
+      const resized = before.width !== width || before.height !== height;
+      const pathChanged = state.drawn.path !== contour.path;
+      const rimChanged = state.drawn.rim !== contour.rim;
+      if (before.width !== width) button!.style.width = width + 'px';
+      if (before.height !== height) button!.style.height = height + 'px';
+      if (resized) svg.setAttribute('viewBox', [-notchEar, 0, width + 2 * notchEar, height].join(' '));
+      if (pathChanged) {
+        fill.setAttribute('d', contour.path);
+        clip.style.clipPath = 'path("' + contour.path + '")';
+      }
+      if (rimChanged) rim.setAttribute('d', contour.rim);
       state.drawn = contour;
       if (firstFrame && target !== 'care' && (final || !reopening ||
         (contour.shape.width > before.width && contour.shape.width >= handoffWidth))) startContent();
-      if (setFrame) {
+      if (setFrame && (resized || pathChanged || rimChanged)) {
         // A DOM write is not presentation. Protect the replaced shape across a
         // render opportunity. A second in-flight paint can share the native union
         // without gating ordinary 60 Hz delivery on two callbacks per frame.

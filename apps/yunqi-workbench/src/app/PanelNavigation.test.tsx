@@ -6,6 +6,7 @@ import { PanelShell } from '../components/layout/PanelShell';
 import { startOutgoingViewTransition } from '../lib/outgoing-view-transition';
 import { MotionProvider } from '../providers/MotionProvider';
 import { ThemeProvider } from '../providers/ThemeProvider';
+import * as sharedAxis from './shared-axis-transition';
 
 vi.mock('../lib/outgoing-view-transition', () => ({
   startOutgoingViewTransition: vi.fn(), skipActiveOutgoingViewTransition: vi.fn(),
@@ -67,6 +68,7 @@ beforeEach(() => {
   Object.defineProperty(document, 'startViewTransition', { configurable: true, value: vi.fn() });
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.clear();
   delete document.documentElement.dataset.navigationDirection;
   delete document.documentElement.dataset.viewTransition;
@@ -198,6 +200,7 @@ describe('panel router navigation', () => {
   });
 
   it('retains the origin through in-area replace/year edits and preserves control focus', () => {
+    const axis = vi.spyOn(sharedAxis, 'sharedAxisTransition');
     mount();
     const entry = screen.getByRole('link', { name: '年度入口' });
     entry.focus(); screen.getByRole('main').scrollTop = 155;
@@ -206,8 +209,10 @@ describe('panel router navigation', () => {
     change.focus(); screen.getByRole('main').scrollTop = 45;
     fireEvent.click(change);
     expect(change).toHaveFocus(); expect(screen.getByRole('main').scrollTop).toBe(45);
-    expect(start).toHaveBeenCalledOnce();
+    expect(axis).toHaveBeenCalledOnce();
+    expect(start).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '返回' }));
+    expect(axis).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('link', { name: '年度入口' })).toHaveFocus();
     expect(screen.getByRole('main').scrollTop).toBe(155);
   });

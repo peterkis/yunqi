@@ -1,9 +1,112 @@
 import { test, expect, loadCurrent, scanAccessibility, waitForAnimations, screenshot, expectNoPersonalDataInUrl } from './fixtures.mjs';
 import { fillBirthDate, expectBirthComparison } from './birth-helpers.mjs';
-import { confirmConstitutionDestruction, expectConstitutionResults, chartDimensions, openConstitutionAnswerEdit } from './constitution-helpers.mjs';
+import { answerConstitution, confirmConstitutionDestruction, expectConstitutionResults, chartDimensions, openConstitutionAnswerEdit } from './constitution-helpers.mjs';
 import { expectedMotionLevel, expectMotionDurations } from './motion-helpers.mjs';
 
 const ANSWER_HOLD_MS = 300;
+
+test('answer review expands from its button, returns to it and retraces an interrupted morph', async ({ page, motionMode, diagnostics }, testInfo) => {
+  const full = motionMode === 'full';
+  const timeline = full ? await page.context().newCDPSession(page) : null;
+  const speed = playbackRate => timeline?.send('Animation.setPlaybackRate', { playbackRate });
+  const pictures = page.locator('[data-motion-outgoing="constitution-review"]');
+  const trigger = page.getByRole('button', { name: '核对作答', exact: true });
+  const back = page.getByRole('button', { name: '返回', exact: true });
+  const list = page.getByRole('list', { name: '已作答题目' });
+  const first = list.getByRole('button').first();
+  const result = page.getByRole('region', { name: '体质测评结果', exact: true });
+  const main = page.getByRole('main');
+  const evidence = [];
+  const readMorph = (remember = false) => pictures.last().evaluate((surface, remember) => {
+    const animation = surface.getAnimations().find(item => item.effect.getKeyframes()[0]?.clipPath);
+    if (remember) window.reviewMorphAnimation = animation;
+    const { duration, easing } = animation.effect.getTiming();
+    return { duration, easing, time: animation.currentTime, rate: animation.playbackRate,
+      same: animation === window.reviewMorphAnimation, clip: getComputedStyle(surface).clipPath,
+      bounds: surface.getBoundingClientRect().toJSON(),
+      frames: animation.effect.getKeyframes().map(frame => frame.clipPath) };
+  }, remember);
+  const expectBounds = (clip, box, viewport) => {
+    const insets = clip.match(/^inset\((.*?) round /)[1].split(' ').map(Number.parseFloat);
+    const edges = [insets[0], insets[1] ?? insets[0], insets[2] ?? insets[0], insets[3] ?? insets[1] ?? insets[0]];
+    for (const [index, edge] of [box.y - viewport.top, viewport.right - box.x - box.width,
+      viewport.bottom - box.y - box.height, box.x - viewport.left].entries()) expect(edges[index]).toBeCloseTo(edge, 0);
+  };
+
+  await timeline?.send('Animation.enable');
+  await page.goto('/yunqi/constitution');
+  await answerConstitution(page);
+  await expect(result).toBeVisible();
+  await waitForAnimations(page);
+  try {
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      await main.evaluate(element => { element.scrollTop = 112; });
+      // The native scroll event can start the footer transition after scrollTop
+      // is written. Sample the reading position once its space is released.
+      await expect(page.locator('#yunqi-panel')).toHaveAttribute('data-footer-hidden', '');
+      await expect.poll(() => page.locator('.panel-shell__footer').evaluate(footer => {
+        const style = getComputedStyle(footer);
+        return Number.parseFloat(style.marginBlockStart) + Number.parseFloat(style.height);
+      })).toBe(0);
+      await waitForAnimations(page);
+      const savedScroll = await main.evaluate(element => element.scrollTop);
+      expect(savedScroll).toBeGreaterThan(0);
+      const anchor = await trigger.boundingBox();
+      await speed(0.12);
+      await trigger.click();
+      await expect(first).toBeFocused();
+      await expect(result).toHaveCount(0);
+      if (full) {
+        const forward = await readMorph();
+        const reading = await main.boundingBox();
+        const target = await list.boundingBox();
+        const visibleList = { ...target, height: Math.min(target.height, reading.y + reading.height - target.y) };
+        expect(forward).toMatchObject({ duration: 480, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
+        expectBounds(forward.frames[0], anchor, forward.bounds);
+        expectBounds(forward.frames[1], visibleList, forward.bounds);
+        await speed(1);
+        await expect(pictures).toHaveCount(0);
+        await speed(0.12);
+        await back.click();
+        const backward = await readMorph();
+        expect(backward).toMatchObject({ duration: 480, easing: forward.easing, frames: [...forward.frames].reverse() });
+        await expect(trigger).toBeFocused();
+        await speed(1);
+        await expect(pictures).toHaveCount(0);
+
+        await speed(0.12);
+        await trigger.click();
+        const fraction = viewport.width === 390 ? 0.3 : 0.7;
+        await expect.poll(async () => (await readMorph()).time).toBeGreaterThanOrEqual(480 * fraction);
+        const during = await readMorph(true);
+        await page.keyboard.press('Escape');
+        const reversed = await readMorph();
+        expect(reversed).toMatchObject({ same: true, rate: -1 });
+        expect(Math.abs(reversed.time - during.time)).toBeLessThan(65);
+        await expect(trigger).toBeFocused();
+        await trigger.click();
+        expect(await readMorph()).toMatchObject({ same: true, rate: 1 });
+        await expect(first).toBeFocused();
+        await back.click();
+        await speed(1);
+        evidence.push({ width: viewport.width, forward, backward, during, reversed });
+      } else {
+        await expect(pictures).toHaveCount(0);
+        await back.click();
+      }
+      await expect(trigger).toBeFocused();
+      await expect(result).toBeVisible();
+      await expect.poll(() => main.evaluate(element => element.scrollTop)).toBe(savedScroll);
+      await expect(pictures).toHaveCount(0);
+    }
+  } finally {
+    await speed(1);
+    await timeline?.detach();
+  }
+  expect(diagnostics.requests.filter(request => new URL(request.url).pathname.endsWith('/constitution/assess'))).toHaveLength(1);
+  if (evidence.length) await testInfo.attach('review-morph-geometry', { body: JSON.stringify(evidence, null, 2), contentType: 'application/json' });
+});
 
 test('edition glaze layers and glyph follow the mouse in reverse without moving the hit target', async ({ page, motionMode }) => {
   const editions = page.getByRole('radiogroup', { name: '量表所用性别' });
@@ -470,6 +573,53 @@ test('answer confirmation blocks repeats and switches hover only after real poin
   await expect(number).toHaveText('第 1 / 26 题');
   await expect(hovered).toHaveCount(0);
   expect(await title.evaluate(node => node.getAnimations().length)).toBe(0);
+});
+
+test('destroy confirmation can be cancelled during the reveal and with focus outside the action row', async ({ page, motionMode }) => {
+  await page.goto('/yunqi/constitution');
+  await page.getByRole('radio', { name: '男性量表', exact: true }).click();
+  await expect(page.locator('.constitution-question-title')).toBeFocused();
+  await page.keyboard.press('3');
+  await expect(page.getByText(/^第 2 \/ \d+ 题$/)).toBeVisible();
+  await waitForAnimations(page);
+
+  const trigger = page.getByRole('button', { name: '结束并销毁', exact: true });
+  const confirmation = page.getByRole('group', { name: '销毁本次答卷与结果？', exact: true });
+  const full = motionMode === 'full';
+  if (full) await page.evaluate(() => {
+    // Give trusted pointer input time to reach the same intermediate spring pose.
+    const now = performance.now.bind(performance);
+    const frame = window.requestAnimationFrame.bind(window);
+    const origin = now();
+    const slowTime = time => origin + (time - origin) * .25;
+    performance.now = () => slowTime(now());
+    window.requestAnimationFrame = callback => frame(time => callback(slowTime(time)));
+  });
+  await trigger.press('Enter');
+  const cancel = confirmation.getByRole('button', { name: '取消', exact: true });
+  await expect(cancel).toBeFocused();
+  if (full) {
+    const point = await page.waitForFunction(() => {
+      const cancel = document.querySelector('.constitution-actions[data-destroy-revealing] .constitution-actions__state--confirm .ds-button--text');
+      if (!cancel || Number(getComputedStyle(cancel).opacity) < .05) return false;
+      const { x, y, width, height } = cancel.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2 };
+    }, undefined, { polling: 'raf' }).then(handle => handle.jsonValue());
+    await page.mouse.click(point.x, point.y);
+  } else {
+    await cancel.click();
+  }
+  await expect(confirmation).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  await trigger.press('Enter');
+  await expect(cancel).toBeFocused();
+  const main = page.getByRole('main');
+  await main.focus();
+  await page.keyboard.press('Escape');
+  await expect(confirmation).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(page.getByRole('img', { name: /已答 1 \/ 26/ })).toBeVisible();
 });
 
 test('M1-c off meets the answer hold and reverses, edits and destroys without animation events', async ({ page }, testInfo) => {

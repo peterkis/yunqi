@@ -108,7 +108,8 @@ test('real pointer input follows the visible link and edits the year during succ
       if (document.documentElement.dataset.motionPhase !== 'playing' || !picture || seen.has(picture)) return;
       seen.add(picture);
       for (const animation of document.getAnimations()) {
-        if (['theme-circle-reveal', 'workbench-slide-in', 'workbench-slide-out'].includes(animation.animationName)) {
+        if (animation.animationName === 'theme-circle-reveal' ||
+            animation.effect.target?.matches('[data-motion-outgoing="shared-axis"] > [data-motion-picture]')) {
           animation.pause();
           animation.currentTime = 240;
         }
@@ -143,10 +144,10 @@ test('real pointer input follows the visible link and edits the year during succ
     await expect(page.getByRole('textbox', { name: '月', exact: true })).toBeFocused();
     expect(await page.evaluate(() => window.presses.slice(-2))).toEqual([
       { trusted: true, target: '/yunqi/calculate', scope: 'theme' },
-      { trusted: true, target: '年', scope: 'slide-fade' },
+      { trusted: true, target: '年', scope: 'shared-axis' },
     ]);
   } finally {
-    await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'paused' &&
-      ['theme-circle-reveal', 'workbench-slide-in', 'workbench-slide-out'].includes(a.animationName)).forEach(a => a.play()));
+    await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'paused' && (a.animationName === 'theme-circle-reveal' ||
+      a.effect.target?.matches('[data-motion-outgoing="shared-axis"] > [data-motion-picture]'))).forEach(a => a.play()));
   }
 });

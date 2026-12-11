@@ -7,7 +7,8 @@ import { ConstitutionForm, type ConstitutionFormProps } from './ConstitutionForm
 import { ConstitutionContext, ConstitutionContextDetails } from './ConstitutionContext';
 
 /** Mounting owns one local answer session; removing the panel discards it. */
-export function ConstitutionAssessmentPanel({ context, actionsEnabled = true, onProgressChange }: Pick<ConstitutionFormProps, 'onProgressChange' | 'actionsEnabled'> & { readonly context?: ConstitutionContextViewModel }) {
+export function ConstitutionAssessmentPanel({ context, currentFallback, actionsEnabled = true, onProgressChange }:
+  Pick<ConstitutionFormProps, 'onProgressChange' | 'actionsEnabled' | 'currentFallback'> & { readonly context?: ConstitutionContextViewModel }) {
   const questionnaire = useConstitutionQuestionnaire();
   // A refresh failure must preserve an active answer sheet. Finishing it lets
   // the empty entry show a later refresh failure until the next successful load.
@@ -18,7 +19,6 @@ export function ConstitutionAssessmentPanel({ context, actionsEnabled = true, on
   const blocking = !questionnaire.data || (questionnaire.isError && !established.current);
   return (
     <div className="constitution-workspace">
-      {blocking ? <ConstitutionContext context={context} /> : null}
       <AsyncState
         data={questionnaire.data}
         error={blocking ? questionnaire.error : null}
@@ -26,13 +26,16 @@ export function ConstitutionAssessmentPanel({ context, actionsEnabled = true, on
         loadingMessage="正在加载体质量表"
         errorMessage="体质量表加载失败"
         onRetry={() => { void questionnaire.refetch(); }}
-        renderData={(data) => <ConstitutionForm questionnaire={mapQuestionnaire(data)} context={context}
+        wrapFeedback={feedback => <>
+          <ConstitutionContext context={context} currentFallback={currentFallback} />
+          {feedback}
+          <ConstitutionContextDetails context={context} />
+          {context?.birth &&
+            <footer className="constitution-session-footer"><InlineText>答卷仅存本次会话，不入库 · 结束即销毁</InlineText></footer>}
+        </>}
+        renderData={(data) => <ConstitutionForm questionnaire={mapQuestionnaire(data)} context={context} currentFallback={currentFallback}
           onProgressChange={onProgressChange} onSessionChange={active => { established.current = active; }} actionsEnabled={actionsEnabled} />}
       />
-      {blocking ? <ConstitutionContextDetails context={context} /> : null}
-      {blocking && context?.birth ?
-        <footer className="constitution-session-footer"><InlineText>答卷仅存本次会话，不入库 · 结束即销毁</InlineText></footer>
-      : null}
     </div>
   );
 }

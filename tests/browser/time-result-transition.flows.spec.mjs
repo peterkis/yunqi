@@ -31,7 +31,8 @@ test('a completed time analysis slides the pending form into a focused result at
 
   // Client-side validation and a rejected request must leave the editable form in place.
   await button.click();
-  await expect(page.getByRole('alert')).toContainText('请输入有效');
+  await expect(page.getByRole('alert')).toHaveText('请输入四位有效年份。');
+  await expect(page.getByRole('textbox', { name: '年', exact: true })).toBeFocused();
   diagnostics.allowHttpFailure('/api/v1/yunqi/calculate', 400);
   await fillAnalysisTime(page, '1800-06-19T12:00');
   await button.click();
@@ -86,13 +87,14 @@ test('an analysis completing during Return preserves the destination and the ent
       const observed = new WeakSet();
       new MutationObserver(() => {
         if (document.documentElement.dataset.motionPhase !== 'playing') return;
-        const outgoing = document.querySelector('[data-motion-outgoing="slide-fade"]');
+        const outgoing = document.querySelector('[data-motion-outgoing="shared-axis"], [data-motion-outgoing="slide-fade"]');
         if (!outgoing || observed.has(outgoing)) return;
         observed.add(outgoing);
         const direction = document.documentElement.dataset.navigationDirection;
         window.returnDirections.push(direction);
         if (direction !== 'backward') return;
-        window.returnFrames = document.getAnimations().filter(animation => animation.animationName?.startsWith('workbench-slide-'));
+        window.returnFrames = document.getAnimations().filter(animation =>
+          animation.effect.target?.matches('[data-motion-outgoing="shared-axis"] > [data-motion-picture]'));
         for (const animation of window.returnFrames) { animation.pause(); animation.currentTime = 80; }
       }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion-phase'] });
     });

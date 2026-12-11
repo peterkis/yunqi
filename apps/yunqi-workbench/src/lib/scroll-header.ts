@@ -73,10 +73,15 @@ export function attachScrollHeader(main: HTMLElement, navigation: HTMLElement) {
     if (event.pointerId === pressedScrollbar?.pointerId) clearScrollbar();
   }
   function measure() {
-    shell.style.setProperty('--panel-navigation-height', navigation.offsetHeight + 'px');
+    const navigationHeight = navigation.offsetHeight + 'px';
     const gutter = main.offsetWidth - main.clientWidth;
-    shell.style.setProperty('--panel-scrollbar-gutter', gutter > 0 ? gutter + 'px' : '');
-    shell.style.setProperty('--panel-content-bottom-space', `${Math.max(0, shell.offsetHeight - main.offsetTop - main.offsetHeight)}px`);
+    const scrollbarGutter = gutter > 0 ? gutter + 'px' : '';
+    if (shell.style.getPropertyValue('--panel-navigation-height') !== navigationHeight) {
+      shell.style.setProperty('--panel-navigation-height', navigationHeight);
+    }
+    if (shell.style.getPropertyValue('--panel-scrollbar-gutter') !== scrollbarGutter) {
+      shell.style.setProperty('--panel-scrollbar-gutter', scrollbarGutter);
+    }
   }
   function onScroll(event: Event) {
     const scroller = event.target;
@@ -116,6 +121,5 @@ export function attachScrollHeader(main: HTMLElement, navigation: HTMLElement) {
     shell.removeAttribute('data-footer-scroll-transition');
     shell.style.removeProperty('--panel-navigation-height');
     shell.style.removeProperty('--panel-scrollbar-gutter');
-    shell.style.removeProperty('--panel-content-bottom-space');
   };
 }

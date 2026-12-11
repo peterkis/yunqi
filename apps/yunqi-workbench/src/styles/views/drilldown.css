@@ -460,8 +460,12 @@
 .specified-time-anchors button:disabled, .specified-time-now:disabled { color: var(--ink-tertiary); cursor: default; }
 .specified-time-form > .ds-button { width: 100%; border-radius: var(--radius-full); gap: var(--space-2); }
 .specified-time-form .numeric-keypad { padding-top: var(--space-1); border-top: calc(var(--space-0_5) / 2) solid var(--border-subtle); }
-.specified-time-form [role="alert"], .specified-time-form [role="status"] { margin: 0; font-size: var(--ts-small); }
-.specified-time-form [role="alert"] { color: var(--input-error-fg); }
+.specified-time-feedback {
+  /* A field error and an anchor status can both be present during the request. */
+  font-size: var(--ts-small); line-height: var(--ts-small-line); min-block-size: 2lh;
+}
+.specified-time-feedback p { margin: 0; }
+.specified-time-feedback [role="alert"] { color: var(--input-error-fg); }
 .specified-time-footnote { margin: auto 0 0; text-align: center; color: var(--ink-tertiary); font-size: var(--ts-small); }
 .specified-time-footnote > span { font-size: var(--ts-small); margin-inline-end: var(--space-1); }
 @container workbench (width < 360px) {

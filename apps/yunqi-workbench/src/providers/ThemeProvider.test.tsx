@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider, useTheme } from './ThemeProvider';
 import { MotionProvider } from './MotionProvider';
 import * as outgoing from '../lib/outgoing-view-transition';
+import * as visuals from '../lib/outgoing-visual';
 
 function ThemeControl() {
   const { theme, toggleTheme } = useTheme();
@@ -124,6 +125,14 @@ describe('atomic theme switching', () => {
     frame(); expect(root).toHaveAttribute('data-theme-switching');
     frame(); expect(root).not.toHaveAttribute('data-theme-switching');
     expect(root).toHaveAttribute('data-theme', 'dark');
+  });
+
+  it('applies the cold theme immediately without waiting for a decorative picture', () => {
+    const { root, start } = mount('full');
+    vi.spyOn(visuals, 'outgoingStylesPrepared').mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button', { name: '切换至深色主题' }));
+    expect(root).toHaveAttribute('data-theme', 'dark');
+    expect(start).not.toHaveBeenCalled();
   });
 
   it('reverses a reveal on the second activation and keeps the new reveal through old cleanup', async () => {

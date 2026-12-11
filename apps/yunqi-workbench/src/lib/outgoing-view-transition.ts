@@ -11,11 +11,23 @@ export interface OutgoingViewTransition {
   skipTransition(): void;
 }
 
-interface ActiveOutgoingTransition extends OutgoingViewTransition {
+interface OutgoingPlayback {
   readonly isPlaying: boolean;
+  skipTransition(): void;
 }
 
-let active: ActiveOutgoingTransition | undefined;
+let active: OutgoingPlayback | undefined;
+
+/** Only one page decoration may own the live surface at a time. */
+export function registerOutgoingPlayback(playback: OutgoingPlayback) {
+  active?.skipTransition();
+  active = playback;
+  return () => {
+    if (active !== playback) return;
+    active = undefined;
+    delete document.documentElement.dataset.motionPhase;
+  };
+}
 
 /** A history commit dismisses prior paint, while a transition preparing that
  * same commit must retain ownership until it can mount and play. */
@@ -69,13 +81,10 @@ export function startOutgoingViewTransition(update: () => void, options?: {
     visual.host.remove();
     for (const type of inputEvents) document.removeEventListener(type, dismissPicture, true);
     window.removeEventListener('resize', dismissPicture);
-    if (active === transition) {
-      active = undefined;
-      delete html.dataset.motionPhase;
-    }
+    release();
     resolveFinished();
   };
-  const transition: ActiveOutgoingTransition = {
+  const transition: OutgoingViewTransition & OutgoingPlayback = {
     ready,
     updateCallbackDone: Promise.resolve(),
     finished,
@@ -95,7 +104,7 @@ export function startOutgoingViewTransition(update: () => void, options?: {
   };
   // An interrupted/faulted decoration is not an unhandled application error.
   void ready.catch(() => {});
-  active = transition;
+  const release = registerOutgoingPlayback(transition);
   try {
     for (const [name, value] of Object.entries(options?.variables ?? {})) visual.picture.style.setProperty(name, value);
     update();

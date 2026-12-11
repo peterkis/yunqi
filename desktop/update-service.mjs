@@ -168,7 +168,13 @@ export function updateService({ root, releaseKey, approvalKey, rate = 512 * 1024
       const part = /^\/chunks\/([a-f0-9]{64})\/(0|[1-9]\d{0,2})$/.exec(path);
       if (path !== '/release' && !approval && !part) return send(response, 404);
       if (part && sending) return send(response, 503, undefined, { 'retry-after': '3' });
-      if (part) sending = true;
+      let ownsTransfer = part !== null;
+      if (ownsTransfer) sending = true;
+      const releaseTransfer = () => {
+        if (!ownsTransfer) return;
+        ownsTransfer = false;
+        sending = false;
+      };
       const abort = new AbortController();
       response.once('close', () => abort.abort());
       try {
@@ -197,17 +203,26 @@ export function updateService({ root, releaseKey, approvalKey, rate = 512 * 1024
           'content-type': 'application/octet-stream', 'content-length': length });
         const stream = createReadStream(file, { start, end: start + length - 1,
           highWaterMark: 64 * 1024, signal: abort.signal });
+        let remaining = length;
+        let tail;
         for await (const bytes of stream) {
           await sleep(Math.ceil(bytes.length * 1000 / rate), undefined, { signal: abort.signal });
-          if (!response.write(bytes)) await once(response, 'drain', { signal: abort.signal });
+          remaining -= bytes.length;
+          if (remaining === 0) tail = bytes;
+          else if (!response.write(bytes)) await once(response, 'drain', { signal: abort.signal });
         }
-        response.end();
+        if (remaining !== 0 || !tail) throw new Error('incomplete package chunk');
+        // With Content-Length, the last body bytes let the client request the
+        // next chunk. Send them only after the file iterator has closed, and
+        // release the slot when this response finishes handing data to the OS.
+        response.once('finish', releaseTransfer);
+        response.end(tail);
         await finished(response, { cleanup: true });
       } catch {
         if (response.headersSent || abort.signal.aborted) response.destroy();
         else send(response, 503, undefined, { 'retry-after': '3' });
       } finally {
-        if (part) sending = false;
+        releaseTransfer();
       }
     });
 }

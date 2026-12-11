@@ -1,4 +1,5 @@
 import { startOutgoingViewTransition, type OutgoingViewTransition } from '../lib/outgoing-view-transition';
+import { outgoingStylesPrepared } from '../lib/outgoing-visual';
 import {
   createContext,
   useContext,
@@ -115,7 +116,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
         };
         if (root.dataset.theme === next) { stopReveal(); return; }
         if (motion !== 'full' || !document.startViewTransition ||
-            window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+            window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || !outgoingStylesPrepared()) {
           stopReveal();
           commit();
           return;

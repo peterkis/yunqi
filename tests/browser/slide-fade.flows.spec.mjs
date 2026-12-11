@@ -1,5 +1,6 @@
 import { test, expect, loadCurrent, waitForAnimations } from './fixtures.mjs';
 import { fillBirthDate, expectBirthComparison } from './birth-helpers.mjs';
+import { observeViewTransitions } from './motion-helpers.mjs';
 
 // Observe both real surfaces when playback starts. Reading timings after the
 // click alone could miss a skipped or already-finished decoration.
@@ -53,37 +54,119 @@ async function expectSlide(page, direction, count, motionMode) {
   }
 }
 
-test('specified-time entry, explicit return and browser history slide with the original reading position and focus', async ({ page, motionMode }) => {
-  await page.setViewportSize({ width: 400, height: 640 });
-  await loadCurrent(page);
-  const link = page.getByRole('link', { name: '指定时点', exact: true });
-  await link.focus();
-  await link.scrollIntoViewIfNeeded();
-  await waitForAnimations(page);
-  const before = await page.getByRole('main').evaluate(main => main.scrollTop);
-  expect(before).toBeGreaterThan(0);
-  await sampleSlides(page);
-  await link.press('Enter');
-  await expect(page.getByRole('heading', { name: '指定时点分析', exact: true })).toBeVisible();
-  await expectSlide(page, 'forward', 1, motionMode);
-  await page.goBack();
-  await expect(link).toBeFocused();
-  await expectSlide(page, 'backward', 2, motionMode);
-  expect(Math.abs(before - await page.getByRole('main').evaluate(main => main.scrollTop))).toBeLessThanOrEqual(2);
-  await page.goForward();
-  await expect(page.getByRole('heading', { name: '指定时点分析', exact: true })).toBeVisible();
-  await expectSlide(page, 'forward', 3, motionMode);
-  await page.getByRole('button', { name: '返回', exact: true }).click();
-  await expect(link).toBeFocused();
-  await expectSlide(page, 'backward', 4, motionMode);
-  // The explicit return pushed the parent. Going back now opens the child.
-  await page.goBack();
-  await expect(page.getByRole('heading', { name: '指定时点分析', exact: true })).toBeVisible();
-  await expectSlide(page, 'forward', 5, motionMode);
-  await page.goForward();
-  await expect(link).toBeFocused();
-  await expectSlide(page, 'backward', 6, motionMode);
-});
+for (const [label, heading, width, height, turnAt] of [
+  ['指定时点', '指定时点分析', 390, 844, 0.3], ['年度详情', '选择运气年', 1440, 900, 0.7],
+]) {
+  test(`${label} uses the shared axis for controls and browser history and restores entry focus`, async ({ page, motionMode }, testInfo) => {
+    await page.setViewportSize({ width, height });
+    await loadCurrent(page);
+    const link = page.getByRole('link', { name: label, exact: true });
+    const target = page.getByRole('heading', { name: heading, exact: true });
+    const main = page.getByRole('main');
+    const pictures = page.locator('[data-motion-outgoing="shared-axis"]');
+    await link.scrollIntoViewIfNeeded();
+    await link.focus();
+    await waitForAnimations(page);
+    const before = await main.evaluate(node => node.scrollTop);
+    await page.evaluate(() => {
+      window.axisSamples = [];
+      const root = document.documentElement;
+      const seen = new WeakSet();
+      new MutationObserver(() => {
+        if (root.dataset.viewTransition !== 'shared-axis') return;
+        const hosts = [...document.querySelectorAll('[data-motion-outgoing="shared-axis"]')];
+        if (hosts.length !== 2 || seen.has(hosts[0])) return;
+        seen.add(hosts[0]);
+        window.axisSamples.push({ direction: root.dataset.navigationDirection,
+          layers: hosts.map(host => {
+            const animation = host.firstElementChild.getAnimations()[0];
+            const { duration, easing } = animation.effect.getTiming();
+            return { page: host.dataset.axisPage, duration, easing,
+              frames: animation.effect.getKeyframes().map(({ transform, opacity }) => ({ transform, opacity })),
+              inert: host.inert && host.getAttribute('aria-hidden') === 'true' && getComputedStyle(host).pointerEvents === 'none' };
+          }) });
+      }).observe(root, { attributes: true, attributeFilter: ['data-motion-phase'] });
+    });
+    async function check(direction, count) {
+      if (motionMode === 'full') {
+        await expect.poll(() => page.evaluate(() => window.axisSamples.length)).toBe(count);
+        const last = await page.evaluate(() => window.axisSamples.at(-1));
+        const frames = points => direction === 'forward' ? points : [...points].reverse();
+        expect(last.direction).toBe(direction);
+        expect(last.layers).toEqual([
+          { page: 'current', duration: 480, easing: 'cubic-bezier(0.32, 0.72, 0, 1)', inert: true, frames: frames([
+            { transform: 'translateX(0%) scale(1)', opacity: '1' }, { transform: 'translateX(-35%) scale(0.96)', opacity: '0.2' },
+          ]) },
+          { page: 'detail', duration: 480, easing: 'cubic-bezier(0.32, 0.72, 0, 1)', inert: true, frames: frames([
+            { transform: 'translateX(100%)' }, { transform: 'translateX(0%)' },
+          ]) },
+        ]);
+      } else expect(await page.evaluate(() => window.axisSamples)).toEqual([]);
+      await expect(pictures).toHaveCount(0);
+      if (direction === 'backward') {
+        await expect(link).toBeFocused();
+        expect(Math.abs(before - await main.evaluate(node => node.scrollTop))).toBeLessThanOrEqual(2);
+      }
+    }
+    await link.press('Enter');
+    await expect(target).toBeVisible();
+    await check('forward', 1);
+    await page.goBack();
+    await check('backward', 2);
+    await page.goForward();
+    await expect(target).toBeVisible();
+    await check('forward', 3);
+    await page.getByRole('button', { name: '返回', exact: true }).click();
+    await check('backward', 4);
+    // The explicit return pushed the parent. Going back now opens the child.
+    await page.goBack();
+    await expect(target).toBeVisible();
+    await check('forward', 5);
+    await page.goForward();
+    await check('backward', 6);
+    await testInfo.attach('shared-axis-directions', { body: JSON.stringify(await page.evaluate(() => window.axisSamples)), contentType: 'application/json' });
+  });
+
+  test(`${label} reverses the same shared-axis pictures when interrupted`, async ({ page, motionMode }) => {
+    test.skip(motionMode !== 'full', 'Holds real standard-mode animations');
+    await page.setViewportSize({ width, height });
+    await loadCurrent(page);
+    const link = page.getByRole('link', { name: label, exact: true });
+    const target = page.getByRole('heading', { name: heading, exact: true });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Animation.enable');
+    await link.scrollIntoViewIfNeeded();
+    await waitForAnimations(page);
+    await observeViewTransitions(page);
+    await cdp.send('Animation.setPlaybackRate', { playbackRate: 0.12 });
+    try {
+      await link.press('Enter');
+      await expect(target).toBeVisible();
+      const at = await page.waitForFunction(fraction => {
+        const animations = document.getAnimations().filter(animation =>
+          animation.effect.target?.matches('[data-motion-outgoing="shared-axis"] > [data-motion-picture]'));
+        if (animations.length !== 2 || animations[0].currentTime < 480 * fraction) return false;
+        window.axisPlayback = animations;
+        return animations[0].currentTime;
+      }, turnAt).then(handle => handle.jsonValue());
+      await page.getByRole('button', { name: '返回', exact: true }).click();
+      await expect(link).toBeFocused();
+      const reversed = await page.evaluate(() => window.axisPlayback.map(animation => ({ rate: animation.playbackRate,
+        time: animation.currentTime, connected: animation.effect.target.isConnected })));
+      expect(reversed.every(item => item.rate === -1 && item.connected && Math.abs(item.time - at) < 65)).toBe(true);
+      await link.press('Enter');
+      await expect(target).toBeVisible();
+      expect(await page.evaluate(() => window.axisPlayback.every(animation =>
+        animation.playbackRate === 1 && animation.effect.target.isConnected))).toBe(true);
+      expect(await page.evaluate(() => window.motionTransitions.map(sample => sample.direction)))
+        .toEqual(['forward', 'backward', 'forward']);
+    } finally {
+      await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 });
+      await cdp.detach();
+    }
+    await expect(page.locator('[data-motion-outgoing="shared-axis"]')).toHaveCount(0);
+  });
+}
 
 for (const [edition, embedded] of [['男性量表', false], ['女性量表', true]]) {
   test(`${edition} in ${embedded ? 'birth comparison' : 'constitution'} slides into a focused first question without a history entry`, async ({ page, motionMode }) => {
@@ -126,6 +209,7 @@ test('specified-time and edition selection use a direct swap when the API is una
     const immediate = await link.evaluate(el => { el.click(); return document.querySelector('.drilldown-time-form') !== null; });
     expect(immediate).toBe(true);
     expect(await page.evaluate(() => window.slideSamples)).toEqual([]);
+    await expect(page.locator('[data-motion-outgoing="shared-axis"]')).toHaveCount(0);
     await page.getByRole('button', { name: '返回', exact: true }).click();
     await page.getByRole('link', { name: '体质量表', exact: true }).click();
     const edition = page.getByRole('radio', { name: '女性量表', exact: true });
@@ -185,17 +269,18 @@ for (const destination of ['指定时点', '全部原文']) {
     const back = page.getByRole('button', { name: '返回', exact: true });
     await expect(back).toBeVisible();
     await waitForAnimations(page);
-    await page.evaluate(() => {
+    await page.evaluate(sharedAxis => {
       const observer = new MutationObserver(() => {
         if (document.documentElement.dataset.motionPhase !== 'playing') return;
         const frames = document.getAnimations()
-          .filter(a => a.animationName?.startsWith('workbench-slide-'));
+          .filter(a => sharedAxis ? a.effect.target?.matches('[data-motion-outgoing="shared-axis"] > [data-motion-picture]')
+            : a.animationName?.startsWith('workbench-slide-'));
         for (const animation of frames) { animation.pause(); animation.currentTime = 30; }
         window.reverseSlide = frames;
         observer.disconnect();
       });
       observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion-phase'] });
-    });
+    }, destination === '指定时点');
     await back.click();
     await page.waitForFunction(() => window.reverseSlide?.length === 2);
     try {

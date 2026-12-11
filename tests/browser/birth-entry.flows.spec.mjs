@@ -16,8 +16,16 @@ test('lunar birthday and age resolve to the Gregorian year that satisfies the at
   await form.getByRole('radio', { name: '农历', exact: true }).click();
   await form.getByRole('textbox', { name: '年龄' }).fill('25');
   await form.getByRole('textbox', { name: '月', exact: true }).fill('8');
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const preview = form.locator('.birth-entry__preview-copy');
+  const previewColumn = () => preview.evaluate(element => {
+    const { x, width } = element.getBoundingClientRect();
+    return [x, width];
+  });
+  const beforeColumn = await previewColumn();
   await form.getByRole('textbox', { name: '日', exact: true }).fill('15');
   await expect(form.locator('[data-preview-date]')).toHaveAttribute('data-preview-date', '2000-09-12');
+  expect(await previewColumn()).toEqual(beforeColumn);
   expect([...checkedYears].sort()).toEqual([2000, 2001]);
   const comparison = page.waitForResponse(response => response.url().endsWith('/learning/birth-comparison'));
   await form.getByRole('button', { name: '确认并对照' }).click();

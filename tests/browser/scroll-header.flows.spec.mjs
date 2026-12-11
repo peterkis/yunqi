@@ -89,10 +89,10 @@ test('a scrolled page snapshot stays below the fixed title throughout forward an
     const seen = new WeakSet();
     const observer = new MutationObserver(() => {
       const root = document.documentElement;
-      const picture = document.querySelector('[data-motion-outgoing="slide-fade"]');
+      const picture = document.querySelector('[data-motion-outgoing="shared-axis"]');
       if (root.dataset.motionPhase !== 'playing' || !picture || seen.has(picture)) return;
       seen.add(picture);
-      for (const animation of document.getAnimations().filter(a => ['workbench-slide-in', 'workbench-slide-out'].includes(a.animationName))) {
+      for (const animation of document.getAnimations().filter(a => a.effect.target?.matches('[data-motion-outgoing="shared-axis"] > [data-motion-picture]'))) {
         animation.pause();
         animation.currentTime = 120;
       }
@@ -102,10 +102,10 @@ test('a scrolled page snapshot stays below the fixed title throughout forward an
   for (const action of [entry, page.getByRole('button', { name: '返回', exact: true })]) {
     await action.click();
     await page.waitForFunction(() => document.getAnimations().filter(a =>
-      ['workbench-slide-in', 'workbench-slide-out'].includes(a.animationName) && a.playState === 'paused').length === 2);
+      a.effect.target?.matches('[data-motion-outgoing="shared-axis"] > [data-motion-picture]') && a.playState === 'paused').length === 2);
     expect((await page.screenshot({ clip })).equals(expected), 'The stationary foreground is fully visible').toBe(true);
     await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'paused' &&
-      ['workbench-slide-in', 'workbench-slide-out'].includes(a.animationName)).forEach(a => a.finish()));
+      a.effect.target?.matches('[data-motion-outgoing="shared-axis"] > [data-motion-picture]')).forEach(a => a.finish()));
     await waitForAnimations(page);
   }
 });

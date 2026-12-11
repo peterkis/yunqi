@@ -9,6 +9,10 @@ const sheets = new WeakMap<CSSStyleSheet, CSSStyleSheet>();
 const SCROLLERS = 'main, [data-panel-scroll], .birth-entry--sheet, textarea, select';
 const HIDDEN_SESSION = '.retained-session[hidden]';
 
+export function outgoingStylesPrepared(): boolean {
+  return [...document.styleSheets].every(sheet => sheets.has(sheet));
+}
+
 function snapshotStyles() {
   return [...document.styleSheets].map(source => {
     let copy = sheets.get(source);
@@ -21,9 +25,7 @@ function snapshotStyles() {
   });
 }
 
-// Prepare the same cache used by the synchronous interaction path. Request
-// optional idle work after load and an initial frame; an earlier interaction
-// or a browser without idle callbacks still prepares styles on demand.
+// Prepare loaded styles after a frame, including styles arriving with lazy views.
 export function prepareOutgoingStylesOnIdle(): () => void {
   if (typeof window.requestIdleCallback !== 'function'
     || typeof window.requestAnimationFrame !== 'function'
@@ -31,20 +33,36 @@ export function prepareOutgoingStylesOnIdle(): () => void {
   let stopped = false;
   let frame: number | undefined;
   let idle: number | undefined;
-  const afterLoad = () => {
+  const schedule = () => {
+    if (stopped || document.hidden || frame !== undefined || idle !== undefined || outgoingStylesPrepared()) return;
     frame = window.requestAnimationFrame(() => {
+      frame = undefined;
       if (stopped) return;
       idle = window.requestIdleCallback(() => {
+        idle = undefined;
         if (stopped || document.hidden) return;
         try { snapshotStyles(); } catch { /* Optional preparation cannot interrupt the live page. */ }
       });
     });
   };
-  if (document.readyState === 'complete') afterLoad();
-  else window.addEventListener('load', afterLoad, { once: true });
+  const isStylesheet = (node: unknown) => node instanceof HTMLLinkElement && node.relList.contains('stylesheet');
+  const stylesheetLoaded = (event: Event) => {
+    if (isStylesheet(event.target)) schedule();
+  };
+  const additions = typeof MutationObserver === 'function' ? new MutationObserver(records => {
+    if (records.some(record => [...record.addedNodes].some(node => node instanceof HTMLStyleElement || isStylesheet(node)))) schedule();
+  }) : undefined;
+  additions?.observe(document.head, { childList: true });
+  document.head.addEventListener('load', stylesheetLoaded, true);
+  document.addEventListener('visibilitychange', schedule);
+  if (document.readyState === 'complete') schedule();
+  else window.addEventListener('load', schedule, { once: true });
   return () => {
     stopped = true;
-    window.removeEventListener('load', afterLoad);
+    additions?.disconnect();
+    document.head.removeEventListener('load', stylesheetLoaded, true);
+    document.removeEventListener('visibilitychange', schedule);
+    window.removeEventListener('load', schedule);
     if (frame !== undefined) window.cancelAnimationFrame(frame);
     if (idle !== undefined) window.cancelIdleCallback(idle);
   };
@@ -215,4 +233,62 @@ export function createOutgoingVisual(scope: string) {
       if (nativeControl || left !== 0) node.scrollLeft = left;
     }
   } };
+}
+
+let sectionFreeze: CSSStyleSheet | undefined;
+
+/** Clone one measured section inside its theme and container-query ancestry. */
+export function createOutgoingSectionVisual(scope: string, source: HTMLElement, bounds: DOMRectReadOnly, viewport: DOMRectReadOnly) {
+  const theme = source.closest('.theme-root');
+  const panel = source.closest<HTMLElement>('.panel-shell');
+  if (!theme || !panel) throw new Error('No workbench section to decorate');
+
+  const host = document.createElement('div');
+  host.dataset.motionOutgoing = scope;
+  host.inert = true;
+  host.setAttribute('aria-hidden', 'true');
+  Object.assign(host.style, { inset: `${viewport.top}px auto auto ${viewport.left}px`, width: `${viewport.width}px`, height: `${viewport.height}px` });
+  const picture = document.createElement('div');
+  picture.dataset.motionPicture = '';
+  const shadow = picture.attachShadow({ mode: 'closed' });
+  if (!sectionFreeze) {
+    sectionFreeze = new CSSStyleSheet();
+    sectionFreeze.replaceSync('*, *::before, *::after { animation: none !important; transition: none !important; pointer-events: none !important; } *::details-content { animation: none !important; transition: none !important; pointer-events: none !important; }');
+  }
+  shadow.adoptedStyleSheets = [...snapshotStyles(), sectionFreeze];
+
+  const scrollport = source.matches('.panel-shell__content');
+  const copy = scrollport ? copyVisibleSessions(source) : source.cloneNode(true) as HTMLElement;
+  Object.assign(copy.style, { position: 'absolute', left: `${bounds.left - viewport.left}px`, top: `${bounds.top - viewport.top}px`, width: `${bounds.width}px` });
+  const scrollTop = source.scrollTop;
+  const scrollLeft = source.scrollLeft;
+  const focused = document.activeElement;
+  if (focused instanceof HTMLElement && source.contains(focused) && focused.matches(':focus-visible')) {
+    const mirror = counterpart(source, copy, focused) as HTMLElement;
+    const style = getComputedStyle(focused);
+    mirror.style.outline = style.outline;
+    mirror.style.outlineOffset = style.outlineOffset;
+  }
+  if (scrollport) {
+    // Keep the scrollport's own box independent of the cloned shell slots.
+    Object.assign(copy.style, { height: `${bounds.height}px`, margin: '0' });
+    pruneClosedDisclosureBodies(source, node => counterpart(source, copy, node));
+  }
+  let branch = copy;
+  for (let parent = source.parentElement; parent; parent = parent.parentElement) {
+    const wrapper = parent.cloneNode(false) as HTMLElement;
+    if (parent === panel) {
+      Object.assign(wrapper.style, { width: `${viewport.width}px`, background: 'none', boxShadow: 'none' });
+    } else wrapper.style.display = 'contents';
+    wrapper.append(branch);
+    branch = wrapper;
+    if (parent === theme) break;
+  }
+  shadow.append(branch);
+  host.append(picture);
+  const restoreScroll = () => {
+    if (scrollport && scrollTop !== 0) copy.scrollTop = scrollTop;
+    if (scrollport && scrollLeft !== 0) copy.scrollLeft = scrollLeft;
+  };
+  return { host, picture, copy, restoreScroll, mount() { document.body.append(host); restoreScroll(); } };
 }

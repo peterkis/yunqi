@@ -18,14 +18,20 @@ function ContextFact({ fact }: { readonly fact: Pick<ConstitutionContextViewMode
   </span>;
 }
 
-export function ConstitutionContext({ context, children }: { readonly context?: ConstitutionContextViewModel; readonly children?: ReactNode }) {
+export function ConstitutionContext({ context, currentFallback, children }: {
+  readonly context?: ConstitutionContextViewModel;
+  readonly currentFallback?: ReactNode;
+  readonly children?: ReactNode;
+}) {
   const candidates = context?.birth?.candidates ?? [];
   const twoAnnualCandidates = context?.birth?.precision === 'year' && candidates.length === 2;
   return (
     <aside className="constitution-context" aria-label="本次测评对照背景">
       <dl className="constitution-context-rows" data-annual-pair={twoAnnualCandidates || undefined}
         aria-label={twoAnnualCandidates ? '当下与两个先天年度候选' : undefined}>
-        <div><dt>当下</dt><dd>{context ? <ContextFact fact={context.current} /> : '当前快照尚未载入'}</dd></div>
+        <div><dt>当下</dt><dd className="constitution-context-current">
+          {context ? <ContextFact fact={context.current} /> : currentFallback ?? '当前快照尚未载入'}
+        </dd></div>
         {twoAnnualCandidates ? candidates.map(candidate => {
           const badge = annualBoundaryBadges.get(candidate.label);
           return <div key={candidate.label}>

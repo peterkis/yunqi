@@ -391,13 +391,14 @@ describe('AppRoutes', () => {
       screen.getByRole('button', { name: '开始分析' }),
     );
 
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      '请输入有效的日期和时刻',
-    );
-    expect(screen.getByLabelText('年', { exact: true })).toHaveFocus();
-    expect(screen.getByLabelText('年', { exact: true })).toHaveAttribute(
-      'aria-describedby', 'time-analysis-hint time-analysis-error',
-    );
+    expect(screen.getByRole('alert')).toHaveTextContent('请输入四位有效年份。');
+    const year = screen.getByLabelText('年', { exact: true });
+    expect(year).toHaveFocus();
+    expect(year).toHaveAttribute('aria-invalid', 'true');
+    expect(year).toHaveAttribute('aria-describedby', 'time-analysis-hint time-analysis-error');
+    const seconds = screen.getByLabelText('秒', { exact: true });
+    expect(seconds).toHaveAttribute('aria-invalid', 'false');
+    expect(seconds).toHaveAttribute('aria-describedby', 'time-analysis-hint');
     expect(client.calculate).not.toHaveBeenCalled();
   });
 
@@ -440,9 +441,7 @@ describe('AppRoutes', () => {
       screen.getByRole('form', { name: '指定时点分析表单' }),
     );
 
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      '请输入有效的日期和时刻',
-    );
+    expect(screen.getByRole('alert')).toHaveTextContent('请输入四位有效年份。');
     expect(client.calculate).not.toHaveBeenCalled();
   });
 
@@ -452,7 +451,7 @@ describe('AppRoutes', () => {
     renderAppAt('/yunqi/calculate', client);
     screen.getByRole('button', { name: '开始分析' }).focus();
     await user.keyboard('{Enter}');
-    expect(screen.getByRole('alert')).toHaveTextContent('请输入有效的日期和时刻');
+    expect(screen.getByRole('alert')).toHaveTextContent('请输入四位有效年份。');
     expect(screen.getByLabelText('年', { exact: true })).toHaveFocus();
     expect(client.calculate).not.toHaveBeenCalled();
   });
@@ -477,7 +476,7 @@ describe('AppRoutes', () => {
     expect(client.calculate).toHaveBeenCalledOnce();
     fireEvent.change(screen.getByLabelText('年', { exact: true }), { target: { value: '' } });
     await user.click(screen.getByRole('button', { name: '开始分析' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('请输入有效的日期和时刻');
+    expect(screen.getByRole('alert')).toHaveTextContent('请输入四位有效年份。');
     expect(screen.queryByText('输入已修改，请重新分析')).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '指定时点分析结果' })).not.toBeInTheDocument();
     expect(client.calculate).toHaveBeenCalledOnce();

@@ -10,6 +10,7 @@ import { CurrentYunQiPage } from '../features/yunqi/components/CurrentYunQiPage'
 import { mapLearning } from '../features/yunqi/presentation/map-learning';
 import { createLearningDto } from '../test/learning-fixtures';
 import { startOutgoingViewTransition } from '../lib/outgoing-view-transition';
+import * as visuals from '../lib/outgoing-visual';
 import { MotionProvider, useMotion, useMotionInFlightObserver, type MotionContextValue } from './MotionProvider';
 import { ThemeProvider, useTheme } from './ThemeProvider';
 
@@ -71,6 +72,8 @@ beforeEach(() => {
     observe() {} disconnect() {}
   });
   Object.defineProperty(document, 'startViewTransition', { configurable: true, value: vi.fn() });
+  // These tests model playback with a prepared stylesheet cache.
+  vi.spyOn(visuals, 'outgoingStylesPrepared').mockReturnValue(true);
   vi.mocked(startOutgoingViewTransition).mockImplementation((commit: () => void) => {
     commit();
     return { ready: Promise.resolve(), updateCallbackDone: Promise.resolve(),

@@ -250,13 +250,30 @@ test('specified time is submit-only, rejects empty input and hides stale results
   const input = page.getByRole('textbox', { name: '年', exact: true });
   await input.fill('');
   await page.getByRole('button', { name: '开始分析', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('请输入有效的日期和时刻');
+  await expect(page.getByRole('alert')).toHaveText('请输入四位有效年份。');
   await expect(input).toBeFocused();
+  const form = page.getByRole('form', { name: '指定时点分析表单' });
+  const invalid = form.locator('input[aria-invalid="true"]');
+  await expect(invalid).toHaveCount(1);
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
   await settle(page);
   expect(calculationRequests()).toHaveLength(0);
   expect(diagnostics.requests).toHaveLength(1);
 
+  await fillAnalysisTime(page, '2024-02-29T12:05');
+  const day = form.getByRole('textbox', { name: '日', exact: true });
+  await day.fill('31');
+  await page.getByRole('button', { name: '开始分析', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('所填年月日无法组成有效日期，请核对日期。');
+  await expect(day).toBeFocused();
+  await expect(day).toHaveAttribute('aria-describedby', 'time-analysis-hint time-analysis-error');
+  await expect(invalid).toHaveCount(1);
+  await expect(input).toHaveAttribute('aria-invalid', 'false');
+  await expect(form.getByRole('textbox', { name: '秒', exact: true })).toHaveAttribute('aria-describedby', 'time-analysis-hint');
+  expect(calculationRequests()).toHaveLength(0);
+
   await fillAnalysisTime(page, '2024-01-20T22:07');
+  await expect(invalid).toHaveCount(0);
   const responsePromise = page.waitForResponse(response => response.url().endsWith('/api/v1/yunqi/calculate'));
   await page.getByRole('button', { name: '开始分析', exact: true }).click();
   const response = await responsePromise;
@@ -266,7 +283,7 @@ test('specified time is submit-only, rejects empty input and hides stale results
   await expect(result).toBeVisible();
   await expect(result.getByRole('status')).toBeFocused();
   await expect(result.getByRole('status')).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole('form', { name: '指定时点分析表单' })).toHaveCount(0);
+  await expect(form).toHaveCount(0);
   await expect(result.locator('.drilldown-time-result__time time')).toHaveAttribute('datetime', data.input.localTime);
   const selected = result.getByRole('region', { name: `所选时点所在阶段：${data.currentStep.name}`, exact: true });
   await expect(selected.locator('time').first()).toHaveAttribute('datetime', data.currentStep.start.localTime);
@@ -376,6 +393,38 @@ test('specified time keyboard segments advance through minutes and accept an omi
   await seconds.press('Enter');
   expect((await (await submitted).json()).data.input.localTime).toBe('2024-02-29T13:05:00+08:00');
   expect(diagnostics.requests).toHaveLength(1);
+});
+
+test('specified time keeps its actions stationary through an invalid field and a delayed anchor response', async ({ page }) => {
+  const { promise: hold, resolve: release } = Promise.withResolvers();
+  await page.route('**/api/v1/yunqi/learning/current', async route => {
+    await hold;
+    await route.fallback();
+  });
+  try {
+    await page.goto('/yunqi/calculate');
+    const form = page.getByRole('form', { name: '指定时点分析表单' });
+    const submit = form.getByRole('button', { name: '开始分析' });
+    const keypad = form.getByRole('group', { name: '数字键盘' });
+    const positions = () => Promise.all([keypad.boundingBox(), submit.boundingBox()]);
+    await expect(submit).toBeVisible();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const before = await positions();
+    expect(before).not.toContain(null);
+    await submit.click();
+    await expect(form.getByRole('alert')).toHaveText('请输入四位有效年份。');
+    expect(await positions()).toEqual(before);
+    await form.getByRole('button', { name: '当前时刻' }).click();
+    await expect(form.getByRole('status')).toHaveText('正在读取快捷时点');
+    expect(await positions()).toEqual(before);
+    release();
+    await expect(form.getByRole('status')).toHaveCount(0);
+    await expect(form.getByRole('alert')).toHaveCount(0);
+    await expect(form.getByRole('textbox', { name: '年', exact: true })).toHaveValue('2024');
+    expect(await positions()).toEqual(before);
+  } finally {
+    release();
+  }
 });
 
 test('specified time keypad replaces the prefill and submits a mouse-entered date and time', async ({ page, diagnostics }) => {

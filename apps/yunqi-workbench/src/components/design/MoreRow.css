@@ -1,6 +1,6 @@
+:root { --more-row-height: 44px; }
+
 .current-more__row {
-  /* Design polish D4, P1-9: 44px disclosure and navigation rows. */
-  --more-row-height: 44px;
   display: flex;
   align-items: center;
   justify-content: space-between;

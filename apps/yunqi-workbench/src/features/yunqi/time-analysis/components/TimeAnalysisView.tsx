@@ -13,7 +13,9 @@ import {
 } from '../time-input';
 import { TimeAnalysisPage } from './TimeAnalysisPage';
 import { useTimeAnchorSnapshot } from '../useTimeAnchorSnapshot';
-import type { TimeAnchor } from './TimeAnalysisForm';
+import type { TimeAnchor, TimeInputError } from './TimeAnalysisForm';
+
+const genericInputError: TimeInputError = { message: '请输入有效的日期和时刻' };
 
 export function TimeAnalysisView() {
   const mutation = useCalculateYunQiMutation();
@@ -30,9 +32,7 @@ export function TimeAnalysisView() {
   const snapshot = useTimeAnchorSnapshot();
   const [draft, setDraft] = useState(() => splitTimeInput(snapshot.cached?.now));
   const inputValue = draftDate(draft) + 'T' + draftClock(draft);
-  const [inputError, setInputError] = useState<string | null>(
-    null,
-  );
+  const [inputError, setInputError] = useState<TimeInputError | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [viewModel, setViewModel] = useState<
     ReturnType<typeof mapTimeAnalysisYunQi> | null
@@ -101,13 +101,13 @@ export function TimeAnalysisView() {
     );
   }
 
-  function showInvalidInput() {
+  function showInvalidInput(error = genericInputError) {
     snapshot.refresh.reset();
     mutation.reset();
     setIsDirty(false);
     setEditingResult(false);
     setViewModel(null);
-    setInputError('请输入有效的日期和时刻');
+    setInputError(error);
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -126,7 +126,7 @@ export function TimeAnalysisView() {
     const normalized = normalizeBeijingDateTimeInput(inputValue);
 
     if (!normalized.ok) {
-      setInputError('请输入有效的日期和时刻');
+      setInputError(genericInputError);
       return;
     }
 

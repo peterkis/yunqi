@@ -31,6 +31,10 @@
   pointer-events: none;
 }
 [data-motion-picture] { width: 100%; height: 100%; pointer-events: none; }
+/* The shared-axis pictures move over a stationary, hit-testable scrollport. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion="full"] .panel-shell__content[data-shared-axis] { opacity: 0; }
+}
 /* The decorative host is outside the theme wrapper but follows its live level. */
 :root:has(.theme-root:is([data-motion="reduced"], [data-motion="off"])) [data-motion-picture] { animation: none !important; }
 [data-motion-outgoing="navigation"] > [data-motion-picture] {
