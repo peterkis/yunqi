@@ -180,3 +180,19 @@
 @media (prefers-reduced-motion: no-preference) {
   [data-motion="full"] .panel-shell__content[data-constitution-review-motion] > * { opacity: 0; }
 }
+
+[data-motion="full"] .constitution-sex-confirmation {
+  transition: opacity var(--motion-fast) var(--ease-standard),
+    transform var(--motion-slow) cubic-bezier(.2, .85, .28, 1.16),
+    display var(--motion-fast) allow-discrete;
+}
+[data-motion="full"] .constitution-sex-confirmation[popover]:not(:popover-open) {
+  opacity: 0; transform: translateY(calc(-1 * var(--space-1))) scale(.97);
+}
+@starting-style {
+  [data-motion="full"] .constitution-sex-confirmation:popover-open {
+    opacity: 0; transform: translateY(calc(-1 * var(--space-1_5))) scale(.93, .85);
+  }
+}
+[data-motion="full"] .constitution-sex-confirmation__confirm { transition: transform var(--motion-fast) var(--ease-standard); }
+[data-motion="full"] .constitution-sex-confirmation__confirm:active { transform: scale(var(--motion-press-scale)); }

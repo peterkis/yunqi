@@ -237,7 +237,7 @@ describe('ConstitutionForm', () => {
     expect(option).toBeChecked();
     expect(option).toHaveFocus();
     expect(screen.queryByRole('button', { name: '确认销毁' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('group', { name: /更换将清空/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog', { name: /更换将清空/ })).not.toBeInTheDocument();
     expect(client.assessConstitution).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(ANSWER_HOLD_MS); });
     await screen.findByRole('region', { name: '体质测评结果' });
@@ -589,7 +589,7 @@ describe('ConstitutionForm', () => {
     await user.keyboard('3');
     expect(screen.getByRole('radio', { name: '3 有时（有些）' })).toBeChecked();
     await user.click(screen.getByRole('button', { name: '更换' }));
-    expect(screen.getByRole('group', { name: '更换将清空已作答的 8 题' })).toBeVisible();
+    expect(screen.getByRole('alertdialog', { name: '更换将清空已作答的 8 题' })).toBeVisible();
     expect(screen.queryByRole('region', { name: '体质测评结果' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '确认' }));
     expect(client.assessConstitution).not.toHaveBeenCalled();
@@ -646,7 +646,8 @@ describe('ConstitutionForm', () => {
     expect(screen.getByRole('img', { name: /当前第 1 题/ })).toBeVisible();
   });
 
-  it('confirms an edition change in place and restores focus on cancellation', async () => {
+  it('retains confirmation, Escape and focus in clients without native anchored popovers', async () => {
+    vi.stubGlobal('CSS', { supports: () => false });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { client } = renderForm();
     await user.click(screen.getByRole('radio', { name: '男性量表' }));
@@ -654,7 +655,9 @@ describe('ConstitutionForm', () => {
     const change = screen.getByRole('button', { name: '更换' });
     for (const cancel of ['button', 'Escape']) {
       await user.click(change);
-      expect(screen.getByRole('group', { name: '更换将清空已作答的 1 题' })).toBeVisible();
+      const confirmation = screen.getByRole('alertdialog', { name: '更换将清空已作答的 1 题' });
+      expect(confirmation).toBeVisible();
+      expect(confirmation).not.toHaveAttribute('popover');
       expect(screen.getByRole('button', { name: '取消' })).toHaveFocus();
       fireEvent.submit(screen.getByRole('form'));
       expect(client.assessConstitution).not.toHaveBeenCalled();
@@ -675,6 +678,45 @@ describe('ConstitutionForm', () => {
     expect(screen.getByRole('img', { name: /已答 0/ })).toBeVisible();
     expect(screen.getByText('女性版', { exact: true })).toBeVisible();
     expect(document.querySelector('input[type="radio"]')).toBeNull();
+  });
+
+  it('keeps the selected edition and clears expanded state when the native popup closes', async () => {
+    vi.stubGlobal('CSS', { supports: (condition: string) => condition === 'top: anchor(bottom)' });
+    const prototype = HTMLElement.prototype;
+    const original = Object.getOwnPropertyDescriptors(prototype);
+    // JSDOM does not paint popovers, so reflect the browser's visibility change.
+    const showPopover = vi.fn(function (this: HTMLElement) { this.style.display = 'flex'; });
+    const hidePopover = vi.fn(function (this: HTMLElement) { this.style.display = 'none'; });
+    Object.defineProperties(prototype, {
+      showPopover: { configurable: true, value: showPopover },
+      hidePopover: { configurable: true, value: hidePopover },
+    });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderForm();
+      await user.click(screen.getByRole('radio', { name: '男性量表' }));
+      await answerByKey(user, '3');
+      const change = screen.getByRole('button', { name: '更换' });
+      await user.click(change);
+      const confirmation = screen.getByRole('alertdialog', { name: '更换将清空已作答的 1 题' });
+      expect(confirmation).toHaveAttribute('popover', 'auto');
+      expect(change).toHaveAttribute('popovertarget', confirmation.id);
+      expect(showPopover).toHaveBeenCalledOnce();
+      expect(within(confirmation).getByRole('button', { name: '取消' })).toHaveFocus();
+
+      hidePopover.mockClear();
+      fireEvent(confirmation, Object.assign(new Event('beforetoggle'), { newState: 'closed' }));
+      expect(hidePopover).toHaveBeenCalledOnce();
+      expect(change).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(screen.getByRole('img', { name: /已答 1/ })).toBeVisible();
+    } finally {
+      for (const method of ['showPopover', 'hidePopover']) {
+        const descriptor = original[method];
+        if (descriptor) Object.defineProperty(prototype, method, descriptor);
+        else Reflect.deleteProperty(prototype, method);
+      }
+    }
   });
 
   it('returns directly to gender selection with no confirmation before any answer exists', async () => {

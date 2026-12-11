@@ -183,7 +183,7 @@ for (const [width, height, edition] of [[400, 860, '男性量表'], [400, 640, '
   });
 }
 
-test('large text keeps the inline change confirmation beside its trigger and the ribbon on the card', async ({ page }) => {
+test('large text keeps the edition popup below its trigger and the ribbon on the card', async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 640 });
   await page.goto('/yunqi/constitution');
   await page.addStyleTag({ content: '.theme-root { --ts-title: 30px; --ts-body: 22px; --ts-small: 18px; }' });
@@ -202,10 +202,15 @@ test('large text keeps the inline change confirmation beside its trigger and the
     node.closest('form').querySelector('.constitution-progress-header').getBoundingClientRect().top));
   const rest = await offsets();
   await change.click();
-  const confirmation = form.getByRole('group', { name: '更换将清空已作答的 1 题' });
+  const confirmation = form.getByRole('alertdialog', { name: '更换将清空已作答的 1 题' });
   await expect(confirmation.getByRole('button', { name: '取消' })).toBeFocused();
+  await expect(confirmation).toHaveAttribute('popover', 'auto');
+  await waitForAnimations(page);
   const [row, trigger] = await Promise.all([confirmation.boundingBox(), change.boundingBox()]);
-  expect(row.x + row.width).toBeLessThanOrEqual(trigger.x);
+  expect(row.y).toBeGreaterThanOrEqual(trigger.y + trigger.height);
+  expect(trigger.x + trigger.width).toBeLessThanOrEqual(row.x + row.width + 1);
+  expect(row.x).toBeGreaterThanOrEqual(0);
+  expect(row.x + row.width).toBeLessThanOrEqual(400);
   expect(await confirmation.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   expect(await offsets()).toEqual(rest);
   await page.keyboard.press('Escape');

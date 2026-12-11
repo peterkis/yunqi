@@ -326,7 +326,11 @@ test('constitution workflow keeps its snapshot, prevents partial scoring and pre
   expect(diagnostics.requests.filter(request => request.url.endsWith('/learning/current'))).toHaveLength(1);
 });
 
-test('inline edition confirmation handles Escape from both the trigger and its actions', async ({ page }) => {
+test('constitution gender confirmation fallback handles Escape from both the trigger and the popover', async ({ page }) => {
+  await page.addInitScript(() => {
+    const supports = CSS.supports.bind(CSS);
+    CSS.supports = (...args) => args[0] === 'top: anchor(bottom)' ? false : supports(...args);
+  });
   await page.goto('/yunqi/constitution');
   await page.getByRole('radio', { name: '男性量表', exact: true }).click();
   await expect(page.locator('.constitution-question-title')).toBeFocused();
@@ -334,7 +338,7 @@ test('inline edition confirmation handles Escape from both the trigger and its a
   const progress = page.getByRole('img', { name: /已答 1 \/ 26.*第 2 题/ });
   await expect(progress).toBeVisible();
   const change = page.getByRole('button', { name: '更换', exact: true });
-  const confirmation = page.getByRole('group', { name: '更换将清空已作答的 1 题', exact: true });
+  const confirmation = page.getByRole('alertdialog', { name: '更换将清空已作答的 1 题', exact: true });
   for (const focus of ['trigger', 'cancel']) {
     await change.press('Enter');
     await expect(confirmation).toBeVisible();
@@ -353,7 +357,7 @@ test('inline edition confirmation handles Escape from both the trigger and its a
 });
 
 for (const theme of ['light', 'dark']) {
-  test(`constitution gender change: ${theme} inline confirmation, outside interaction, Escape and empty answers`, async ({ page, diagnostics }, testInfo) => {
+  test(`constitution gender change: ${theme} anchored confirmation, outside interaction, Escape and empty answers`, async ({ page, diagnostics }, testInfo) => {
     await page.goto('/yunqi/constitution');
     if (theme === 'dark') await page.getByRole('button', { name: '切换至深色主题', exact: true }).click();
     const gender = page.getByRole('radiogroup', { name: '量表所用性别', exact: true });
@@ -384,8 +388,14 @@ for (const theme of ['light', 'dark']) {
     await page.keyboard.press('3');
     await expect(page.getByRole('form', { name: '中医体质量表', exact: true }).locator('.constitution-position')).toHaveAttribute('aria-label', /当前第 2 题/);
     const change = page.getByRole('button', { name: '更换', exact: true });
-    const confirmation = page.getByRole('group', { name: '更换将清空已作答的 1 题', exact: true });
+    const confirmation = page.getByRole('alertdialog', { name: '更换将清空已作答的 1 题', exact: true });
     const question = page.locator('.constitution-question-header:visible');
+    const hudNode = page.locator('.constitution-sex-confirmation').filter({ has: page.getByText('更换将清空已作答的 1 题', { exact: true }) });
+    await hudNode.evaluate(node => {
+      node.addEventListener('transitionrun', event => {
+        if (event.target === node && event.propertyName === 'transform') node.dataset.testSawExpansion = 'yes';
+      }, { passive: true });
+    });
     for (const method of ['button', 'Escape', 'outside']) {
       // Measure the resting question, after its page entrance and prior action.
       await waitForAnimations(page);
@@ -396,14 +406,22 @@ for (const theme of ['light', 'dark']) {
       expect(trigger.x - badge.x - badge.width).toBeLessThanOrEqual(8);
       await change.click();
       await expect(confirmation).toBeVisible();
-      await expect(confirmation).toHaveCSS('position', 'static');
+      await expect(confirmation).toHaveAttribute('popover', 'auto');
+      expect(await confirmation.evaluate(node => node.matches(':popover-open'))).toBe(true);
       await expect(page.getByRole('button', { name: '取消', exact: true })).toBeFocused();
       await waitForAnimations(page);
+      if (testInfo.project.use.motionMode === 'full') await expect(confirmation).toHaveAttribute('data-test-saw-expansion', 'yes');
+      else await expect(confirmation).not.toHaveAttribute('data-test-saw-expansion', 'yes');
+      await expect(confirmation).toHaveCSS('background-color', theme === 'light' ? 'rgb(30, 51, 43)' : 'rgb(39, 64, 54)');
+      await expect(confirmation).toHaveCSS('border-radius', '999px');
+      await expect(confirmation.getByRole('button', { name: '确认', exact: true })).toHaveCSS('background-color', 'rgb(184, 76, 43)');
       expect(await question.boundingBox()).toEqual(before);
       expect(await change.boundingBox()).toEqual(trigger);
-      const inline = await confirmation.boundingBox();
-      expect(inline.x + inline.width).toBeLessThanOrEqual(trigger.x);
-      expect(inline.y + inline.height / 2).toBeCloseTo(trigger.y + trigger.height / 2, 0);
+      const hud = await confirmation.boundingBox();
+      expect(hud.y).toBeGreaterThanOrEqual(trigger.y + trigger.height);
+      expect(hud.y - trigger.y - trigger.height).toBeLessThan(20);
+      expect(trigger.x).toBeGreaterThanOrEqual(hud.x);
+      expect(trigger.x).toBeLessThan(hud.x + hud.width);
       await checkAccessibility(page, testInfo);
       await screenshot(page, testInfo, `constitution-gender-confirmation-${theme}-${method}`);
       if (method === 'button') await page.getByRole('button', { name: '取消', exact: true }).click();

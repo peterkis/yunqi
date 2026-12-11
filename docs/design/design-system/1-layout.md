@@ -63,7 +63,7 @@
 | --- | --- | --- | --- |
 | 面板底 | `surface-page` | 背景铺满窗口左缘 | 浏览器开发宿主中 `shadow-dock` 向左；独立窗口中不可见 |
 | 卡片 | `surface-card` | 1px `border-default`，`radius-lg` | **无** |
-| 浮起物 | `surface-card` | — | 选中分段 `shadow-segment`；弹层 `shadow-float` |
+| 浮起物 | `surface-card` | — | 选中分段用 `shadow-segment`。弹层用 `shadow-float`。量表确认浮窗叠加 `shadow-pill`。 |
 
 - 卡片之间的层次靠“白卡 + 暖白底 + 细描边”实现，不加阴影。
 - 卡片内的提示块用**下沉**而不是浮起：`surface-page` 底、`radius-sm`/`radius-md`、无边框。

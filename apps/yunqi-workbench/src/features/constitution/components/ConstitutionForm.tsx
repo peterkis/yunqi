@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { ArrowLeft, ChevronDown } from 'lucide-react';
 import { Button } from '../../../components/design/Button';
 import { InlineText } from '../../../components/design/InlineText';
@@ -20,6 +20,7 @@ import { ConstitutionSexCards } from './ConstitutionSexCards';
 import { ConstitutionActionBar } from './ConstitutionActionBar';
 import { ConstitutionContext, ConstitutionContextDetails } from './ConstitutionContext';
 import { ConstitutionDimension } from './ConstitutionDimension';
+import { FloatingConfirmHud } from './FloatingConfirmHud';
 import { useConstitutionReviewMotion } from './useConstitutionReviewMotion';
 
 export const ANSWER_HOLD_MS = 140;
@@ -82,8 +83,6 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
   const previousPrompt = useRef<string | undefined>(undefined);
   const sexRef = useRef<HTMLFieldSetElement>(null);
   const changeSexRef = useRef<HTMLButtonElement>(null);
-  const progressHeaderRef = useRef<HTMLDivElement>(null);
-  const cancelChangeRef = useRef<HTMLButtonElement>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
   const transitionReview = useConstitutionReviewMotion(formRef, reviewButton, actionsEnabled);
   const correctionActions = useRef<HTMLDivElement>(null);
@@ -221,20 +220,14 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
       target?.focus({ preventScroll: intent === 'entry' });
     });
   }, [showResult, visible]);
-  useEffect(() => { if (!visible) setConfirmingSexChange(false); }, [visible]);
-  useLayoutEffect(() => {
-    const header = progressHeaderRef.current;
-    if (!confirmingSexChange || !visible || !header) return;
-    cancelChangeRef.current?.focus({ preventScroll: true });
-    const dismissOutside = (event: MouseEvent) => {
-      if (!event.composedPath().includes(header)) setConfirmingSexChange(false);
-    };
-    document.addEventListener('click', dismissOutside, true);
-    return () => document.removeEventListener('click', dismissOutside, true);
-  }, [confirmingSexChange, visible]);
+  const dismissSexChange = useCallback(() => setConfirmingSexChange(false), []);
+  useEffect(() => { if (!visible) dismissSexChange(); }, [visible, dismissSexChange]);
+  // Without both features, the confirmation stays inside the progress card.
+  const nativeSexPopover = typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function'
+    && globalThis.CSS?.supports?.('top: anchor(bottom)') === true;
 
   function cancelSexChange() {
-    setConfirmingSexChange(false);
+    dismissSexChange();
     changeSexRef.current?.focus({ preventScroll: true });
   }
 
@@ -274,7 +267,10 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
     setQuestionIndex(0);
   }
 
-  function requestSexChange() {
+  function requestSexChange(event: MouseEvent<HTMLButtonElement>) {
+    // The native invoker is inside the light-dismiss boundary. Session state
+    // drives show/hide so a tab change can close the same confirmation.
+    event.preventDefault();
     cancelAdvance();
     setConfirmingEnd(false);
     if (completed === 0) clearSex();
@@ -341,7 +337,7 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
 
   function answer(value: number) {
     if (!question || mutation.isPending || timer.current !== undefined) return;
-    setConfirmingSexChange(false);
+    dismissSexChange();
     cancelEnd();
     if (editing) {
       setCorrection(value);
@@ -469,14 +465,12 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
       <form ref={formRef} id={formId} className="constitution-answer-form" onSubmit={submit} aria-label="中医体质量表" aria-busy={mutation.isPending}>
         {!review && <ConstitutionContext context={context} currentFallback={currentFallback}>
           {progress && !assessment ? <section className="constitution-dimensions">
-            <div ref={progressHeaderRef} className="constitution-progress-header" onKeyDown={event => {
-              if (event.key !== 'Escape' || !confirmingSexChange) return;
+            <div className="constitution-progress-header" onKeyDown={event => {
+              if (event.key !== 'Escape' || nativeSexPopover || !confirmingSexChange) return;
               event.preventDefault();
               cancelSexChange();
-            }} onBlur={event => {
-              if (confirmingSexChange && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setConfirmingSexChange(false);
             }}>
-              <div className="constitution-sex-summary" hidden={confirmingSexChange} inert={confirmingSexChange}>
+              <div className="constitution-sex-summary">
                 <button type="button" className="constitution-dimension-toggle" aria-label="体质维度作答进度"
                   aria-expanded={dimensionsOpen} aria-controls={dimensionsId} onClick={() => setDimensionsOverride(!dimensionsOpen)}>
                   体质维度<ChevronDown aria-hidden="true" />
@@ -485,13 +479,12 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
                 <span className="constitution-edition-badge" data-edition={sex}>{sex === 'male' ? '男性版' : '女性版'}</span>
               </div>
               <Button ref={changeSexRef} variant="text" disabled={mutation.isPending} onClick={requestSexChange}
+                popoverTarget={completed > 0 && nativeSexPopover ? confirmationId : undefined}
+                aria-haspopup={completed > 0 ? 'dialog' : undefined}
                 aria-expanded={completed ? confirmingSexChange : undefined} aria-controls={completed ? confirmationId : undefined}>更换</Button>
-              <div id={confirmationId} className="constitution-sex-confirmation" role="group" aria-labelledby={confirmationId + '-message'}
-                hidden={!confirmingSexChange} inert={!confirmingSexChange}>
-                <span id={confirmationId + '-message'}>更换将清空已作答的 {completed} 题</span>
-                <Button ref={cancelChangeRef} variant="text" onClick={cancelSexChange}>取消</Button>
-                <Button variant="text" onClick={clearSex}>确认</Button>
-              </div>
+              {completed > 0 && <FloatingConfirmHud id={confirmationId} trigger={changeSexRef} nativePopover={nativeSexPopover}
+                open={confirmingSexChange && visible} message={`更换将清空已作答的 ${completed} 题`}
+                onDismiss={dismissSexChange} onCancel={cancelSexChange} onConfirm={clearSex} />}
             </div>
             <div ref={dimensionsPanelRef} id={dimensionsId} className="constitution-dimensions-panel" data-disclosure-panel=""
               data-automatic-disclosure={dimensionsOverride === undefined || undefined}
