@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ArrowLeft, ChevronDown } from 'lucide-react';
 import { Button } from '../../../components/design/Button';
 import { InlineText } from '../../../components/design/InlineText';
@@ -8,6 +8,7 @@ import { PanelView } from '../../../components/layout/PanelView';
 import { useSessionVisible } from '../../../components/layout/SessionVisibility';
 import { slideFade } from '../../../app/navigation-transition';
 import { animateMotion } from '../../../lib/motion';
+import { skipActiveOutgoingViewTransition } from '../../../lib/outgoing-view-transition';
 import { useMotionInFlightObserver, useMotionLevel } from '../../../providers/MotionProvider';
 import type { ConstitutionAssessmentViewModel, ConstitutionContextViewModel, ConstitutionQuestionnaireViewModel, QuestionnaireSex } from '../presentation/map-constitution';
 import { mapQuestionnaireProgress } from '../presentation/map-constitution';
@@ -19,11 +20,9 @@ import { ConstitutionSexCards } from './ConstitutionSexCards';
 import { ConstitutionActionBar } from './ConstitutionActionBar';
 import { ConstitutionContext, ConstitutionContextDetails } from './ConstitutionContext';
 import { ConstitutionDimension } from './ConstitutionDimension';
-import { FloatingConfirmHud } from './FloatingConfirmHud';
-import { fadeDestroyedAnswer } from './destroy-answer-visual';
 import { useConstitutionReviewMotion } from './useConstitutionReviewMotion';
 
-export const ANSWER_HOLD_MS = 300;
+export const ANSWER_HOLD_MS = 140;
 
 function frameAnswerPrompt(heading: HTMLHeadingElement, preservePosition: boolean) {
   if (heading.ownerDocument.activeElement !== heading) return;
@@ -83,6 +82,8 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
   const previousPrompt = useRef<string | undefined>(undefined);
   const sexRef = useRef<HTMLFieldSetElement>(null);
   const changeSexRef = useRef<HTMLButtonElement>(null);
+  const progressHeaderRef = useRef<HTMLDivElement>(null);
+  const cancelChangeRef = useRef<HTMLButtonElement>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
   const transitionReview = useConstitutionReviewMotion(formRef, reviewButton, actionsEnabled);
   const correctionActions = useRef<HTMLDivElement>(null);
@@ -109,7 +110,8 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
   const hasResult = assessment !== undefined;
   const showResult = hasResult && !review;
   const editing = review === 'edit';
-  const editionEntry = questionIndex === 0 && direction === 'forward' && !editing;
+  const firstQuestion = questionIndex === 0 && !editing;
+  const editionEntry = firstQuestion && direction === 'forward';
   const promptId = question?.id;
   const selectedValue = question && (editing ? correction : answers[question.id]);
   const hasSession = sex !== '';
@@ -192,7 +194,8 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
   useLayoutEffect(() => {
     const prior = previousPrompt.current;
     previousPrompt.current = promptId;
-    if (!visible || !promptId || prior === promptId || editionEntry || level === 'off') return;
+    // Choosing an edition already slides the first question into place.
+    if (!visible || !firstQuestion || !promptId || prior === promptId || editionEntry || level === 'off') return;
     const full = level === 'full';
     const frames = full ? [
       { opacity: 0, transform: 'translateY(var(--constitution-answer-title-offset))' },
@@ -203,7 +206,7 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
     const numberMotion = animateMotion(questionNumberRef.current, level, frames, duration, easing);
     const titleMotion = animateMotion(headingRef.current, level, frames, duration, easing);
     return () => { numberMotion?.cancel(); titleMotion?.cancel(); };
-  }, [promptId, editionEntry, level, visible]);
+  }, [promptId, firstQuestion, editionEntry, level, visible]);
   useLayoutEffect(() => {
     if (!showResult) return;
     const intent = reviewFocus.current;
@@ -217,14 +220,20 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
       target?.focus({ preventScroll: intent === 'entry' });
     });
   }, [showResult, visible]);
-  const dismissSexChange = useCallback(() => setConfirmingSexChange(false), []);
-  useEffect(() => { if (!visible) dismissSexChange(); }, [visible, dismissSexChange]);
-  // Without both features, the confirmation stays inside the progress card.
-  const nativeSexPopover = typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function'
-    && globalThis.CSS?.supports?.('top: anchor(bottom)') === true;
+  useEffect(() => { if (!visible) setConfirmingSexChange(false); }, [visible]);
+  useLayoutEffect(() => {
+    const header = progressHeaderRef.current;
+    if (!confirmingSexChange || !visible || !header) return;
+    cancelChangeRef.current?.focus({ preventScroll: true });
+    const dismissOutside = (event: MouseEvent) => {
+      if (!event.composedPath().includes(header)) setConfirmingSexChange(false);
+    };
+    document.addEventListener('click', dismissOutside, true);
+    return () => document.removeEventListener('click', dismissOutside, true);
+  }, [confirmingSexChange, visible]);
 
   function cancelSexChange() {
-    dismissSexChange();
+    setConfirmingSexChange(false);
     changeSexRef.current?.focus({ preventScroll: true });
   }
 
@@ -264,10 +273,7 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
     setQuestionIndex(0);
   }
 
-  function requestSexChange(event: MouseEvent<HTMLButtonElement>) {
-    // The native invoker is inside the light-dismiss boundary. Session state
-    // drives show/hide so a tab change can close the same confirmation.
-    event.preventDefault();
+  function requestSexChange() {
     cancelAdvance();
     setConfirmingEnd(false);
     if (completed === 0) clearSex();
@@ -275,7 +281,6 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
   }
 
   function end() {
-    fadeDestroyedAnswer(formRef.current, level);
     clearSex();
     onSessionChange?.(false);
   }
@@ -335,11 +340,15 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
 
   function answer(value: number) {
     if (!question || mutation.isPending || timer.current !== undefined) return;
-    dismissSexChange();
+    setConfirmingSexChange(false);
     cancelEnd();
     if (editing) {
       setCorrection(value);
       return;
+    }
+    // The first choice can arrive while the edition slide is still moving the whole pane.
+    if (editionEntry && visible && document.documentElement.dataset.viewTransition === 'slide-fade') {
+      skipActiveOutgoingViewTransition();
     }
     resetScoring();
     const nextAnswers = { ...answers, [question.id]: value };
@@ -407,7 +416,7 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
         setQuestionIndex(questions.length);
         setReview(undefined);
         setCorrection(undefined);
-        setRevealResult(true);
+        setRevealResult(!editing);
       },
       onSettled: () => { if (revision.current === submittedRevision) submitting.current = false; },
     });
@@ -459,25 +468,29 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
       <form ref={formRef} id={formId} className="constitution-answer-form" onSubmit={submit} aria-label="中医体质量表" aria-busy={mutation.isPending}>
         {!review && <ConstitutionContext context={context} currentFallback={currentFallback}>
           {progress && !assessment ? <section className="constitution-dimensions">
-            <div className="constitution-progress-header" onKeyDown={event => {
-              if (event.key !== 'Escape' || nativeSexPopover || !confirmingSexChange) return;
+            <div ref={progressHeaderRef} className="constitution-progress-header" onKeyDown={event => {
+              if (event.key !== 'Escape' || !confirmingSexChange) return;
               event.preventDefault();
               cancelSexChange();
+            }} onBlur={event => {
+              if (confirmingSexChange && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setConfirmingSexChange(false);
             }}>
-              <div className="constitution-sex-summary">
+              <div className="constitution-sex-summary" hidden={confirmingSexChange} inert={confirmingSexChange}>
                 <button type="button" className="constitution-dimension-toggle" aria-label="体质维度作答进度"
                   aria-expanded={dimensionsOpen} aria-controls={dimensionsId} onClick={() => setDimensionsOverride(!dimensionsOpen)}>
                   体质维度<ChevronDown aria-hidden="true" />
                 </button>
+                <span className="constitution-position num" role="img" aria-label={progress.label} aria-live="polite">已答 <b>{progress.completed}</b> / {progress.total}</span>
                 <span className="constitution-edition-badge" data-edition={sex}>{sex === 'male' ? '男性版' : '女性版'}</span>
-                <Button ref={changeSexRef} variant="text" disabled={mutation.isPending} onClick={requestSexChange}
-                  popoverTarget={completed && nativeSexPopover ? confirmationId : undefined} aria-haspopup={completed ? 'dialog' : undefined} aria-expanded={completed ? confirmingSexChange : undefined}
-                  aria-controls={completed ? confirmationId : undefined}>更换</Button>
               </div>
-              <span className="constitution-position num" role="img" aria-label={progress.label} aria-live="polite">已答 <b>{progress.completed}</b> / {progress.total}</span>
-              {completed > 0 && <FloatingConfirmHud id={confirmationId} trigger={changeSexRef} nativePopover={nativeSexPopover}
-                open={confirmingSexChange && visible} message={`更换将清空已作答的 ${completed} 题`}
-                onDismiss={dismissSexChange} onCancel={cancelSexChange} onConfirm={clearSex} />}
+              <Button ref={changeSexRef} variant="text" disabled={mutation.isPending} onClick={requestSexChange}
+                aria-expanded={completed ? confirmingSexChange : undefined} aria-controls={completed ? confirmationId : undefined}>更换</Button>
+              <div id={confirmationId} className="constitution-sex-confirmation" role="group" aria-labelledby={confirmationId + '-message'}
+                hidden={!confirmingSexChange} inert={!confirmingSexChange}>
+                <span id={confirmationId + '-message'}>更换将清空已作答的 {completed} 题</span>
+                <Button ref={cancelChangeRef} variant="text" onClick={cancelSexChange}>取消</Button>
+                <Button variant="text" onClick={clearSex}>确认</Button>
+              </div>
             </div>
             <div ref={dimensionsPanelRef} id={dimensionsId} className="constitution-dimensions-panel" data-disclosure-panel=""
               data-automatic-disclosure={dimensionsOverride === undefined || undefined}
@@ -504,6 +517,8 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
           ) : question ? (
             <div className="constitution-question-screen" data-edition-entry={editionEntry || undefined} data-direction={direction} onKeyDownCapture={(event) => { if (event.key === 'ArrowLeft' || event.key === 'Backspace') questionKey(event); }} onKeyDown={questionKey}>
               <div className="constitution-question-header">
+                {!editing && progress && <progress className="constitution-progress-ribbon" aria-label="量表作答进度"
+                  value={progress.completed} max={progress.total} aria-valuetext={`已答 ${progress.completed} / ${progress.total} 题`} />}
                 <span ref={questionNumberRef} className="constitution-question-number num">第 {questionIndex + 1} / {total} 题</span>
                 <div className="constitution-prompt-slot">
                   {/* Overlay the edition's prompts for intrinsic sizing at the current font and width. */}
@@ -515,7 +530,7 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
                   <span className="constitution-question-shortcuts"><InlineText>{editing ? '数字键 1–5 · ← 取消修改' : '数字键 1–5 · ← 上一题'}</InlineText></span>
                 </p>
               </div>
-              <ConstitutionChoices questionKey={question.id} labelId={questionId} helpId={helpId}
+              <ConstitutionChoices firstQuestion={firstQuestion} questionKey={question.id} labelId={questionId} helpId={helpId}
                 options={questionnaire.options} selectedValue={selectedValue} confirming={confirmingAnswer} visible={visible}
                 disabled={mutation.isPending} onAnswer={answer} />
             </div>

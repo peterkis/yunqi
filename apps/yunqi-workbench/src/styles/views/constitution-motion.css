@@ -109,7 +109,7 @@
 .theme-root[data-motion] .constitution-question-screen .ds-scale-option { transition: none; transform: none; }
 .theme-root[data-motion] .constitution-question-screen .ds-scale-option__key { transition: none; }
 .theme-root[data-motion] .constitution-question-screen .ds-scale-option[aria-checked="true"]:active { background: transparent; }
-[data-motion="full"] .constitution-answer-options {
+[data-motion="full"] .constitution-answer-options[data-first-question] {
   --constitution-answer-color-motion: calc(var(--motion-base) * var(--constitution-answer-time-scale));
   --constitution-answer-face-motion: calc(var(--constitution-answer-face-duration) * var(--constitution-answer-time-scale));
   --constitution-answer-backdrop-motion: calc(var(--motion-slow) * var(--constitution-answer-time-scale));
@@ -121,42 +121,39 @@
     height var(--constitution-answer-backdrop-motion) var(--constitution-answer-ease),
     opacity var(--constitution-answer-color-motion) ease;
 }
-[data-motion="full"] .constitution-answer-options .ds-scale-option__face {
+[data-motion="full"] .constitution-answer-options[data-first-question] .ds-scale-option__face {
   transition: transform var(--constitution-answer-face-motion) var(--constitution-answer-ease),
     opacity var(--constitution-answer-face-motion) var(--constitution-answer-ease),
     background-color var(--constitution-answer-color-motion) ease,
     border-color var(--constitution-answer-color-motion) ease,
     box-shadow var(--constitution-answer-face-motion) var(--constitution-answer-ease);
 }
-[data-motion="full"] .constitution-answer-options .ds-scale-option[data-pointer-hovered] .ds-scale-option__face {
+[data-motion="full"] .constitution-answer-options[data-first-question] .ds-scale-option[data-pointer-hovered] .ds-scale-option__face {
   transform: translateY(calc(-1 * var(--constitution-answer-hover-lift)));
 }
-[data-motion="full"] .constitution-answer-options[aria-disabled="true"] .ds-scale-option[aria-checked="true"] .ds-scale-option__face {
+[data-motion="full"] .constitution-answer-options[data-first-question][aria-disabled="true"] .ds-scale-option[aria-checked="true"] .ds-scale-option__face {
   transform: scale(var(--constitution-answer-confirm-scale));
 }
-.theme-root[data-motion="full"] .constitution-answer-options .ds-scale-option__key {
+.theme-root[data-motion="full"] .constitution-answer-options[data-first-question] .ds-scale-option__key {
   transition: background-color var(--constitution-answer-color-motion) ease, color var(--constitution-answer-color-motion) ease;
 }
-[data-motion="full"] .constitution-answer-options :is(.ds-scale-option__label, .ds-scale-option__description) {
+[data-motion="full"] .constitution-answer-options[data-first-question] :is(.ds-scale-option__label, .ds-scale-option__description) {
   transition: color var(--constitution-answer-color-motion) ease;
 }
-[data-motion="full"] .constitution-answer-options .ds-scale-option__degree > span {
+[data-motion="full"] .constitution-answer-options[data-first-question] .ds-scale-option__degree > span {
   transition: background-color var(--constitution-answer-color-motion) ease, border-color var(--constitution-answer-color-motion) ease;
 }
-[data-motion="full"] .constitution-answer-options .ds-scale-option[data-pointer-hovered] .ds-scale-option__degree > [data-filled="true"] {
+[data-motion="full"] .constitution-answer-options[data-first-question] .ds-scale-option[data-pointer-hovered] .ds-scale-option__degree > [data-filled="true"] {
   animation: constitution-dot-hover var(--constitution-answer-dot-motion) var(--constitution-answer-ease)
     calc(var(--constitution-dot-index) * var(--constitution-answer-dot-delay-step)) both;
 }
 @keyframes constitution-dot-hover { from, to { transform: scale(1); } 45% { transform: scale(1.18); } }
 
-:is([data-motion="full"], [data-motion="reduced"]) .constitution-dimension-name { transition: color var(--motion-fast) var(--ease-linear); }
-[data-motion="full"] .constitution-dimension-track > span { transition: width var(--motion-base) var(--ease-standard); }
-.constitution-progress-grid > [data-answered="true"] .constitution-dimension-name { color: var(--ink-tertiary); }
-.constitution-progress-grid > :is([data-current="true"], [data-emphasized="true"]) .constitution-dimension-name { color: var(--accent); }
-:is([data-motion="full"], [data-motion="reduced"]) .constitution-dimension-check { transition: opacity var(--motion-fast) var(--ease-linear); }
-@starting-style {
-  :is([data-motion="full"], [data-motion="reduced"]) .constitution-dimension-check { opacity: 0; }
+:is([data-motion="full"], [data-motion="reduced"]) .constitution-answer-options:not([data-first-question]) .ds-scale-option__face {
+  transition: background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
 }
+.constitution-progress-grid > [data-answered="true"] .constitution-dimension-name { color: var(--ink-tertiary); }
+.constitution-progress-grid > [data-current="true"] .constitution-dimension-name { color: var(--accent); }
 
 /* Nine entries span a 160ms stagger window: 60 + 8×20 + 180 = 400ms. */
 [data-motion="full"] .constitution-result-view[data-reveal="true"] .constitution-decision {
@@ -183,40 +180,3 @@
 @media (prefers-reduced-motion: no-preference) {
   [data-motion="full"] .panel-shell__content[data-constitution-review-motion] > * { opacity: 0; }
 }
-
-.constitution-destroy-ghost {
-  position: absolute;
-  z-index: var(--z-popover);
-  left: var(--destroy-left);
-  top: var(--destroy-top);
-  width: var(--destroy-width);
-  height: var(--destroy-height);
-  clip-path: inset(var(--destroy-clip-top) 0 0);
-  overflow: hidden;
-  pointer-events: none;
-  background: var(--surface-page);
-  color: var(--ink-primary);
-  font-family: var(--font-sans);
-  font-size: var(--ts-body);
-  line-height: var(--type-body-line);
-}
-.constitution-destroy-ghost :is(button, a) { pointer-events: none; }
-.constitution-destroy-ghost * { animation: none !important; transition: none !important; }
-/* Keep the newly focused selector above the outgoing copy in the same panel
-   stacking context, so its focus ring is visible from the first frame. */
-.constitution-sex { position: relative; z-index: calc(var(--z-popover) + 1); }
-[data-motion="full"] .constitution-sex-confirmation {
-  transition: opacity var(--motion-fast) var(--ease-standard),
-    transform var(--motion-slow) cubic-bezier(.2, .85, .28, 1.16),
-    display var(--motion-fast) allow-discrete;
-}
-[data-motion="full"] .constitution-sex-confirmation[popover]:not(:popover-open) {
-  opacity: 0; transform: translateY(calc(-1 * var(--space-1))) scale(.97);
-}
-@starting-style {
-  [data-motion="full"] .constitution-sex-confirmation:popover-open {
-    opacity: 0; transform: translateY(calc(-1 * var(--space-1_5))) scale(.93, .85);
-  }
-}
-[data-motion="full"] .constitution-sex-confirmation__confirm { transition: transform var(--motion-fast) var(--ease-standard); }
-[data-motion="full"] .constitution-sex-confirmation__confirm:active { transform: scale(var(--motion-press-scale)); }

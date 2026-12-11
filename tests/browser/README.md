@@ -74,8 +74,8 @@ the installed-browser run separately. CI keeps its default bundled Chromium.
 - The browser uses `America/New_York`; assertions verify the API's canonical
   Beijing time is displayed without browser-zone reinterpretation.
 - Teardown closes owned listeners and Vite and records `cleanupPassed`.
-- Success paths use real HTTP responses. Three outage/retry cases inject one
-  synthetic `503` response; a pending case delays one real request. These are
+- Success paths use real HTTP responses. Outage cases inject a synthetic `503`.
+  The questionnaire retries its first failed scoring request with the same answers and reveals the real result. A pending case delays one real request. These are
   explicit transport fault tests, not service reliability measurements.
 - The birth-linked assessment in the constitution tab regression also delays delivery of one real
   scoring response while birth inputs create a new session. It verifies that
@@ -91,7 +91,7 @@ the installed-browser run separately. CI keeps its default bundled Chromium.
 | Invalid year | Malformed/unsupported years send no business query; a valid selection recovers |
 | Specified time | Submit-only; required input; explicit POST and minute/second normalization; pending/duplicate prevention; dirty-result hiding; sanitized error/retry and real unsupported-year recovery |
 | Birth | Segmented numeric date/optional styled known time; no native date/radio inputs; submitted summary, edit/year focus and clear/expand; single-candidate metadata and all boundary candidates with canonical intervals; symmetric annual/period readings; edits hide old results; shell primary switches from 查看对照 to 同时测评体质 |
-| Constitution | Male/female questionnaire entry cards and two expandable entry notes; merged current/birth context and nine-dimension progress, shared-item counts and all current memberships; inline sex-change confirmation/count, cancel/Esc focus restore and direct zero-answer change in both themes; no native date/radio inputs; one question per screen, 26 applicable answers, keys 1–5, focus-only arrows, previous question, reduced motion; sampled magnetic backdrop travel and vertical question entry, staggered hover pulses, 300ms confirmation and physical pointer movement after question changes; automatic scoring after the last answer and manual retry on a scoring error; nine dimensions and parallel context; sex-change/end clearing |
+| Constitution | Male/female questionnaire entry cards and two expandable entry notes; merged current/birth context and nine-dimension progress, shared-item counts and all current memberships; inline sex-change confirmation/count, cancel/Esc focus restore and direct zero-answer change in both themes; no native date/radio inputs; one question per screen, 26 applicable answers, keys 1–5, focus-only arrows, previous question, reduced motion; first-question magnetic backdrop, vertical return and staggered hover pulses, stationary later questions with a 2px progress ribbon and 140ms confirmation and physical pointer movement after question changes; automatic scoring after the last answer and manual retry on a scoring error; nine dimensions and parallel context; sex-change/end clearing |
 | Same-page assessment | Lazy single questionnaire, no nested forms/current re-query, response snapshot, shared answer controls with standalone assessment, end/reopen/reset and stale response isolation |
 | Answer controls | Previous and End share a 44px row beneath the choices. At 400px light and 320px dark, opening and cancelling confirmation preserves the geometry of the row, choices and notes. Checks cover Escape, focus restoration, keyboard confirmation and all three motion modes. |
 | Result/actions (D3/F5) | Real scoring responses for 1/2/6/7 biased matches in standalone and birth sessions at 400×640; one-line 30px title without ellipsis, scored mixed-type chips, tied maxima emphasized together, expandable scoring criteria, programmatic title focus without an outline, right-aligned tendency chips; descending score order, 52px / track / 36px rows with 8px bars and 30/40 ticks, and left-aligned balanced note; aligned context columns and inline dots with separately labelled Dahan candidates; no sex-change eyebrow, snapshot disclosure; pinned actions and content → actions → footer order, axe scans |
@@ -197,7 +197,7 @@ F4's `constitution-questions` and birth-linked `birth-assessment` capture questi
 with five retained answers in every panel project, including 400×860,
 1366×768 and 1920×1080. They check the merged two-column context, nine progress
 cells, 48px options with five 7px degree dots, the question-only accent header
-and ≥4.5:1 header contrast. Two theme flows exercise the 300ms digit advance:
+and ≥4.5:1 header contrast. Two theme flows exercise the 140ms digit advance:
 the new question receives focus with no outline, while Tab to an option keeps
 its 2px ring. Calculation/version details follow the form beside the source
 disclosure; the keyboard traversal assertions follow this new order.

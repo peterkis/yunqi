@@ -149,7 +149,8 @@ test('birth-linked birth assessment reads matching annual and period passages, s
   await page.getByRole('button', { name: '返回', exact: true }).click();
   await page.getByRole('button', { name: '继续作答 · 已答 1/26' }).click();
   await expect(page.getByRole('img', { name: /已答 1 \/ 26/ })).toBeVisible();
-  await expect(page.locator('.constitution-sex-summary')).toContainText('体质维度女性版更换');
+  await expect(page.locator('.constitution-edition-badge')).toHaveText('女性版');
+  await expect(page.getByRole('progressbar', { name: '量表作答进度' })).toHaveAttribute('value', '1');
   await page.getByRole('link', { name: '先天对照', exact: true }).click();
   await compareBirth(page, '1990-05-13', 1);
   await expect(session.getByRole('form', { name: '中医体质量表', exact: true })).toHaveCount(0);

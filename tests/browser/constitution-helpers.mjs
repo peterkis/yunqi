@@ -23,7 +23,8 @@ export async function expectConstitutionAnswerLayout(scope, testInfo) {
   }));
   expect(geometry).toEqual({ columns: 9, rows: 1, tracks: Array(9).fill(3) });
   const header = scope.locator('.constitution-question-header');
-  await expect(header.locator(':scope > *')).toHaveCount(3);
+  await expect(header.locator(':scope > *')).toHaveCount(4);
+  await expect(header.locator(':scope > :first-child')).toHaveRole('progressbar');
   await expect(header.locator('h3.constitution-question-title')).toHaveAttribute('tabindex', '-1');
   await expect(header.locator('p > span')).toHaveText(['请患者根据近一年的体验和感觉作答', '数字键 1–5 · ← 上一题']);
   const [instruction, shortcuts] = await header.locator('p > span').evaluateAll(spans => spans.map(span => {
@@ -44,7 +45,10 @@ export async function expectConstitutionAnswerLayout(scope, testInfo) {
     await expect(name).toHaveCSS('color', accentColor);
     await expect(name).toHaveCSS('font-weight', '700');
   }
-  for (const name of await grid.locator('[data-emphasized="true"] .constitution-dimension-name').all()) await expect(name).toHaveCSS('color', accentColor);
+  const ribbon = header.getByRole('progressbar', { name: '量表作答进度' });
+  await expect(ribbon).toHaveAttribute('max', '26');
+  await expect(ribbon).toHaveCSS('height', '2px');
+  expect((await ribbon.boundingBox()).y).toBeCloseTo((await header.boundingBox()).y, 0);
   const options = scope.locator('.constitution-question-screen .ds-scale-option');
   const labels = ['没有（根本不）', '很少（有一点）', '有时（有些）', '经常（相当）', '总是（非常）'];
   for (let value = 1; value <= 5; value += 1) {
@@ -68,7 +72,7 @@ export async function expectConstitutionAnswerLayout(scope, testInfo) {
 export async function changeConstitutionSex(scope, sex, answered) {
   await scope.getByRole('button', { name: '更换', exact: true }).click();
   if (answered > 0) {
-    await expect(scope.getByRole('alertdialog', { name: `更换将清空已作答的 ${answered} 题`, exact: true })).toBeVisible();
+    await expect(scope.getByRole('group', { name: `更换将清空已作答的 ${answered} 题`, exact: true })).toBeVisible();
     await scope.getByRole('button', { name: '确认', exact: true }).click();
   }
   await expect(scope.getByRole('radio', { name: '男性量表', exact: true })).toBeFocused();
@@ -77,8 +81,7 @@ export async function changeConstitutionSex(scope, sex, answered) {
 
 export async function answerConstitution(page, scope = page, { sex = '男', value = 1, values, stopBeforeLast = false } = {}) {
   const actions = page.locator('.panel-shell__actions');
-  // Role lookup excludes retained/aria-hidden visual copies, even if the
-  // previous answer's 120ms destruction snapshot has not expired yet.
+  // Role lookup targets the active questionnaire when another tab is retained.
   const form = scope.getByRole('form', { name: '中医体质量表', exact: true });
   await expect(page.getByRole('button', { name: '结束并销毁', exact: true })).toHaveCount(0);
   await scope.getByRole('radio', { name: sex + '性量表', exact: true }).click();

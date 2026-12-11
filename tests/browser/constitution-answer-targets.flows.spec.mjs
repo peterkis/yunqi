@@ -18,7 +18,7 @@ for (const from of [1, 25]) {
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
     for (let n = 1; n < from; n++) {
       await page.keyboard.press('1');
-      await page.clock.runFor(300);
+      await page.clock.runFor(140);
     }
     await expect(position).toHaveAttribute('aria-label', new RegExp(`当前第 ${from} 题$`));
     const box = await options.nth(1).boundingBox();
@@ -26,10 +26,10 @@ for (const from of [1, 25]) {
     await page.keyboard.press('1');
     await expect(options.first()).toBeChecked();
     await page.mouse.down();
-    await page.clock.runFor(300);
+    await page.clock.runFor(140);
     await expect(position).toHaveAttribute('aria-label', new RegExp(`当前第 ${from + 1} 题$`));
     await page.mouse.up();
-    await page.clock.runFor(301);
+    await page.clock.runFor(141);
     await expect(position).toHaveText(`已答 ${from} / 26`);
     await expect(options.nth(1)).not.toBeChecked();
     expect(scores).toHaveLength(0);
@@ -37,7 +37,7 @@ for (const from of [1, 25]) {
     // A fresh complete click at the same point still selects the new question.
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect(options.nth(1)).toBeChecked();
-    await page.clock.runFor(300);
+    await page.clock.runFor(140);
     if (from === 25) {
       await expect(page.getByRole('region', { name: '体质测评结果', exact: true })).toBeVisible();
       expect(scores).toHaveLength(1);
@@ -134,6 +134,7 @@ for (const [width, height, edition] of [[400, 860, '男性量表'], [400, 640, '
     for (let number = 1; number <= 26; number++) {
       await expect(position).toHaveAttribute('aria-label', new RegExp(`当前第 ${number} 题$`));
       await expect(heading).toBeFocused();
+      await expect(form.getByRole('progressbar', { name: '量表作答进度' })).toHaveAttribute('value', String(number - 1));
       questionHeights.add((await heading.boundingBox()).height);
       expect(await expectReadable()).toEqual(targets);
       if (number < 26) await clickFifth(targets);
@@ -167,6 +168,38 @@ for (const [width, height, edition] of [[400, 860, '男性量表'], [400, 640, '
     await expect(heading).toBeFocused();
   });
 }
+
+test('large text keeps the inline change confirmation beside its trigger and the ribbon on the card', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await page.goto('/yunqi/constitution');
+  await page.addStyleTag({ content: '.theme-root { --ts-title: 30px; --ts-body: 22px; --ts-small: 18px; }' });
+  await page.getByRole('radio', { name: '女性量表' }).click();
+  const form = page.getByRole('form', { name: '中医体质量表' });
+  const title = form.locator('.constitution-question-title');
+  await expect(title).toHaveCSS('font-size', '30px');
+  await expect(title).toBeFocused();
+  await page.keyboard.press('1');
+  await expect(form.locator('.constitution-question-number')).toHaveText('第 2 / 26 题');
+  const change = form.getByRole('button', { name: '更换' });
+  await change.scrollIntoViewIfNeeded();
+  const header = form.locator('.constitution-question-header');
+  const targets = form.locator('.constitution-answer-options [role="radio"]');
+  const offsets = () => targets.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top -
+    node.closest('form').querySelector('.constitution-progress-header').getBoundingClientRect().top));
+  const rest = await offsets();
+  await change.click();
+  const confirmation = form.getByRole('group', { name: '更换将清空已作答的 1 题' });
+  await expect(confirmation.getByRole('button', { name: '取消' })).toBeFocused();
+  const [row, trigger] = await Promise.all([confirmation.boundingBox(), change.boundingBox()]);
+  expect(row.x + row.width).toBeLessThanOrEqual(trigger.x);
+  expect(await confirmation.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  expect(await offsets()).toEqual(rest);
+  await page.keyboard.press('Escape');
+  await expect(change).toBeFocused();
+  const ribbon = form.getByRole('progressbar', { name: '量表作答进度' });
+  await expect(ribbon).toHaveAttribute('value', '1');
+  expect((await ribbon.boundingBox()).y).toBeCloseTo((await header.boundingBox()).y, 0);
+});
 
 test('a late local serif font keeps the active prompt and answer targets in view', async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 640 });

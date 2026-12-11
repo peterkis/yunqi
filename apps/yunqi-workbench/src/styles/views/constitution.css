@@ -322,8 +322,8 @@
   font-size: var(--ts-small);
   line-height: var(--type-label-line);
 }
-.constitution-sex-summary .ds-button { min-height: 0; padding: 0; font-size: var(--ts-small); line-height: inherit; }
 .constitution-edition-badge {
+  margin-inline-start: auto;
   padding: var(--space-0_5) var(--space-1_5); border-radius: var(--radius-full);
   background: var(--constitution-male-bg); color: var(--constitution-male-ink); white-space: nowrap;
   font-weight: var(--type-body-strong-weight);
@@ -332,61 +332,37 @@
 @media (forced-colors: active) {
   .constitution-edition-badge { outline: var(--constitution-hairline) solid CanvasText; }
 }
+/* Both header states participate in sizing, so opening a confirmation never moves the answers. */
+.constitution-progress-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-2);
+  color: var(--ink-tertiary);
+  font-size: var(--ts-small);
+}
+.constitution-progress-header > .ds-button { grid-area: 1 / 2; }
+.constitution-sex-summary, .constitution-sex-confirmation { grid-area: 1 / 1; }
 .constitution-sex-confirmation {
-  position: absolute; z-index: var(--z-popover); inset-inline: 0; top: calc(100% + var(--space-1));
-  align-items: center; gap: var(--space-1_5); box-sizing: border-box;
-  padding: var(--space-1_5) var(--space-2) var(--space-1_5) var(--space-3);
-  border: var(--constitution-hairline) solid color-mix(in srgb, var(--confirm-hud-text) 12%, transparent);
-  border-radius: var(--radius-full); background: var(--confirm-hud-surface); color: var(--confirm-hud-text);
-  box-shadow: var(--shadow-float), var(--shadow-pill); transform-origin: 36% top;
-  font-size: var(--ts-body);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--ink-primary);
+  line-height: var(--type-label-line);
 }
-.constitution-sex-confirmation[popover] {
-  position: fixed; position-anchor: --constitution-progress; inset: auto; margin: 0; width: auto;
-  top: calc(anchor(bottom) + var(--space-1)); left: anchor(left); right: anchor(right);
+.constitution-sex-confirmation > span { flex: 1; font-variant-numeric: tabular-nums; }
+.constitution-progress-header .ds-button {
+  min-height: var(--space-6);
+  padding: 0 var(--space-1);
+  font-size: var(--ts-small);
+  line-height: var(--type-label-line);
+  white-space: nowrap;
 }
-.constitution-sex-confirmation:popover-open { display: flex; }
-.constitution-sex-confirmation:not([popover],[hidden]) { display: flex; }
-.constitution-context:has(.constitution-sex-confirmation:not([popover])) { overflow: visible; }
-.constitution-sex-confirmation[popover]:not(:popover-open) { pointer-events: none; }
-.constitution-sex-confirmation p {
-  display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 0;
-  margin: 0; font-variant-numeric: tabular-nums;
-}
-.constitution-sex-confirmation p::before {
-  content: ''; flex: none; width: var(--dot-size); height: var(--dot-size); border-radius: 50%;
-  background: var(--confirm-hud-dot);
-}
-.constitution-sex-confirmation button {
-  flex: none; min-height: var(--segment-height); padding: 0 var(--space-2); border: 0;
-  border-radius: var(--radius-full); background: transparent; color: var(--confirm-hud-muted);
-  font: inherit; cursor: pointer;
-}
-.constitution-sex-confirmation button:hover { color: var(--confirm-hud-text); }
-.constitution-sex-confirmation button:focus-visible { outline-color: var(--confirm-hud-text); }
-.constitution-sex-confirmation .constitution-sex-confirmation__confirm {
-  padding-inline: var(--space-3); background: var(--confirm-hud-action);
-  color: var(--confirm-hud-text); font-weight: var(--type-body-strong-weight);
-}
-.constitution-sex-confirmation__confirm:hover { filter: brightness(.94); }
-@container workbench (width < 360px) {
-  .constitution-sex-confirmation {
-    gap: var(--space-1); padding-inline: var(--space-2); font-size: var(--ts-small);
-  }
-  .constitution-sex-confirmation:not([popover]) { inset-inline: calc(-1 * var(--space-2)); }
-  .constitution-sex-confirmation[popover] {
-    left: calc(anchor(left) - var(--space-2)); right: calc(anchor(right) - var(--space-2));
-  }
-  .constitution-sex-confirmation p { gap: var(--space-1_5); }
-}
-@media (forced-colors: active) {
-  .constitution-sex-confirmation { border-color: CanvasText; }
-  .constitution-sex-confirmation button { border: var(--constitution-hairline) solid ButtonText; }
-}
+.constitution-sex-confirmation .ds-button:last-child { color: var(--destroy-ink); }
+.constitution-progress-header > [hidden] { display: flex; visibility: hidden; }
 .constitution-meta,
 .constitution-session-footer { margin: 0; color: var(--ink-tertiary); font-size: var(--ts-small); line-height: var(--type-caption-line); }
-.constitution-progress-header { anchor-name: --constitution-progress; anchor-scope: --constitution-progress; position: relative; display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); color: var(--ink-tertiary); font-size: var(--ts-small); }
-.constitution-position { flex: none; font-variant-numeric: tabular-nums; }
+.constitution-position { flex: none; margin-inline-start: var(--space-1); font-variant-numeric: tabular-nums; }
 .constitution-position b { color: var(--ink-primary); font-size: var(--ts-body); font-weight: var(--type-body-strong-weight); }
 .constitution-dimensions { padding: var(--space-2_5) var(--space-3) var(--space-3); border-top: var(--constitution-hairline) solid var(--border-subtle); }
 /* Keep the grid measurable inside the zero-height, inaccessible disclosure. */
@@ -398,7 +374,26 @@
 .constitution-progress-grid > [data-current="true"] .constitution-dimension-name { font-weight: var(--type-display-xl-weight); }
 .constitution-dimension-track { width: 100%; height: calc(var(--space-0_5) + var(--constitution-hairline)); overflow: hidden; border-radius: var(--space-0_5); background: var(--surface-sunken); }
 .constitution-dimension-track > span { display: block; width: var(--constitution-progress); height: 100%; background: var(--accent); }
-.constitution-question-header { padding: var(--space-4_5) var(--space-4_5) var(--space-4); border-radius: var(--radius-lg); background: var(--accent); color: var(--accent-on); }
+.constitution-question-header { position: relative; padding: var(--space-4_5) var(--space-4_5) var(--space-4); border-radius: var(--radius-lg); background: var(--accent); color: var(--accent-on); }
+.constitution-progress-ribbon {
+  --ribbon-track: color-mix(in srgb, var(--accent-on) 22%, var(--accent));
+  --ribbon-fill: var(--accent-on);
+  appearance: none;
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: var(--space-4_5);
+  inline-size: calc(100% - 2 * var(--space-4_5));
+  block-size: var(--space-0_5);
+  border: 0;
+  background: var(--ribbon-track);
+  pointer-events: none;
+}
+.constitution-progress-ribbon::-webkit-progress-bar { background: var(--ribbon-track); }
+.constitution-progress-ribbon::-webkit-progress-value { background: var(--ribbon-fill); }
+.constitution-progress-ribbon::-moz-progress-bar { background: var(--ribbon-fill); }
+@media (forced-colors: active) {
+  .constitution-progress-ribbon { forced-color-adjust: none; --ribbon-track: GrayText; --ribbon-fill: CanvasText; }
+}
 .constitution-question-screen, .constitution-prompt-slot { scroll-margin-block: var(--space-2); }
 .constitution-prompt-slot { display: grid; grid-template-columns: minmax(0, 1fr); }
 .constitution-prompt-slot > * { grid-area: 1 / 1; align-self: start; }
@@ -498,11 +493,36 @@
 .constitution-answer-options[aria-disabled="true"] .ds-scale-option[aria-checked="true"] .ds-scale-option__degree > [data-filled="false"] { border-color: color-mix(in srgb, var(--constitution-answer-on-pine) 42%, transparent); }
 @media (prefers-contrast: no-preference) and (forced-colors: none) {
   .constitution-question-header { box-shadow: var(--constitution-question-shadow); }
-  .constitution-answer-options[data-has-hover] .constitution-answer-backdrop { opacity: 1; }
-  .constitution-answer-options[data-has-hover] .ds-scale-option:not([data-pointer-hovered]) .ds-scale-option__face { opacity: .65; }
-  .constitution-answer-options[aria-disabled="true"] .ds-scale-option[aria-checked="false"] .ds-scale-option__face { opacity: .42; }
-  .constitution-answer-options .ds-scale-option[data-pointer-hovered] .ds-scale-option__face { box-shadow: var(--constitution-answer-hover-shadow); }
-  .constitution-answer-options[aria-disabled="true"] .ds-scale-option[aria-checked="true"] .ds-scale-option__face { box-shadow: var(--constitution-answer-confirm-shadow); }
+  .constitution-answer-options[data-first-question][data-has-hover] .constitution-answer-backdrop { opacity: 1; }
+  .constitution-answer-options[data-first-question][data-has-hover] .ds-scale-option:not([data-pointer-hovered]) .ds-scale-option__face { opacity: .65; }
+  .constitution-answer-options[data-first-question][aria-disabled="true"] .ds-scale-option[aria-checked="false"] .ds-scale-option__face { opacity: .42; }
+  .constitution-answer-options[data-first-question] .ds-scale-option[data-pointer-hovered] .ds-scale-option__face { box-shadow: var(--constitution-answer-hover-shadow); }
+  .constitution-answer-options[data-first-question][aria-disabled="true"] .ds-scale-option[aria-checked="true"] .ds-scale-option__face { box-shadow: var(--constitution-answer-confirm-shadow); }
+}
+/* The fixed-size keycap gives an immediate, non-color indication during the short color transition. */
+.constitution-answer-options:not([data-first-question]) .ds-scale-option[aria-checked="true"] .ds-scale-option__face {
+  border-color: var(--accent);
+  background-color: var(--accent-subtle);
+  color: var(--ink-primary);
+}
+.constitution-answer-options:not([data-first-question]) .ds-scale-option[aria-checked="true"] .ds-scale-option__description { color: var(--ink-secondary); }
+.constitution-answer-options:not([data-first-question]) .ds-scale-option[aria-checked="true"] .ds-scale-option__degree > [data-filled="false"] {
+  border-color: var(--ink-tertiary);
+}
+.constitution-answer-options:not([data-first-question]) .ds-scale-option[aria-checked="true"] .ds-scale-option__degree > [data-filled="true"] {
+  background-color: var(--constitution-answer-pigment);
+  border-color: var(--constitution-answer-pigment);
+}
+.constitution-answer-options:not([data-first-question]) .ds-scale-option[aria-checked="true"] .ds-scale-option__key { position: relative; }
+.constitution-answer-options:not([data-first-question]) .ds-scale-option[aria-checked="true"] .ds-scale-option__key::after {
+  content: '✓';
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  color: var(--accent-on);
 }
 .constitution-notes { display: grid; gap: 0; }
 .constitution-notes[data-reserve-context]::after {
@@ -653,7 +673,7 @@
   background: var(--relation-incoming-control-bg); color: var(--relation-incoming-control-fg);
 }
 .constitution-match-tier[data-leading="true"] .constitution-match-chip {
-  background: var(--confirm-hud-action); color: var(--confirm-hud-text); font-weight: var(--type-body-strong-weight);
+  background: var(--constitution-leading-chip-bg); color: var(--constitution-leading-chip-fg); font-weight: var(--type-body-strong-weight);
 }
 .constitution-match-chip b { font-weight: inherit; }
 .constitution-standards-panel:not([hidden]) { display: flow-root; }
@@ -702,7 +722,7 @@
   border-end-start-radius: var(--radius-full);
 }
 .constitution-standards__bands > [data-band="tendency"]::before {
-  background: color-mix(in oklab, var(--confirm-hud-dot) 58%, var(--relation-adverse-bg));
+  background: color-mix(in oklab, var(--constitution-tendency-band-accent) 58%, var(--relation-adverse-bg));
 }
 .constitution-standards__bands > [data-band="match"]::before {
   border-start-end-radius: var(--radius-full);
