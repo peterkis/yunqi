@@ -99,7 +99,6 @@
   }
 }
 
-.retained-session:not([hidden]) { display: contents; }
 [data-motion="full"] .constitution-dimensions-panel[data-disclosure-panel] { transition-property: block-size, opacity, visibility; }
 /* Automatic fit takes effect before framing the question. */
 [data-motion] .constitution-dimensions-panel[data-automatic-disclosure] { transition: none; }

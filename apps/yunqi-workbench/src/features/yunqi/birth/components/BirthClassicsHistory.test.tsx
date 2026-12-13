@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { useNavigate } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
+import '../../../../test/prepare-session-pages';
 import { AppRoutes } from '../../../../app/AppRoutes';
 import { createBirthComparisonDto, createClientStub } from '../../../../test/learning-fixtures';
 import { createTestWrapper } from '../../../../test/test-utils';

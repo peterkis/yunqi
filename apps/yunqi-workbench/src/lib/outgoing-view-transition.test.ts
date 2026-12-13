@@ -38,6 +38,21 @@ afterEach(async () => {
 });
 
 describe('interruptible visual transition', () => {
+  it('keeps the interruption contract on webviews without Promise.withResolvers', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(Promise, 'withResolvers');
+    Object.defineProperty(Promise, 'withResolvers', { configurable: true, value: undefined });
+    try {
+      view = startOutgoingViewTransition(() => {});
+      await view.ready;
+      view.skipTransition();
+      await view.finished;
+      expect(pictureMotion.cancel).toHaveBeenCalledOnce();
+    } finally {
+      if (descriptor) Object.defineProperty(Promise, 'withResolvers', descriptor);
+      else Reflect.deleteProperty(Promise, 'withResolvers');
+    }
+  });
+
   it('commits synchronously and finishes only when its real animation ends, without invoking native capture', async () => {
     const native = vi.fn(() => { throw new Error('native capture must never start'); });
     const descriptor = Object.getOwnPropertyDescriptor(document, 'startViewTransition');
@@ -169,6 +184,39 @@ describe('interruptible visual transition', () => {
     expect(() => startOutgoingViewTransition(() => {})).toThrow('mount failed');
     expect(host.isConnected).toBe(false);
     expect(document.documentElement).not.toHaveAttribute('data-motion-phase');
+  });
+
+  it('prepares the live entrance before scroll restoration and keeps a replacement owner if insertion fails', async () => {
+    const html = document.documentElement;
+    const phases: (string | undefined)[] = [];
+    const nextHost = document.createElement('div');
+    const nextPicture = document.createElement('div'); nextHost.append(nextPicture);
+    const nextMotion = running();
+    Object.defineProperty(nextPicture, 'getAnimations', { value: () => [nextMotion] });
+    create.mockImplementationOnce(() => ({
+      host, picture, constrainReadingViewport: constrain,
+      mount() {
+        document.body.append(host);
+        phases.push(html.dataset.motionPhase);
+        view = startOutgoingViewTransition(() => { html.dataset.viewTransition = 'theme'; });
+        throw new Error('scroll restore failed');
+      },
+    })).mockImplementationOnce(() => ({
+      host: nextHost, picture: nextPicture, constrainReadingViewport: constrain,
+      mount() { document.body.append(nextHost); },
+    }));
+    expect(() => startOutgoingViewTransition(() => {
+      phases.push(html.dataset.motionPhase);
+      html.dataset.viewTransition = 'navigation';
+    }, { scope: 'navigation' })).toThrow('scroll restore failed');
+    expect(phases).toEqual([undefined, 'playing']);
+    expect(host.isConnected).toBe(false);
+    expect(nextHost.isConnected).toBe(true);
+    expect(nextMotion.cancel).not.toHaveBeenCalled();
+    expect(html).toHaveAttribute('data-motion-phase', 'playing');
+    nextMotion.resolve(); await view!.finished;
+    expect(nextHost.isConnected).toBe(false);
+    expect(html).not.toHaveAttribute('data-motion-phase');
   });
 
   it('reports a skipped decoration if the stylesheet supplies no animations', async () => {

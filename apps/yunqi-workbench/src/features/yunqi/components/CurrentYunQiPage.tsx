@@ -1,3 +1,4 @@
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { InfoCard } from '../../../components/design/InfoCard';
 import { InlineText } from '../../../components/design/InlineText';
@@ -27,6 +28,25 @@ export interface CurrentYunQiPageProps {
 function CurrentMotionDiagnostics() {
   const { level, reason, engine } = useMotion();
   return <p className="current-copy num"><InlineText>{formatMotionDiagnostics(level, reason, engine)}</InlineText></p>;
+}
+
+function CurrentDisclosure({ className, label, renderTimeline, children }: {
+  readonly className: string;
+  readonly label: string;
+  readonly renderTimeline: (prepared: boolean) => ReactNode;
+  readonly children?: ReactNode;
+}) {
+  // Keep find-in-page text in the native details. Prepare controls before the
+  // first activation and retain them through closing transitions and visits.
+  const [prepared, setPrepared] = useState(false);
+  const prepare = prepared ? undefined : () => setPrepared(true);
+  return <details className={`current-disclosure ${className}`}
+    onPointerEnter={prepare} onFocus={prepare} onClick={prepare}
+    onToggle={event => { if (event.currentTarget.open) prepare?.(); }}>
+    <MoreRowSummary>{label}</MoreRowSummary>
+    {renderTimeline(prepared)}
+    {children}
+  </details>;
 }
 
 export function CurrentYunQiPage({ viewModel, learning }: CurrentYunQiPageProps) {
@@ -60,18 +80,16 @@ export function CurrentYunQiPage({ viewModel, learning }: CurrentYunQiPageProps)
 
     <nav className="current-more" aria-label="更多运气分析">
       <ul className="current-more__list">
-        <li><details className="current-disclosure current-all-stages">
-          <MoreRowSummary>其余阶段</MoreRowSummary>
-          <StageTimeline kind="qi" steps={viewModel.timeline} currentStepIndex={currentStep.index} />
-          <StageTimeline kind="movement" steps={learning.movements} currentStepIndex={movement.index} />
-        </details></li>
+        <li><CurrentDisclosure className="current-all-stages" label="其余阶段" renderTimeline={prepared => <>
+          <StageTimeline kind="qi" steps={viewModel.timeline} currentStepIndex={currentStep.index} prepared={prepared} />
+          <StageTimeline kind="movement" steps={learning.movements} currentStepIndex={movement.index} prepared={prepared} />
+        </>} /></li>
 
         <li><Link className="current-more__row" to={`/yunqi/year/${summary.year}`} state={{ annualStep: currentStep.index }}>年度详情<MoreRowChevron /></Link></li>
         <li><Link className="current-more__row" to="/yunqi/calculate">指定时点<MoreRowChevron /></Link></li>
 
-        <li><details className="current-disclosure current-technical">
-          <MoreRowSummary>计算说明与版本</MoreRowSummary>
-          <CurrentCalculationTimeline learning={learning} />
+        <li><CurrentDisclosure className="current-technical" label="计算说明与版本"
+          renderTimeline={prepared => <CurrentCalculationTimeline learning={learning} prepared={prepared} />}>
           <CurrentRuleExplanation learning={learning} />
           <InfoCard label="追溯信息">
             <p className="current-copy num"><InlineText>{`YunQi 当前查询 API · ${viewModel.contractId}`}</InlineText></p>
@@ -79,7 +97,7 @@ export function CurrentYunQiPage({ viewModel, learning }: CurrentYunQiPageProps)
             <CurrentMotionDiagnostics />
             <p className="current-meta">规则实现基线，待正式专家冻结与验证。</p>
           </InfoCard>
-        </details></li>
+        </CurrentDisclosure></li>
         <li><MotionSettings /></li>
       </ul>
     </nav>

@@ -262,6 +262,14 @@ describe('CurrentYunQiView', () => {
       localStorage.setItem('yunqi-motion', 'auto');
       sessionStorage.setItem('yunqi-motion-frame-rate', 'full');
       sessionStorage.setItem('yunqi-motion-frame-in-flight', 'full');
+      let report!: (entries: { isIntersecting: boolean }[]) => void;
+      const observe = vi.fn();
+      const disconnect = vi.fn();
+      vi.stubGlobal('IntersectionObserver', class {
+        constructor(callback: typeof report) { report = callback; }
+        observe = observe;
+        disconnect = disconnect;
+      });
       const client = createClientStub();
       const { container } = render(<><CurrentYunQiView /><MotionControl /></>, { wrapper: createTestWrapper(client) });
       await screen.findByText('丙午');
@@ -273,8 +281,18 @@ describe('CurrentYunQiView', () => {
       expect(container.querySelector('.current-overview')).toHaveAttribute('data-fusion-running', 'true');
       commits.facts.mockClear(); commits.rows.mockClear();
 
+      const card = container.querySelector('.current-overview__annual')!;
+      expect(observe).toHaveBeenCalledWith(card);
+      report([{ isIntersecting: false }]);
+      expect(card).toHaveAttribute('data-annual-offscreen');
+      report([{ isIntersecting: false }, { isIntersecting: true }]);
+      expect(card).not.toHaveAttribute('data-annual-offscreen');
+      report([{ isIntersecting: false }]);
       fireEvent.click(screen.getByRole('button', { name: '关闭测试动效' }));
 
+      expect(disconnect).toHaveBeenCalled();
+      report([{ isIntersecting: false }]);
+      expect(card).not.toHaveAttribute('data-annual-offscreen');
       expect(trace).toHaveTextContent('动效 关闭');
       expect(container.querySelector('.current-overview')).toHaveAttribute('data-fusion-running', 'false');
       expect(commits.facts).not.toHaveBeenCalled();

@@ -1,4 +1,4 @@
-import { Fragment, useId } from 'react';
+import { Fragment, memo, useId } from 'react';
 import { ElementDot } from '../../../../components/design/ElementDot';
 import { RelationChip } from '../../../../components/design/RelationChip';
 import { YunQiTimeDisplay } from '../../../../components/time/YunQiTimeDisplay';
@@ -18,7 +18,7 @@ function Fact({ value, dimension }: { readonly value: BirthFactViewModel; readon
   </>;
 }
 
-export function BirthComparisonTable({ candidate, current }: {
+export const BirthComparisonTable = memo(function BirthComparisonTable({ candidate, current }: {
   readonly candidate: BirthCandidateViewModel;
   readonly current: Pick<BirthPageViewModel, 'currentGanzhi' | 'currentYear' | 'currentTime'>;
 }) {
@@ -63,4 +63,4 @@ export function BirthComparisonTable({ candidate, current }: {
       <div><dt>当下时刻</dt><dd><YunQiTimeDisplay value={current.currentTime} variant="month-day" /></dd></div>
     </dl>
   </>;
-}
+});

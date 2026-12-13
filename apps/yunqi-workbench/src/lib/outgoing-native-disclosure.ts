@@ -1,18 +1,9 @@
-import { createUnscaledCoordinateCheck } from './outgoing-geometry';
+import type { OutgoingGeometry } from './outgoing-geometry';
 
 type StyleReader = (node: Element) => CSSStyleDeclaration;
 type TypedStyleElement = Element & {
   computedStyleMap?: () => { get(property: string): { toString(): string } | undefined };
 };
-
-function cachedStyles(pseudo?: string): StyleReader {
-  const styles = new Map<Element, CSSStyleDeclaration>();
-  return node => {
-    let style = styles.get(node);
-    if (!style) { style = getComputedStyle(node, pseudo); styles.set(node, style); }
-    return style;
-  };
-}
 
 const zero = (style: CSSStyleDeclaration, properties: readonly string[]) =>
   properties.every(property => parseFloat(style.getPropertyValue(property)) === 0);
@@ -72,38 +63,24 @@ function hasSafeFlow(details: HTMLDetailsElement, summary: Element, styleFor: St
 }
 
 /** Native details animates on an internal UA slot omitted by getAnimations. */
-export function freezeNativeDisclosures(source: HTMLElement, mirrorFor: (node: Element) => Element, frozen: CSSStyleSheet) {
-  if (source.dataset.motion !== 'full' || typeof CSS === 'undefined' ||
-      !CSS.supports?.('selector(details::details-content)')) return;
-  const styleFor = cachedStyles();
-  const pseudoFor = cachedStyles('::details-content');
-  const unscaled = createUnscaledCoordinateCheck(styleFor);
+export function freezeNativeDisclosures(transient: ReadonlyMap<HTMLDetailsElement, CSSStyleDeclaration>,
+  mirrorFor: (node: Element) => Element | undefined, frozen: CSSStyleSheet, geometry: OutgoingGeometry) {
+  const { styleFor, rectFor, hasUnscaledCoordinates: unscaled } = geometry;
   let id = 0;
-  for (const details of source.querySelectorAll('details')) {
-    if (details.closest('[hidden]')) continue;
-    let folded = false;
-    for (let parent = details.parentElement; parent && parent !== source; parent = parent.parentElement) {
-      if (parent instanceof HTMLDetailsElement && !parent.open && pseudoFor(parent).contentVisibility === 'hidden') {
-        folded = true; break;
-      }
-    }
-    if (folded) continue;
-    const pseudo = pseudoFor(details);
+  for (const [details, pseudo] of transient) {
+    const mirror = mirrorFor(details);
+    if (!mirror) continue;
     const opacity = Number(pseudo.opacity);
-    const transient = details.open ? opacity < 1 : pseudo.contentVisibility === 'visible' &&
-      (opacity > 0 || parseFloat(pseudo.blockSize) > 0);
-    if (!transient) continue;
     const summary = details.firstElementChild;
     const refuse = () => { throw new Error('Cannot capture a transient native disclosure exactly'); };
     if (!Number.isFinite(opacity) || opacity < 0 || opacity > 1 ||
         !['visible', 'hidden'].includes(pseudo.contentVisibility) || summary?.tagName !== 'SUMMARY' ||
         !hasSafeFlow(details, summary, styleFor, pseudo) || !unscaled(details) || !unscaled(summary) ||
         details.getClientRects().length !== 1 || summary.getClientRects().length !== 1) refuse();
-    const box = details.getBoundingClientRect();
-    const trigger = summary!.getBoundingClientRect();
+    const box = rectFor(details);
+    const trigger = rectFor(summary!);
     const height = box.height - trigger.height;
     if (!Number.isFinite(height) || height < 0 || box.width <= 0 || trigger.height <= 0 || box.top !== trigger.top) refuse();
-    const mirror = mirrorFor(details);
     mirror.setAttribute('data-motion-frozen-details', String(id++));
     // Zero edges and contained boundary margins make the two exact rectangles
     // sufficient. Never round-trip the pseudo's serialized CSSOM block-size.

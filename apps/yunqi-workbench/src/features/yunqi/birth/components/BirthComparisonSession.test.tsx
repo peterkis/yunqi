@@ -1,5 +1,5 @@
 import { answerByKey } from '../../../../test/constitution-input';
-import { fillBirthDate } from '../../../../test/birth-input';
+import { birthSubmitButton, fillBirthDate, panelActions } from '../../../../test/birth-input';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -9,16 +9,17 @@ import { PanelShell } from '../../../../components/layout/PanelShell';
 import { createWorkbenchQueryClient } from '../../../../providers/QueryProvider';
 import { createAssessmentDto, createBirthComparisonDto, createClientStub, createQuestionnaireDto } from '../../../../test/learning-fixtures';
 import { createTestWrapper } from '../../../../test/test-utils';
+import '../../../../test/prepare-session-pages';
 import { AppRoutes } from '../../../../app/AppRoutes';
 
 async function submitBirth(user: ReturnType<typeof userEvent.setup>) {
   await fillBirthDate('1990-05-12');
-  await user.click(screen.getByRole('button', { name: '确认并对照' }));
+  await user.click(birthSubmitButton());
   return screen.findByRole('region', { name: '出生与当前运气对照结果' });
 }
 
 async function openAssessment(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: '开始体质测评' }));
+  await user.click(panelActions().getByRole('button', { name: '开始体质测评' }));
   expect(screen.getByRole('link', { name: '体质量表' })).toHaveAttribute('aria-current', 'page');
   return screen.findByRole('form', { name: '中医体质量表' });
 }
@@ -105,19 +106,20 @@ describe('birth comparison assessment session', () => {
     const comparison = await submitBirth(user);
     await completeAssessment(user, await openAssessment(user));
     const result = await screen.findByRole('region', { name: '体质测评结果' });
-    const end = screen.getByRole('button', { name: '结束并销毁' });
+    const actions = panelActions();
+    const end = actions.getByRole('button', { name: '结束并销毁' });
     if (activation === 'keyboard') {
       // Chromium covers summary traversal; jsdom starts at the first action.
-      screen.getByRole('button', { name: '核对作答' }).focus();
+      actions.getByRole('button', { name: '核对作答' }).focus();
       await user.tab();
       expect(end).toHaveFocus();
       await user.keyboard('{Enter}');
     } else await user.click(end);
     if (activation === 'keyboard') {
       await user.tab();
-      expect(screen.getByRole('button', { name: '确认销毁' })).toHaveFocus();
+      expect(actions.getByRole('button', { name: '确认销毁' })).toHaveFocus();
       await user.keyboard('{Enter}');
-    } else await user.click(screen.getByRole('button', { name: '确认销毁' }));
+    } else await user.click(actions.getByRole('button', { name: '确认销毁' }));
     expect(result).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '体质量表' })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByRole('button', { name: '结束并销毁' })).not.toBeInTheDocument();
@@ -137,7 +139,7 @@ describe('birth comparison assessment session', () => {
     await fillBirthDate('1990-03-21');
     await user.click(screen.getByRole('button', { name: /补录时刻/ }));
     fireEvent.change(screen.getByLabelText('出生时刻', { exact: true }), { target: { value: '09:30' } });
-    await user.click(screen.getByRole('button', { name: '确认并对照' }));
+    await user.click(birthSubmitButton());
     await screen.findByRole('region', { name: '出生与当前运气对照结果' });
     const form = await openAssessment(user);
     await user.click(within(form).getByRole('radio', { name: '女性量表' }));
@@ -156,14 +158,14 @@ describe('birth comparison assessment session', () => {
     if (action === 'time') fireEvent.change(screen.getByLabelText('出生时刻', { exact: true }), { target: { value: '09:31' } });
     if (action === 'known-time') await user.click(screen.getByRole('button', { name: '时刻不详' }));
     if (action === 'clear') await user.click(screen.getByRole('button', { name: '清空本次资料' }));
-    else await user.click(screen.getByRole('button', { name: '确认并对照' }));
+    else await user.click(birthSubmitButton());
     const warning = screen.getByRole('alertdialog');
     expect(warning).toHaveAccessibleDescription(/关联量表已答的 1 题/);
     expect(within(warning).getByRole('button', { name: '取消' })).toHaveFocus();
     await user.click(within(warning).getByRole('button', { name: action === 'clear' ? '确认清空' : '确认替换' }));
     if (action === 'clear') {
       await fillBirthDate('1991-06-13');
-      await user.click(screen.getByRole('button', { name: '确认并对照' }));
+      await user.click(birthSubmitButton());
     }
     await screen.findByRole('region', { name: '出生与当前运气对照结果' });
     const fresh = await openAssessment(user);
@@ -188,12 +190,12 @@ describe('birth comparison assessment session', () => {
     expect(clear).toHaveFocus();
     await user.click(screen.getByRole('button', { name: '修改' }));
     await fillBirthDate('1990-05-13');
-    await user.click(screen.getByRole('button', { name: '确认并对照' }));
+    await user.click(birthSubmitButton());
     await user.click(screen.getByRole('button', { name: '取消' }));
     expect(screen.getByRole('dialog', { name: '修改出生信息' })).toBeVisible();
     expect(screen.getByRole('textbox', { name: '日' })).toHaveValue('13');
     await fillBirthDate('1990-05-12');
-    await user.click(screen.getByRole('button', { name: '确认并对照' }));
+    await user.click(birthSubmitButton());
     expect(client.compareBirth).toHaveBeenCalledOnce();
     await user.click(screen.getByRole('button', { name: '查看本次测评结果' }));
     expect(scored).toBeVisible();
@@ -225,9 +227,9 @@ describe('birth comparison assessment session', () => {
       await user.click(screen.getByRole('button', { name: '清空本次资料' }));
       await user.click(screen.getByRole('button', { name: '确认清空' }));
       await fillBirthDate('1993-05-14');
-      await user.click(screen.getByRole('button', { name: '确认并对照' }));
+      await user.click(birthSubmitButton());
     } else if (action === 'edit-birth') {
-      await user.click(screen.getByRole('button', { name: '确认并对照' }));
+      await user.click(birthSubmitButton());
       await user.click(screen.getByRole('button', { name: '确认替换' }));
     }
     await screen.findByRole('region', { name: '出生与当前运气对照结果' });

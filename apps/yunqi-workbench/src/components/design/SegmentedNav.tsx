@@ -5,6 +5,7 @@ export interface NavSegmentViewModel {
   readonly label: string;
   readonly to: To;
   readonly end?: boolean;
+  readonly onIntent?: () => void;
 }
 
 export interface SegmentedNavProps {
@@ -37,6 +38,8 @@ export function SegmentedNav({
           key={segment.label}
           to={segment.to}
           end={segment.end}
+          onPointerEnter={segment.onIntent}
+          onFocus={segment.onIntent}
           aria-current="page"
         >
           {segment.label}

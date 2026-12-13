@@ -27,6 +27,24 @@ beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('jest', { advanceTimersByTi
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); localStorage.removeItem('yunqi-motion'); Reflect.deleteProperty(HTMLElement.prototype, 'animate'); });
 
 describe('ConstitutionForm', () => {
+  it('keeps live prompt sizing for the active edition and updates it when the questionnaire changes', () => {
+    const { rerender, questionnaire } = renderForm();
+    const prompts = () => Array.from(document.querySelectorAll<HTMLElement>('.constitution-prompt-slot [data-prompt]'));
+    fireEvent.click(screen.getByRole('radio', { name: '女性量表' }));
+    const initial = prompts();
+    expect(initial.map(node => node.dataset.prompt)).toEqual(
+      questionnaire.questions.filter(item => item.sex !== 'male').map(item => item.text));
+    fireEvent.keyDown(screen.getByRole('heading', { name: '测试问题 1？' }), { key: '1' });
+    act(() => { vi.advanceTimersByTime(ANSWER_HOLD_MS); });
+    expect(screen.getByRole('heading', { name: '测试问题 2？' })).toHaveFocus();
+    expect(prompts().every((node, index) => node === initial[index])).toBe(true);
+    const revised = { ...questionnaire, version: 'test-2', questions: questionnaire.questions.map(
+      item => item.id === 'q8f' ? { ...item, text: '新版量表中的较长女性适用测试问题？' } : item) };
+    rerender(<ConstitutionForm questionnaire={revised} />);
+    expect(prompts().at(-1)).toHaveAttribute('data-prompt', '新版量表中的较长女性适用测试问题？');
+    expect(screen.getByRole('img', { name: '已答 1 / 8 题，当前第 2 题' })).toBeVisible();
+  });
+
   it.each(['full', 'reduced', 'off'])('keeps one accessible question and progress when immediately reopening after destruction in %s', (level) => {
     vi.stubGlobal('CSS', { supports: () => true });
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })));

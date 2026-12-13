@@ -176,6 +176,9 @@ fn main() {
         return;
     }
     let result = tauri::Builder::default()
+        // The sidebar uses only JSON commands. Keep Tauri's normal dispatcher,
+        // permissions and callbacks, with WebView2's local message transport.
+        .invoke_system(include_str!("desktop-ipc.js"))
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(window) = app.get_webview_window("main") {
                 let target = window.clone();

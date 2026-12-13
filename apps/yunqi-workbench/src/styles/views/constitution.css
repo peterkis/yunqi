@@ -218,7 +218,6 @@
   --edition-pigment: 146 99 122;
   --edition-haze: 106 73 87;
 }
-.constitution-edition-defs { position: absolute; pointer-events: none; }
 .constitution-edition-surface {
   position: absolute; inset: 0; overflow: hidden; isolation: isolate;
   border-radius: inherit; pointer-events: none;
@@ -240,7 +239,9 @@
     radial-gradient(ellipse 31% 23% at 25% 92%, var(--edition-glint), transparent 95%);
 }
 .constitution-edition-grain {
-  position: absolute; inset: 0; opacity: var(--edition-grain-opacity); mix-blend-mode: multiply;
+  position: absolute; inset: 0; opacity: var(--edition-grain-opacity);
+  /* Grayscale multiply over an opaque glaze equals black at alpha × (1 − luma). */
+  background: url('../../features/constitution/assets/edition-grain.png') repeat;
 }
 .constitution-edition-glaze {
   position: absolute; inset: 0; border-radius: inherit; opacity: .75;
@@ -476,7 +477,19 @@
 .constitution-prompt-slot { display: grid; grid-template-columns: minmax(0, 1fr); }
 .constitution-prompt-slot > * { grid-area: 1 / 1; align-self: start; }
 .constitution-prompt-slot > [data-prompt] { visibility: hidden; pointer-events: none; user-select: none; }
+.constitution-prompt-sample {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 100%;
+  height: 0;
+  contain: strict;
+  overflow: clip;
+  visibility: hidden;
+  pointer-events: none;
+}
+.constitution-prompt-sample[data-prompt]::before,
 .constitution-prompt-slot > [data-prompt]::before { content: attr(data-prompt); }
+.constitution-prompt-sample,
 .constitution-prompt-slot > [data-prompt],
 .constitution-question-title { margin: 0; color: var(--accent-on); font-family: var(--font-serif); font-size: var(--ts-title); font-weight: var(--ts-title-weight); line-height: var(--type-question-line); }
 .constitution-question-header .constitution-meta { margin-top: var(--space-1_5); color: var(--accent-on); opacity: .85; }

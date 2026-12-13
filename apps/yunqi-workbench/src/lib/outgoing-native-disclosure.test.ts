@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { createOutgoingVisual } from './outgoing-visual';
+import { createOutgoingSectionVisual, createOutgoingVisual } from './outgoing-visual';
 
 const replace = Object.getOwnPropertyDescriptor(CSSStyleSheet.prototype, 'replaceSync');
 const animations = Object.getOwnPropertyDescriptor(document, 'getAnimations');
@@ -136,6 +136,22 @@ describe('native disclosure paint capture', () => {
     expect(shadow.querySelector('#moving section')).toHaveTextContent('First stage');
   });
 
+  it('reuses the static freeze sheet while isolating in-progress disclosure styles', () => {
+    const opening = pseudo.get(details)!;
+    pseudo.set(details, { opacity: '1', contentVisibility: 'visible' });
+    createOutgoingVisual('navigation');
+    const shared = shadow.adoptedStyleSheets.at(-1)!;
+    const count = shared.cssRules.length;
+    pseudo.set(details, opening);
+    createOutgoingVisual('theme');
+    expect(nativeRule().getPropertyValue('opacity')).toBe('0.35');
+    expect(shadow.adoptedStyleSheets.at(-1)).not.toBe(shared);
+    pseudo.set(details, { opacity: '1', contentVisibility: 'visible' });
+    createOutgoingVisual('slide-fade');
+    expect(shadow.adoptedStyleSheets.at(-1)).toBe(shared);
+    expect(shared.cssRules).toHaveLength(count);
+  });
+
   it('allows an ancestor translation while retaining exact unscaled height', () => {
     normal.set(source, { transform: 'matrix(1, 0, 0, 1, 0, 6)' });
     createOutgoingVisual('theme');
@@ -199,6 +215,57 @@ describe('terminal closed disclosure paint omission', () => {
   beforeEach(() => {
     vi.stubGlobal('CSS', { supports: (property: string) =>
       property === 'content-visibility' || property.startsWith('selector(') });
+  });
+
+  it.each(['theme', 'navigation', 'shared-axis'])('never deep-clones or samples the folded body for %s', scope => {
+    const main = source.querySelector('main')!;
+    main.className = 'panel-shell__content';
+    const panel = document.createElement('div');
+    panel.className = 'panel-shell';
+    main.replaceWith(panel); panel.append(main);
+    main.scrollTop = 42.5;
+    details.open = false;
+    pseudo.set(details, { contentVisibility: 'hidden' });
+    first.innerHTML = '<input value="live"><canvas></canvas><span>Hidden effect</span>';
+    const field = first.querySelector('input')!;
+    Object.defineProperty(field, 'value', { get() { throw new Error('Read a folded draft'); } });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => { throw new Error('Read a folded bitmap'); });
+    class Effect {
+      readonly target = first.querySelector('span');
+      getKeyframes() { throw new Error('Read a folded animation'); }
+    }
+    vi.stubGlobal('KeyframeEffect', Effect);
+    Object.defineProperty(document, 'getAnimations', { configurable: true, value: () => [{ effect: new Effect() }] });
+    const original = Node.prototype.cloneNode;
+    const deepCopies: Node[] = [];
+    vi.spyOn(Node.prototype, 'cloneNode').mockImplementation(function (this: Node, deep?: boolean) {
+      if (deep) deepCopies.push(this);
+      return original.call(this, deep);
+    });
+
+    const bounds = DOMRect.fromRect({ width: 400, height: 640 });
+    const visual = scope === 'shared-axis'
+      ? createOutgoingSectionVisual(scope, main, bounds, bounds) : createOutgoingVisual(scope);
+    visual.mount();
+    expect(deepCopies.some(node => node.contains(first) || first.contains(node))).toBe(false);
+    expect(deepCopies).toContain(summary);
+    expect(computed.mock.calls.filter(([node, pseudo]) => node === details && pseudo === '::details-content')).toHaveLength(1);
+    expect(shadow.querySelector('details > section')!.childNodes).toHaveLength(0);
+    expect(shadow.querySelector('summary')).toHaveTextContent('Stages');
+    expect(shadow.querySelector('main')!.scrollTop).toBe(42.5);
+    expect(shadow.querySelector('a')).toHaveTextContent('Later reading');
+    expect(first.querySelector('input')).toBe(field);
+  });
+
+  it('shares live rectangles between layout bounds and a closing slot without losing its partially visible body', () => {
+    vi.stubGlobal('innerHeight', 640);
+    details.open = false;
+    const visual = createOutgoingVisual('navigation'); visual.mount();
+    expect(details.getBoundingClientRect).toHaveBeenCalledOnce();
+    expect(summary.getBoundingClientRect).toHaveBeenCalledOnce();
+    expect(computed.mock.calls.filter(([node, pseudo]) => node === details && pseudo === '::details-content')).toHaveLength(1);
+    expect(nativeRule().getPropertyValue('block-size')).toBe('830.890625px');
+    expect(shadow.querySelector('#moving section')).toHaveTextContent('First stage');
   });
 
   it('omits folded descendants before mount while preserving summary, body roots and the live draft', () => {

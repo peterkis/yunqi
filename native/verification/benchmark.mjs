@@ -61,7 +61,7 @@ if (process.argv[2] === '--reference-worker') {
   }
 
   function stats(samples) {
-    const sorted = [...samples].sort((a,b)=>a-b);
+    const sorted = samples.toSorted((a,b)=>a-b);
     const rank = p => sorted[Math.ceil(p * sorted.length)-1];
     return {count:samples.length, p50Ms:rank(0.50), p95Ms:rank(0.95), minMs:sorted[0], maxMs:sorted.at(-1), samplesMs:samples};
   }
@@ -91,7 +91,7 @@ if (process.argv[2] === '--reference-worker') {
   // Cold trials use fresh worker processes but keep the OS filesystem cache.
   // Do not perform hash, JSON parse, semantic comparisons or child shutdown inside timer.
   for(let i=0;i<30;i++){
-    for(const engine of (i%2? [...engines].reverse():engines)){
+    for(const engine of (i%2? engines.toReversed():engines)){
       const start=process.hrtime.bigint();
       const child=worker(engine);
       try {
@@ -108,7 +108,7 @@ if (process.argv[2] === '--reference-worker') {
   try {
     for(let round=-30;round<500;round++){
       for(const [i,key] of Object.keys(frames).entries()){
-        for(const engine of ((round+i)%2 ? [...engines].reverse():engines)){
+        for(const engine of ((round+i)%2 ? engines.toReversed():engines)){
           const start=process.hrtime.bigint();
           const line=await clients[engine].request(frames[key]);
           const duration=measure(start);

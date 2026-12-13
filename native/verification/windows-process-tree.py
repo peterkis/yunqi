@@ -150,5 +150,44 @@ def sample(root):
     return output
 
 
+def panel_windows(owner):
+    """Read the client size and activation of only the sampled sidebar."""
+    user = C.WinDLL("user32", use_last_error=True)
+    callback = C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+    user.EnumWindows.argtypes = [callback, W.LPARAM]
+    user.GetForegroundWindow.restype = W.HWND
+    user.GetWindowThreadProcessId.argtypes = [W.HWND, C.POINTER(W.DWORD)]
+    user.GetClassNameW.argtypes = [W.HWND, W.LPWSTR, C.c_int]
+    user.GetClientRect.argtypes = [W.HWND, C.POINTER(W.RECT)]
+    user.IsWindowVisible.argtypes = [W.HWND]
+    user.IsIconic.argtypes = [W.HWND]
+    windows = []
+
+    @callback
+    def visit(hwnd, _):
+        pid = W.DWORD()
+        user.GetWindowThreadProcessId(hwnd, C.byref(pid))
+        if pid.value == owner:
+            name = C.create_unicode_buffer(128)
+            user.GetClassNameW(hwnd, name, len(name))
+            rect = W.RECT()
+            if name.value == "Tauri Window" and user.GetClientRect(hwnd, C.byref(rect)):
+                windows.append({
+                    "width": rect.right - rect.left, "height": rect.bottom - rect.top,
+                    "active": hwnd == user.GetForegroundWindow(),
+                    "visible": bool(user.IsWindowVisible(hwnd)), "minimized": bool(user.IsIconic(hwnd)),
+                })
+        return True
+
+    if not user.EnumWindows(visit, 0):
+        raise C.WinError(C.get_last_error())
+    return windows
+
+
 if __name__ == "__main__":
-    print(json.dumps(sample(int(sys.argv[1]))))
+    root = int(sys.argv[1])
+    rows = sample(root)
+    if sys.argv[2:] == ["--windows"]:
+        print(json.dumps({"processes": rows, "windows": panel_windows(root)}))
+    else:
+        print(json.dumps(rows))

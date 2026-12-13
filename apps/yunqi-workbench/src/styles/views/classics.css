@@ -139,7 +139,3 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.birth-classics__readings { display: block; }
-.birth-classics__readings > * + * { margin-top: var(--space-3); }
-.birth-classics__readings > .classics-reading-notice { margin-top: 0; }
-.birth-reading-candidate { align-content: start; }

@@ -1,4 +1,5 @@
 /* Layout: docs/design/design-system/1-layout.md. All dimensions use design tokens. */
+.retained-session:not([hidden]) { display: contents; }
 [data-theme="dark"] .ds-panel-header__brand { background-image: url('/favicon-dark-outline.svg'); }
 
 .panel-shell:is([data-route="/yunqi/current"], [data-route="classics"], [data-route="annual"],

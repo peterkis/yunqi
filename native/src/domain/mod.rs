@@ -86,12 +86,31 @@ impl Annual {
     fn guest_qi(&self, i: usize) -> usize {
         (self.sitian() + 4 + i) % 6
     }
+    fn ganzhi(&self) -> String {
+        format!("{}{}", STEMS[self.stem], BRANCHES[self.branch])
+    }
+    fn guest_movement(&self, i: usize) -> Movement {
+        Movement::host(self.stem, (Movement::annual(self.stem).element + i) % 5)
+    }
+    fn annual_passages(&self) -> Vec<Value> {
+        let movement = Movement::annual(self.stem);
+        readings::annual(movement.name(), movement.state(), QI_NAMES[self.sitian()])
+    }
     fn step(&self, i: usize) -> Value {
         let host = HOST_QI[i];
         let guest = self.guest_qi(i);
-        json!({"index":i+1, "name":STEP_NAMES[i], "start":format_time(self.bounds[i]),
-            "end":format_time(self.bounds[i+1]), "startTerm":TERMS[i], "endTerm":TERMS[(i+1)%6],
-            "hostQi":QI_NAMES[host], "guestQi":QI_NAMES[guest],"relation":qi_relation(host,guest)})
+        // Move already-built DTOs into their parent. json! serializes nested Values again.
+        Value::from_iter([
+            ("index", (i + 1).into()),
+            ("name", STEP_NAMES[i].into()),
+            ("start", format_time(self.bounds[i])),
+            ("end", format_time(self.bounds[i + 1])),
+            ("startTerm", TERMS[i].into()),
+            ("endTerm", TERMS[(i + 1) % 6].into()),
+            ("hostQi", QI_NAMES[host].into()),
+            ("guestQi", QI_NAMES[guest].into()),
+            ("relation", qi_relation(host, guest)),
+        ])
     }
     fn dto(&self) -> Value {
         let year = self.year;
@@ -117,16 +136,30 @@ impl Annual {
             format!("三之气客气与司天同为{sitian}。"),
             format!("终之气客气与在泉同为{zaiquan}。"),
         ];
-        json!({"ruleVersion":RULE_VERSION,"year":year,"stemBranch":{"ganzhi":format!("{stem}{branch}"),"stem":stem,"branch":branch},
-            "interval":{"start":start,"end":end},"suiYun":movement.dto(),
-            "sixQi":{"sitian":sitian,"zaiquan":zaiquan,"steps":(0..6).map(|i|self.step(i)).collect::<Vec<_>>()},
-            "explanations":explanations})
+        let mut six_qi = json!({"sitian":sitian,"zaiquan":zaiquan});
+        six_qi["steps"] = Value::Array((0..6).map(|i| self.step(i)).collect());
+        Value::from_iter([
+            ("ruleVersion", RULE_VERSION.into()),
+            ("year", year.into()),
+            (
+                "stemBranch",
+                json!({"ganzhi":self.ganzhi(),"stem":stem,"branch":branch}),
+            ),
+            (
+                "interval",
+                Value::from_iter([("start", start), ("end", end)]),
+            ),
+            ("suiYun", movement.dto()),
+            ("sixQi", six_qi),
+            ("explanations", explanations.into()),
+        ])
     }
     fn facts_at(&self, time: YunQiCalendarTime, idx: usize) -> Value {
         let mut result = self.dto();
         result["input"] = format_time(time);
         result["currentStep"] = result["sixQi"]["steps"][idx].clone();
-        result["yearElapsedRatio"] = json!(year_elapsed_ratio(self.bounds[0], self.bounds[6], time));
+        result["yearElapsedRatio"] =
+            json!(year_elapsed_ratio(self.bounds[0], self.bounds[6], time));
         result["currentStepProgress"] = progress(self.bounds[idx], self.bounds[idx + 1], time);
         result
     }
@@ -140,7 +173,11 @@ impl Annual {
         Ok(bounds)
     }
 }
-fn year_elapsed_ratio(start: YunQiCalendarTime, end: YunQiCalendarTime, time: YunQiCalendarTime) -> f64 {
+fn year_elapsed_ratio(
+    start: YunQiCalendarTime,
+    end: YunQiCalendarTime,
+    time: YunQiCalendarTime,
+) -> f64 {
     let duration = i128::from(end.milliseconds_since(start));
     let elapsed = i128::from(time.milliseconds_since(start));
     let thousandths = (elapsed * 2_000 + duration) / (duration * 2);
@@ -181,36 +218,186 @@ fn movement_label(i: usize) -> String {
 }
 fn movement_dto(annual: &Annual, bounds: &[YunQiCalendarTime; 6], i: usize) -> Value {
     let host = Movement::host(annual.stem, i);
-    let annual_movement = Movement::annual(annual.stem);
-    let guest = Movement::host(annual.stem, (annual_movement.element + i) % 5);
-    json!({"index":i+1,"name":MOVEMENT_NAMES[i],"start":format_time(bounds[i]),"end":format_time(bounds[i+1]),
-        "startLabel":movement_label(i),"endLabel":movement_label(i+1),"host":host.dto(),"guest":guest.dto(),
-        "relation":movement_relation(host,guest),"boundaryMethod":"节气交节时刻加整日（教学口径，待专家确认）",
-        "explanation":"主运按木火土金水排列，客运从当年中运起排；太少采用《素问·六元正纪大论》所列五音次序。交运采用节气时刻加整日，不等同于古代每运七十三日五刻定长法。"})
+    let guest = annual.guest_movement(i);
+    Value::from_iter([
+        ("index", (i + 1).into()),
+        ("name", MOVEMENT_NAMES[i].into()),
+        ("start", format_time(bounds[i])),
+        ("end", format_time(bounds[i + 1])),
+        ("startLabel", movement_label(i).into()),
+        ("endLabel", movement_label(i + 1).into()),
+        ("host", host.dto()),
+        ("guest", guest.dto()),
+        ("relation", movement_relation(host, guest)),
+        ("boundaryMethod", "节气交节时刻加整日（教学口径，待专家确认）".into()),
+        ("explanation", "主运按木火土金水排列，客运从当年中运起排；太少采用《素问·六元正纪大论》所列五音次序。交运采用节气时刻加整日，不等同于古代每运七十三日五刻定长法。".into()),
+    ])
+}
+
+/// One request can use the same validated year for several times without rendering a lesson.
+pub(crate) struct LearningYear {
+    annual: Annual,
+    movement_bounds: [YunQiCalendarTime; 6],
+}
+
+impl LearningYear {
+    pub(crate) fn at(time: YunQiCalendarTime) -> Result<Self, String> {
+        let annual = Annual::at(time, "请求时点超出支持范围", "请求时点无效")?;
+        let movement_bounds = annual.movement_bounds()?;
+        Ok(Self {
+            annual,
+            movement_bounds,
+        })
+    }
+
+    pub(crate) fn contains(&self, time: YunQiCalendarTime) -> bool {
+        self.annual.bounds[0] <= time && time < self.annual.bounds[6]
+    }
+
+    pub(crate) fn start(&self) -> YunQiCalendarTime {
+        self.annual.bounds[0]
+    }
+
+    pub(crate) fn qi_starts(&self) -> impl Iterator<Item = (&'static str, YunQiCalendarTime)> + '_ {
+        STEP_NAMES
+            .into_iter()
+            .zip(self.annual.bounds.iter().copied())
+    }
+
+    pub(crate) fn movement_starts(
+        &self,
+    ) -> impl Iterator<Item = (&'static str, YunQiCalendarTime)> + '_ {
+        MOVEMENT_NAMES
+            .into_iter()
+            .zip(self.movement_bounds.iter().copied())
+    }
+
+    pub(crate) fn label(&self) -> String {
+        let movement = Movement::annual(self.annual.stem);
+        format!(
+            "{}年 · {}运{}",
+            self.annual.ganzhi(),
+            movement.name(),
+            movement.state()
+        )
+    }
+
+    fn annual_comparisons(&self, current: &Self) -> Vec<Value> {
+        let birth = &self.annual;
+        let now = &current.annual;
+        let qi = |index: usize| ELEMENTS[QI_ELEMENTS[index]];
+        vec![
+            compare_elements(
+                "中运对照",
+                Movement::annual(birth.stem).name(),
+                Movement::annual(now.stem).name(),
+            ),
+            compare_elements("司天对照", qi(birth.sitian()), qi(now.sitian())),
+            compare_elements("在泉对照", qi(birth.guest_qi(5)), qi(now.guest_qi(5))),
+        ]
+    }
+
+    pub(crate) fn annual_candidate(
+        &self,
+        current: &Self,
+        label: &str,
+        from: YunQiCalendarTime,
+        until: YunQiCalendarTime,
+    ) -> Value {
+        let year = &self.annual;
+        Value::from_iter([
+            ("label", label.into()),
+            ("from", format_time(from)),
+            ("until", format_time(until)),
+            ("year", year.year.into()),
+            ("ganzhi", year.ganzhi().into()),
+            ("suiYun", Movement::annual(year.stem).dto()),
+            ("sitian", QI_NAMES[year.sitian()].into()),
+            ("zaiquan", QI_NAMES[year.guest_qi(5)].into()),
+            ("annualPassages", Value::Array(year.annual_passages())),
+            (
+                "comparisons",
+                Value::Array(self.annual_comparisons(current)),
+            ),
+        ])
+    }
+
+    pub(crate) fn stage(&self, time: YunQiCalendarTime) -> Result<LearningStage<'_>, String> {
+        Ok(LearningStage {
+            year: self,
+            time,
+            qi: stage_at(&self.annual.bounds, time)?,
+            movement: stage_at(&self.movement_bounds, time)?,
+        })
+    }
+}
+
+pub(crate) struct LearningStage<'a> {
+    year: &'a LearningYear,
+    time: YunQiCalendarTime,
+    qi: usize,
+    movement: usize,
+}
+
+impl LearningStage<'_> {
+    pub(crate) fn comparisons(&self, current: &Self) -> Vec<Value> {
+        let birth = &self.year.annual;
+        let now = &current.year.annual;
+        let mut comparisons = self.year.annual_comparisons(current.year);
+        comparisons.push(compare_elements(
+            "客运对照",
+            birth.guest_movement(self.movement).name(),
+            now.guest_movement(current.movement).name(),
+        ));
+        comparisons.push(compare_elements(
+            "客气对照",
+            ELEMENTS[QI_ELEMENTS[birth.guest_qi(self.qi)]],
+            ELEMENTS[QI_ELEMENTS[now.guest_qi(current.qi)]],
+        ));
+        comparisons
+    }
+
+    pub(crate) fn dto(&self) -> Value {
+        let annual = &self.year.annual;
+        let bounds = &self.year.movement_bounds;
+        let movements: Vec<_> = (0..5).map(|i| movement_dto(annual, bounds, i)).collect();
+        let yun = Movement::annual(annual.stem);
+        let sitian = annual.sitian();
+        let notes = [
+            "传统理论学习提示，须结合实际气候、症状及医师辨识；不作个人疾病预测。",
+            "五步运采用节气交节后整日偏移的教学口径：春分后13日、芒种后10日、处暑后7日、立冬后4日。不是古代定长计刻法，交界判断待专家确认。",
+            "经典摘录数据版本：YQ-CLASSICAL-READING-1.1.0。病候是原文内容，工程释义另列；摘录已核对电子文本，疑字待校勘，尚待专家审校。",
+        ];
+        Value::from_iter([
+            ("ruleVersion", LEARNING_RULE_VERSION.into()),
+            ("facts", annual.facts_at(self.time, self.qi)),
+            (
+                "annualRelation",
+                relations::annual(yun.element, QI_ELEMENTS[sitian]),
+            ),
+            (
+                "currentQi",
+                relations::current_qi(self.qi, HOST_QI[self.qi], annual.guest_qi(self.qi)),
+            ),
+            ("currentMovement", movements[self.movement].clone()),
+            (
+                "currentMovementProgress",
+                progress(bounds[self.movement], bounds[self.movement + 1], self.time),
+            ),
+            ("movements", Value::Array(movements)),
+            ("annualPassages", Value::Array(annual.annual_passages())),
+            (
+                "currentPassages",
+                Value::Array(readings::for_stage(QI_NAMES[sitian], self.qi + 1)),
+            ),
+            ("notes", notes.into()),
+        ])
+    }
 }
 
 pub fn learning(time: YunQiCalendarTime) -> Result<Value, String> {
-    let annual = Annual::at(time, "请求时点超出支持范围", "请求时点无效")?;
-    let qi_index = stage_at(&annual.bounds, time)?;
-    let bounds = annual.movement_bounds()?;
-    let move_index = stage_at(&bounds, time)?;
-    let movements: Vec<_> = (0..5).map(|i| movement_dto(&annual, &bounds, i)).collect();
-    let yun = Movement::annual(annual.stem);
-    let sitian = annual.sitian();
-    let (annual_passages, current_passages) =
-        readings::for_stage(yun.name(), yun.state(), QI_NAMES[sitian], qi_index + 1);
-    Ok(
-        json!({"ruleVersion":LEARNING_RULE_VERSION,"facts":annual.facts_at(time,qi_index),
-        "annualRelation":relations::annual(yun.element,QI_ELEMENTS[sitian]),
-        "currentQi":relations::current_qi(qi_index,HOST_QI[qi_index],annual.guest_qi(qi_index)),
-        "currentMovement":movements[move_index],"currentMovementProgress":progress(bounds[move_index],bounds[move_index+1],time),
-        "movements":movements,"annualPassages":annual_passages,"currentPassages":current_passages,
-        "notes":[
-            "传统理论学习提示，须结合实际气候、症状及医师辨识；不作个人疾病预测。",
-            "五步运采用节气交节后整日偏移的教学口径：春分后13日、芒种后10日、处暑后7日、立冬后4日。不是古代定长计刻法，交界判断待专家确认。",
-            "经典摘录数据版本：YQ-CLASSICAL-READING-1.1.0。病候是原文内容，工程释义另列；摘录已核对电子文本，疑字待校勘，尚待专家审校。"
-        ]}),
-    )
+    Ok(LearningYear::at(time)?.stage(time)?.dto())
 }
+
 #[cfg(test)]
 mod tests;

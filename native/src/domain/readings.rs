@@ -45,21 +45,24 @@ impl Passage {
 
 include!("reading_data.rs");
 
-pub(super) fn for_stage(
-    element: &str,
-    state: &str,
-    sitian: &str,
-    period: usize,
-) -> (Vec<Value>, Vec<Value>) {
+pub(super) fn annual(element: &str, state: &str, sitian: &str) -> Vec<Value> {
     let mut annual = Vec::with_capacity(2);
-    let mut current = Vec::with_capacity(1);
     for p in &PASSAGES {
         match &p.selector {
             Selector::AnnualMovement(e, s) if *e == element && *s == state => annual.push(p.dto()),
             Selector::AnnualQi(q) if *q == sitian => annual.push(p.dto()),
-            Selector::Period(q, i) if *q == sitian && *i == period => current.push(p.dto()),
             _ => {}
         }
     }
-    (annual, current)
+    annual
+}
+
+pub(super) fn for_stage(sitian: &str, period: usize) -> Vec<Value> {
+    let mut current = Vec::with_capacity(1);
+    for p in &PASSAGES {
+        if matches!(p.selector, Selector::Period(q, i) if q == sitian && i == period) {
+            current.push(p.dto());
+        }
+    }
+    current
 }

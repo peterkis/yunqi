@@ -29,6 +29,8 @@
 
 ## 浏览器与资源
 
+按[动效分层验收](../motion-acceptance.md)执行。1×、2×、4× 浏览器流程和 1× 真机 60 FPS 预算必过。6× 单列重点验证，10×、20× 仅在独立诊断运行，院内终端完成最终验收。
+
 使用[浏览器验收说明](../../tests/browser/README.md)和仓库runner，成功路径连接真实Service与adapter。
 构建和浏览器启动按依赖串行，避免共享dist/依赖预打包在验收时被另一构建改写。
 先完成构建；`pnpm exec playwright test`只适用于产物已经更新的情况。

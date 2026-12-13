@@ -38,6 +38,10 @@ test('ordinary tab navigation also keeps newly available fixed actions outside t
   await page.getByRole('link', { name: '先天对照', exact: true }).click();
   const action = page.getByRole('button', { name: '开始体质测评', exact: true });
   await expect(action).toBeVisible();
+  const dock = page.locator('.panel-back-to-top');
+  await expect(dock).not.toHaveAttribute('data-visible', '');
+  expect(await dock.evaluate(node => getComputedStyle(node).visibility),
+    'A route change removes the live return button before the action is painted').toBe('hidden');
   const bounds = await action.boundingBox();
   if (motionMode === 'full') {
     await page.waitForFunction(() => window.heldActionReturn.length >= 2);

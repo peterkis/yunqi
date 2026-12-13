@@ -9,6 +9,11 @@ clinical validation, production hosting readiness, or a complete WCAG audit.
 
 ## Run
 
+The [motion acceptance guide](../../docs/motion-acceptance.md) defines the
+required 1×, 2× and 4× CPU workflows and the separate 1× Windows frame gate.
+The 6× observation and 10× / 20× stress diagnostics use a separate Playwright
+configuration. The default browser matrix never selects those projects.
+
 Use Node.js 22.12 or newer and the repository's pnpm version.
 
 ```text

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link, useLocation, useMatch, useNavigate, useNavigationType } from 'react-router-dom';
+import { usePanelVisits } from '../../../../app/panel-visit-history';
 import { Button } from '../../../../components/design/Button';
 import { InlineText } from '../../../../components/design/InlineText';
 import type { ConstitutionSessionProgress } from '../../../constitution/components/ConstitutionForm';
@@ -15,6 +16,7 @@ import { useSessionVisible } from '../../../../components/layout/SessionVisibili
 import { YunQiTimeDisplay } from '../../../../components/time/YunQiTimeDisplay';
 import { YunQiTimeDetails } from '../../../../components/time/YunQiTimeDetails';
 import type { useBirthComparison } from '../hooks/useBirthComparison';
+import type { BirthPageViewModel } from '../presentation/map-birth-view';
 import { RelationReadingSummary } from '../../components/RelationReadingSummary';
 import { BirthRelationOverview } from './BirthRelationOverview';
 import { BirthComparisonTable } from './BirthComparisonTable';
@@ -26,6 +28,22 @@ interface BirthReadingVisit {
   readonly opener?: WeakRef<HTMLAnchorElement>;
   readonly position?: BirthReadingPosition;
 }
+
+// The submitted snapshot stays fixed while the reader navigates, edits a
+// draft or answers questions. A successful replacement supplies a new model.
+const BirthCalculationDetails = memo(function BirthCalculationDetails({ result }: { readonly result: BirthPageViewModel }) {
+  return <details className="birth-technical">
+    <summary>计算说明与版本</summary>
+    <h3 className="birth-label">当下快照</h3>
+    <YunQiTimeDetails entries={result.calculationTimes} />
+    {result.candidates.map((candidate) => <section key={candidate.label} aria-label={`${candidate.label}精确时刻`}>
+      <h3 className="birth-label">{candidate.label}</h3>
+      <YunQiTimeDetails entries={candidate.calculationTimes} />
+    </section>)}
+    <p className="birth-note num"><InlineText>{`${result.comparison.current.facts.contractId} · ${result.comparison.current.facts.ruleVersion} · ${result.comparison.current.ruleVersion}`}</InlineText></p>
+    {result.comparison.current.notes.map((note) => <p className="birth-note" key={note}>{note}</p>)}
+  </details>;
+});
 
 export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDiscardAssessment }: {
   readonly comparison: ReturnType<typeof useBirthComparison>;
@@ -54,7 +72,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
   const pendingReadingVisit = useRef<BirthReadingVisit | undefined>(undefined);
   // History keys identify UI visits only. Selections stay in this birth
   // session's memory and are discarded with its response, never serialized.
-  const readingVisits = useRef(new Map<string, BirthReadingVisit>());
+  const readingVisits = usePanelVisits<BirthReadingVisit>();
   const [readingVersion, setReadingVersion] = useState(0);
   // Only the explicit opening click can seed a new PUSH. A missing POP entry
   // belongs to an invalidated session and starts with the default reading scope.
@@ -279,17 +297,7 @@ export function BirthComparisonPage({ comparison, onAssess, linkedProgress, onDi
               </div>)}
               <p className="birth-notice">{BIRTH_NOTICE}</p>
             </section>
-            <details className="birth-technical">
-              <summary>计算说明与版本</summary>
-              <h3 className="birth-label">当下快照</h3>
-              <YunQiTimeDetails entries={result.calculationTimes} />
-              {result.candidates.map((candidate) => <section key={candidate.label} aria-label={`${candidate.label}精确时刻`}>
-                <h3 className="birth-label">{candidate.label}</h3>
-                <YunQiTimeDetails entries={candidate.calculationTimes} />
-              </section>)}
-              <p className="birth-note num"><InlineText>{`${result.comparison.current.facts.contractId} · ${result.comparison.current.facts.ruleVersion} · ${result.comparison.current.ruleVersion}`}</InlineText></p>
-              {result.comparison.current.notes.map((note) => <p className="birth-note" key={note}>{note}</p>)}
-            </details>
+            <BirthCalculationDetails result={result} />
           </section>
         ) : null}
       </div>

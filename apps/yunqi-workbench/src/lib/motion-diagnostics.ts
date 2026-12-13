@@ -138,7 +138,8 @@ export function evaluateInFlightSample(sample: InFlightFrameSample): FrameProbeO
   const slowRaf = validRaf
     .filter((interval) => interval > SLOW_FRAME_THRESHOLD_MS)
     .sort((left, right) => right - left);
-  const sortedLoaf = [...validLoaf].sort((left, right) => right - left);
+  // map/filter above already created an independent dense list.
+  const sortedLoaf = validLoaf.sort((left, right) => right - left);
 
   const mergedSlow: number[] = [];
   const slowPairs = Math.max(slowRaf.length, sortedLoaf.length);

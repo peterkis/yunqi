@@ -108,6 +108,15 @@ async function expectProgress(page, data) {
     expect(actual.x).toBeCloseTo(120 + radius * Math.cos(angle), 4);
     expect(actual.y).toBeCloseTo(120 + radius * Math.sin(angle), 4);
     expect(actual.rotatingAncestor, 'Business progress is outside the 120s decorative orbit').toBe(false);
+    if (await dot.isVisible()) {
+      const offset = await dot.evaluate(marker => {
+        const point = marker.getBoundingClientRect();
+        const pulse = marker.parentElement.querySelector('.fusion-progress-pulse').getBoundingClientRect();
+        return Math.hypot(point.x + point.width / 2 - pulse.x - pulse.width / 2,
+          point.y + point.height / 2 - pulse.y - pulse.height / 2);
+      });
+      expect(offset, 'The decorative pulse remains centered on the stationary progress dot').toBeLessThan(0.5);
+    }
     await expect(page.locator('.fusion-orbit-canvas g[data-kind="' + kind + '"] .fusion-progress-arc')).toHaveCount(ratio === 0 ? 0 : 1);
   }
 }
@@ -157,6 +166,54 @@ test('golden fusion uses the fixed balanced strength and real progress in both t
     await waitForAnimations(page);
     expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()).violations).toEqual([]);
     if (motionMode === 'off') await capture(page, testInfo, `fusion-${theme}`);
+  }
+});
+
+test('only annual decoration pauses outside the reader and the same loops resume on return', async ({ page, motionMode }, testInfo) => {
+  await loadAtmosphere(page);
+  const reader = page.getByRole('main');
+  const card = page.locator('.current-overview__annual');
+  const full = motionMode === 'full';
+  await expect(card).toBeInViewport();
+  const initial = await expectFusionLoops(page);
+  if (full) expect(initial.loops.filter(loop => loop.playState === 'running')).toHaveLength(8);
+  const animations = await card.evaluateHandle(node => node.getAnimations({ subtree: true })
+    .filter(a => a.effect?.target?.matches('.fusion-loop')));
+  try {
+    await page.locator('.current-all-stages > summary').click();
+    await waitForAnimations(page);
+    await reader.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    await expect(card).not.toBeInViewport();
+    await expect(currentRoot(page)).toHaveAttribute('data-fusion-awake', 'true');
+    await expect(currentRoot(page)).toHaveAttribute('data-fusion-running', String(full));
+    if (motionMode === 'off') {
+      // "animation: none" also resets play-state to its initial value. Verify
+      // that off removes the effect itself, including any actual CSSAnimation.
+      expect(await card.evaluate(node => Array.from(node.querySelectorAll('.fusion-loop'),
+        loop => getComputedStyle(loop).animationName))).toEqual(Array(8).fill('none'));
+      expect(await card.evaluate(node => node.getAnimations({ subtree: true })
+        .filter(a => a.effect?.target?.matches('.fusion-loop')).length)).toBe(0);
+    } else {
+      await expect.poll(() => card.evaluate(node => Array.from(node.querySelectorAll('.fusion-loop'),
+        loop => getComputedStyle(loop).animationPlayState))).toEqual(Array(8).fill('paused'));
+    }
+    await expectFusionLoops(page, testInfo, 'annual-outside-reader');
+    if (full) {
+      const frozen = await animations.evaluate(async loops => {
+        await Promise.all(loops.map(loop => loop.ready));
+        const times = loops.map(loop => loop.currentTime);
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return loops.filter((loop, index) => loop.playState === 'paused' && loop.currentTime === times[index]).length;
+      });
+      expect(frozen).toBe(8);
+    }
+    await reader.evaluate(node => { node.scrollTop = 0; });
+    await expect(card).toBeInViewport();
+    if (full) await expect.poll(() => animations.evaluate(loops =>
+      loops.filter(loop => loop.playState === 'running' && loop.effect.target.isConnected).length)).toBe(8);
+    await expectFusionLoops(page, testInfo, 'annual-inside-reader');
+  } finally {
+    await animations.dispose();
   }
 });
 

@@ -248,6 +248,9 @@ describe('bounded outgoing layout', () => {
     hidden.innerHTML = '<div>Unvisited draft</div>'; surface.querySelector('main')!.append(hidden);
     const details = document.createElement('details'); details.innerHTML = '<summary>Closed</summary><div>Folded body</div>';
     surface.querySelector('#stack')!.append(details);
+    const computed = getComputedStyle;
+    vi.stubGlobal('getComputedStyle', (node: Element, pseudo?: string | null) =>
+      node === details && pseudo === '::details-content' ? { contentVisibility: 'hidden' } : computed(node, pseudo));
     vi.spyOn(hidden.firstElementChild!, 'getBoundingClientRect').mockImplementation(() => { throw Error('Hidden state measured'); });
     vi.spyOn(details.lastElementChild!, 'getBoundingClientRect').mockImplementation(() => { throw Error('Folded body measured'); });
     expect(() => { const visual = createOutgoingVisual('theme'); visual.mount(); }).not.toThrow();

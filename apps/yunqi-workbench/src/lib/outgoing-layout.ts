@@ -1,4 +1,4 @@
-import { createUnscaledCoordinateCheck } from './outgoing-geometry';
+import type { OutgoingGeometry } from './outgoing-geometry';
 
 // Bound layout in a paint-only copy while preserving the original flow sizes.
 // The live tree is read only; hidden sessions and folded bodies are never walked.
@@ -24,27 +24,15 @@ function isSingleLineLeafBranch(node: HTMLElement, rect: DOMRect, style: CSSStyl
   return Math.ceil(rect.height) <= Math.ceil(lineHeight + insets);
 }
 
-export function boundOutgoingLayout(source: HTMLElement, mirrorFor: (node: Element) => HTMLElement,
-  frozenTargets: readonly Element[]): ReadonlySet<Element> {
+export function boundOutgoingLayout(source: HTMLElement, mirrorFor: (node: HTMLElement) => HTMLElement | undefined,
+  frozenTargets: readonly Element[], geometry: OutgoingGeometry): ReadonlySet<Element> {
   const skipped = new Set<Element>();
   const preserved = new Set<Element>();
   if (typeof CSS === 'undefined' || !CSS.supports?.('content-visibility', 'hidden')) return skipped;
   const width = window.innerWidth;
   const height = window.innerHeight;
-  const bounds = new Map<Element, DOMRect>();
-  const styles = new Map<Element, CSSStyleDeclaration>();
   const visited = new Set<Element>();
-  const rectFor = (node: Element) => {
-    let rect = bounds.get(node);
-    if (!rect) { rect = node.getBoundingClientRect(); bounds.set(node, rect); }
-    return rect;
-  };
-  const styleFor = (node: Element) => {
-    let style = styles.get(node);
-    if (!style) { style = getComputedStyle(node); styles.set(node, style); }
-    return style;
-  };
-  const hasUnscaledCoordinates = createUnscaledCoordinateCheck(styleFor);
+  const { rectFor, styleFor, hasUnscaledCoordinates } = geometry;
   const intersects = (rect: DOMRect) => rect.width > 0 && rect.height > 0 &&
     rect.bottom >= -PAINT_GUARD && rect.top <= height + PAINT_GUARD &&
     rect.right >= -PAINT_GUARD && rect.left <= width + PAINT_GUARD;
@@ -80,6 +68,7 @@ export function boundOutgoingLayout(source: HTMLElement, mirrorFor: (node: Eleme
             .every(property => !parseFloat(style[property as keyof CSSStyleDeclaration] as string));
         if (isolated && exactBox && hasUnscaledCoordinates(node) && !hasVisibleDescendant(node)) {
           const mirror = mirrorFor(node);
+          if (!mirror) return;
           for (const axis of ['width', 'height'] as const) {
             // CSSOM dimensions are rounded strings; writing them back can lose
             // a layout unit. Unscaled border rectangles retain the exact size.

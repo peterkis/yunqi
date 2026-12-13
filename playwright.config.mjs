@@ -23,6 +23,15 @@ const visualProject = (name, width, height, theme = 'light', testMatch = '**/wor
   use: { viewport: { width, height }, acceptanceTheme: theme, motionMode: 'off' },
 });
 
+export function motionCpuProject(rate, tier) {
+  return {
+    name: `motion-cpu-${rate}x`,
+    testMatch: '**/motion-cpu.spec.mjs',
+    metadata: { cpuRate: rate, motionTier: tier },
+    use: { motionMode: 'full', inFlightProbe: true, motionPreference: 'auto' },
+  };
+}
+
 export default defineConfig({
   testDir: './tests/browser',
   globalSetup: './tests/browser/global-setup.mjs',
@@ -55,6 +64,7 @@ export default defineConfig({
     actionTimeout: 10_000,
   },
   projects: [
+    ...[1, 2, 4].map(rate => motionCpuProject(rate, 'required')),
     { name: 'flows-chromium', testMatch: '**/*.flows.spec.mjs', use: { motionMode: 'full' } },
     { name: 'flows-reduced-chromium', testMatch: '**/*.flows.spec.mjs', use: { motionMode: 'reduced' } },
     { name: 'flows-off-chromium', testMatch: '**/*.flows.spec.mjs', use: { motionMode: 'off' } },

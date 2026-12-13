@@ -1,5 +1,18 @@
-/** Border rectangles retain used sizes only when coordinates are not scaled. */
-export function createUnscaledCoordinateCheck(styleFor: (node: Element) => CSSStyleDeclaration) {
+/** One live read per box/style during a capture. Nothing is reused across route commits. */
+export function createOutgoingGeometry() {
+  const bounds = new Map<Element, DOMRect>();
+  const styles = new Map<Element, CSSStyleDeclaration>();
+  const rectFor = (node: Element) => {
+    let rect = bounds.get(node);
+    if (!rect) { rect = node.getBoundingClientRect(); bounds.set(node, rect); }
+    return rect;
+  };
+  const styleFor = (node: Element) => {
+    let style = styles.get(node);
+    if (!style) { style = getComputedStyle(node); styles.set(node, style); }
+    return style;
+  };
+  // Border rectangles retain used sizes only when coordinates are not scaled.
   const unscaled = new Map<Element, boolean>();
   function hasUnscaledCoordinates(node: Element): boolean {
     const cached = unscaled.get(node);
@@ -16,5 +29,7 @@ export function createUnscaledCoordinateCheck(styleFor: (node: Element) => CSSSt
     unscaled.set(node, result);
     return result;
   }
-  return hasUnscaledCoordinates;
+  return { rectFor, styleFor, hasUnscaledCoordinates };
 }
+
+export type OutgoingGeometry = ReturnType<typeof createOutgoingGeometry>;

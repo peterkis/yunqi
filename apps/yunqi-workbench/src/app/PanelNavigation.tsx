@@ -5,6 +5,7 @@ import { restoreScrollTabs } from '../lib/scroll-tabs';
 import { skipActiveOutgoingViewTransition } from '../lib/outgoing-view-transition';
 import { useMotionInFlightObserver, useMotionLevel } from '../providers/MotionProvider';
 import { transitionPanelRoute, updateWithViewTransition } from './navigation-transition';
+import { usePanelVisits } from './panel-visit-history';
 import { stopSharedAxisTransition } from './shared-axis-transition';
 import { getPanelRoute, navigationItems } from './routes';
 
@@ -16,8 +17,13 @@ interface FocusEntry {
 }
 
 interface Visit {
+  readonly key: string;
   readonly pathname: string;
-  readonly parentKey?: string;
+  readonly parent?: Visit;
+  snapshot: ReadingSnapshot;
+}
+
+interface ReadingSnapshot {
   readonly scrollTop: number;
   readonly tabsHidden?: boolean;
   readonly footerHidden?: boolean;
@@ -28,8 +34,15 @@ interface Visit {
 
 interface Arrival {
   readonly pathname: string;
-  readonly parentKey?: string;
-  readonly restore?: Visit;
+  readonly parent?: Visit;
+  readonly restore?: ReadingSnapshot;
+}
+
+// A surviving forward entry can still need its original parent after the
+// browser has replaced or evicted the parent's own history entry.
+function ancestor(visit: Visit | undefined, pathname: string): Visit | undefined {
+  while (visit && visit.pathname !== pathname) visit = visit.parent;
+  return visit;
 }
 
 const focusable = 'a[href], button, input, select, textarea, summary, [tabindex]';
@@ -85,13 +98,13 @@ function shellTop(main: HTMLElement) {
   return (main.closest('.panel-shell') ?? main).getBoundingClientRect().top;
 }
 
-function readingAnchor(main: HTMLElement, content: HTMLElement): Visit['anchor'] {
+function readingAnchor(main: HTMLElement, content: HTMLElement): ReadingSnapshot['anchor'] {
   const viewport = main.getBoundingClientRect();
   const shell = shellTop(main);
   const coveredTop = Number.parseFloat(getComputedStyle(main).scrollPaddingBlockStart) || 0;
   const readingTop = viewport.top + coveredTop;
   let nearest = Infinity;
-  let anchor: Visit['anchor'];
+  let anchor: ReadingSnapshot['anchor'];
   for (const element of content.querySelectorAll<HTMLElement>('h2, h3, h4, summary, blockquote, [role="radio"]')) {
     if (!visible(element)) continue;
     const bounds = element.getBoundingClientRect();
@@ -115,22 +128,14 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
   const action = useNavigationType();
   const level = useMotionLevel();
   const observeInFlight = useMotionInFlightObserver();
-  const visits = useRef(new Map<string, Visit>());
-  const segments = useRef(new Map<string, Visit>());
+  const visits = usePanelVisits<Visit>();
+  const segments = useRef(new Map<string, ReadingSnapshot>());
   const lastFocus = useRef<WeakRef<HTMLElement> | undefined>(undefined);
   const request = useRef(0);
   const previous = useRef(location);
+  const currentVisit = useRef<Visit>({ key: location.key, pathname: location.pathname, snapshot: { scrollTop: 0 } });
   const arrival = useRef<Arrival | undefined>(undefined);
   useLayoutEffect(() => stopSharedAxisTransition, [level]);
-
-  function ancestor(key: string | undefined, pathname: string): [string, Visit] | undefined {
-    while (key !== undefined) {
-      const visit = visits.current.get(key);
-      if (!visit) break;
-      if (visit.pathname === pathname) return [key, visit];
-      key = visit.parentKey;
-    }
-  }
 
   const recordVisit = useCallback(() => {
     const location = previous.current;
@@ -142,8 +147,7 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
     // Snapshot the reader while its scroll clearance still contributes to layout.
     main?.dispatchEvent(new Event(PANEL_BEFORE_LEAVE_EVENT));
     const scrollTop = main?.scrollTop ?? 0;
-    const visit: Visit = {
-      pathname: location.pathname, parentKey: visits.current.get(location.key)?.parentKey,
+    const snapshot: ReadingSnapshot = {
       scrollTop,
       tabsHidden: main?.parentElement?.hasAttribute('data-tabs-hidden'),
       footerHidden: main?.parentElement?.hasAttribute('data-footer-hidden'),
@@ -151,8 +155,8 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
       focus: main ? rememberFocus(main, lastFocus.current?.deref()) : undefined,
       session: session ? new WeakRef(session) : undefined,
     };
-    visits.current.set(location.key, visit);
-    if (from.kind === 'segment') segments.current.set(from.id, visit);
+    currentVisit.current.snapshot = snapshot;
+    if (from.kind === 'segment') segments.current.set(from.id, snapshot);
   }, []);
 
   const navigator = useMemo<typeof navigation.navigator>(() => {
@@ -170,9 +174,9 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
       }
       recordVisit();
       const returning = from.kind === 'drilldown' && pathname === from.backTo;
-      const origin = returning ? ancestor(visits.current.get(location.key)?.parentKey, pathname) : undefined;
-      const parent = target.kind === 'drilldown' ? ancestor(location.key, target.backTo) : undefined;
-      arrival.current = { pathname, parentKey: parent?.[0], restore: origin?.[1] ??
+      const origin = returning ? ancestor(currentVisit.current.parent, pathname) : undefined;
+      const parent = target.kind === 'drilldown' ? ancestor(currentVisit.current, target.backTo) : undefined;
+      arrival.current = { pathname, parent, restore: origin?.snapshot ??
         (from.kind === 'segment' && target.kind === 'segment' ? segments.current.get(target.id) : undefined) };
 
       const fromIndex = navigationItems.findIndex(item => item.to === from.id);
@@ -208,18 +212,19 @@ export function PanelNavigation({ children }: { readonly children: ReactNode }) 
     const target = getPanelRoute(location.pathname, location.state);
     const pending = arrival.current?.pathname === location.pathname ? arrival.current : undefined;
     const returningFromBirthReader = from.id === 'birth-classics' && target.id === '/yunqi/birth' &&
-      (action !== 'POP' || visits.current.get(previous.current.key)?.parentKey === location.key);
+      (action !== 'POP' || currentVisit.current.parent?.key === location.key);
     // Native history back uses the original location key, so it shares the
     // same in-memory restoration record as the explicit return action.
-    const historyVisit = action === 'POP' ? visits.current.get(location.key) : undefined;
+    const existing = visits.current.get(location.key);
     const restore = pending?.restore ?? (from.kind === 'drilldown' && location.pathname === from.backTo
-      ? visits.current.get(location.key) : from.kind === 'segment' && target.kind === 'segment'
-        ? historyVisit ?? segments.current.get(target.id) : undefined);
-    if (!visits.current.has(location.key)) visits.current.set(location.key, {
-      pathname: location.pathname, parentKey: pending?.parentKey ??
-        (from.id === target.id ? visits.current.get(previous.current.key)?.parentKey : undefined),
-      scrollTop: 0,
-    });
+      ? existing?.snapshot : from.kind === 'segment' && target.kind === 'segment'
+        ? (action === 'POP' ? existing?.snapshot : undefined) ?? segments.current.get(target.id) : undefined);
+    currentVisit.current = existing ?? {
+      key: location.key, pathname: location.pathname,
+      parent: pending?.parent ?? (from.id === target.id ? currentVisit.current.parent : undefined),
+      snapshot: { scrollTop: 0 },
+    };
+    if (!existing) visits.current.set(location.key, currentVisit.current);
     if (previous.current.key !== location.key) {
       if (action === 'POP') ++request.current;
       // Every committed visit ends prior playback, including an asynchronous

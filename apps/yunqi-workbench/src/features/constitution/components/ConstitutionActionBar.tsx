@@ -22,12 +22,14 @@ export function ConstitutionActionBar({ confirming, onRequest, onCancel, onDestr
   const visible = useSessionVisible();
   const expanded = useContext(PanelExpanded);
   const motion = useMotionLevel();
-  const morph = motion === 'full' && typeof requestAnimationFrame === 'function' && typeof cancelAnimationFrame === 'function';
+  const morph = motion === 'full' && typeof ResizeObserver === 'function'
+    && typeof requestAnimationFrame === 'function' && typeof cancelAnimationFrame === 'function';
   const bar = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   const restoreTriggerFocus = useRef(false);
+  const applyGeometry = useRef<(() => void) | undefined>(undefined);
   const spring = useRef<SpringAxis>({ value: Number(confirming), velocity: 0 });
   const cancelAndReturnFocus = useCallback(() => {
     restoreTriggerFocus.current = true;
@@ -47,42 +49,55 @@ export function ConstitutionActionBar({ confirming, onRequest, onCancel, onDestr
     const confirmButton = confirm.current;
     if (!morph || !visible || !expanded || !row || !button || !confirmButton) return;
 
-    const measure = () => {
-      const rowWidth = row.offsetWidth;
-      const triggerWidth = button.offsetWidth;
-      const triggerHeight = button.offsetHeight;
-      const confirmWidth = confirmButton.offsetWidth;
-      const confirmHeight = confirmButton.offsetHeight;
-      if (!rowWidth || !triggerWidth || !triggerHeight || !confirmWidth || !confirmHeight) return;
+    // Deliveries can contain just the row (resize) or just a button (font swap).
+    // Keep layout reads out of the question commit and defer style writes until use.
+    const boxes = new Map<Element, ResizeObserverSize>();
+    const observer = new ResizeObserver(entries => {
+      for (const entry of entries) {
+        const box = entry.borderBoxSize?.[0];
+        if (box) boxes.set(entry.target, box);
+        else boxes.delete(entry.target);
+      }
+      const rowWidth = boxes.get(row)?.inlineSize;
+      const start = boxes.get(button);
+      const end = boxes.get(confirmButton);
+      if (!rowWidth || !start?.inlineSize || !start.blockSize || !end?.inlineSize || !end.blockSize) {
+        applyGeometry.current = undefined;
+        return;
+      }
       const tokens = getComputedStyle(row);
       const overshoot = parseFloat(tokens.getPropertyValue('--space-4')) || 0;
       const growth = parseFloat(tokens.getPropertyValue('--space-2')) || 0;
       const inset = parseFloat(tokens.getPropertyValue('--space-0_5')) || 0;
-      row.style.setProperty('--destroy-shell-start-x', String(triggerWidth / rowWidth));
-      row.style.setProperty('--destroy-shell-max-x', String(1 + overshoot / rowWidth));
-      row.style.setProperty('--destroy-shell-start-y', String(triggerHeight / (triggerHeight + growth)));
-      row.style.setProperty('--destroy-core-start-x', String(triggerWidth / confirmWidth));
-      row.style.setProperty('--destroy-core-inset-y', String(inset / confirmHeight));
+      applyGeometry.current = () => {
+        row.style.setProperty('--destroy-shell-start-x', String(start.inlineSize / rowWidth));
+        row.style.setProperty('--destroy-shell-max-x', String(1 + overshoot / rowWidth));
+        row.style.setProperty('--destroy-shell-start-y', String(start.blockSize / (start.blockSize + growth)));
+        row.style.setProperty('--destroy-core-start-x', String(start.inlineSize / end.inlineSize));
+        row.style.setProperty('--destroy-core-inset-y', String(inset / end.blockSize));
+      };
+      if (row.hasAttribute('data-destroy-moving')) applyGeometry.current();
+    });
+    for (const element of [row, button, confirmButton]) observer.observe(element, { box: 'border-box' });
+    return () => {
+      observer.disconnect();
+      applyGeometry.current = undefined;
     };
-    measure();
-    if (typeof ResizeObserver !== 'function') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(row);
-    observer.observe(button);
-    observer.observe(confirmButton);
-    return () => observer.disconnect();
   }, [expanded, morph, visible]);
 
   useLayoutEffect(() => {
     const row = bar.current;
     const target = Number(confirming);
     const axis = spring.current;
-    if (!row || !morph || !visible || !expanded) {
+    // An immediate first click must still expose the real confirmation and
+    // focus Cancel, without replaying the spring when the first boxes arrive.
+    if (!row || !morph || !visible || !expanded || !applyGeometry.current) {
       axis.value = target;
       axis.velocity = 0;
       return;
     }
     if (axis.value === target && axis.velocity === 0) return;
+    applyGeometry.current();
 
     const paint = () => {
       row.style.setProperty('--destroy-spring', String(axis.value));

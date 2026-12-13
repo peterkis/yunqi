@@ -605,11 +605,13 @@ test('a theme picture freezes a real disclosure at its partially expanded painte
     await installPaintProbe(page, mode);
     const timeline = motionMode === 'full' ? await page.context().newCDPSession(page) : null;
     const started = [];
+    const canceled = new Set();
     let originalRate = 1;
     let prepareCapture;
     try {
       if (timeline) {
         timeline.on('Animation.animationStarted', ({ animation }) => started.push(animation));
+        timeline.on('Animation.animationCanceled', ({ id }) => canceled.add(id));
         await timeline.send('Animation.enable');
         originalRate = (await timeline.send('Animation.getPlaybackRate')).playbackRate;
         await timeline.send('Animation.setPlaybackRate', { playbackRate: 0.1 });
@@ -640,7 +642,22 @@ test('a theme picture freezes a real disclosure at its partially expanded painte
         // Both captures use the same true CSS animation frame, including the
         // chevron/header effects started with that opening. No CSS is replaced.
         const simultaneous = running.filter(animation => animation.startTime === native[0].startTime);
-        await timeline.send('Animation.seekAnimations', { animations: simultaneous.map(animation => animation.id), currentTime: time });
+        await testInfo.attach(`${mode}-opening-animation-ids`, {
+          body: JSON.stringify(simultaneous.map(a => ({
+            id: a.id, name: a.name, canceled: canceled.has(a.id),
+            element: nodes.get(a.source.backendNodeId).attributes,
+          }))), contentType: 'application/json',
+        });
+        // While the scroll range changes, a new water level replaces the
+        // previous CSS transition. CDP rejects a seek on that canceled ID.
+        // Only that decoration is settled separately below. The three native
+        // slot transitions, chevron and header must still all be seekable.
+        const seekable = simultaneous.filter(animation => {
+          const node = nodes.get(animation.source.backendNodeId);
+          return !(canceled.has(animation.id) && animation.name === 'transform' &&
+            node.attributes?.includes('panel-back-to-top__liquid'));
+        });
+        await timeline.send('Animation.seekAnimations', { animations: seekable.map(animation => animation.id), currentTime: time });
         await twoFrames(page);
         const opening = await page.evaluate(() => {
           const details = document.querySelector('.current-all-stages');

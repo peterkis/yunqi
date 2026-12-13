@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { createBirthComparisonDto, createClientStub } from '../../../../test/learning-fixtures';
 import { createTestWrapper } from '../../../../test/test-utils';
+import '../../../../test/prepare-session-pages';
 import { AppRoutes } from '../../../../app/AppRoutes';
 
 describe('BirthComparisonPage', () => {

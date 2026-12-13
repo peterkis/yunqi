@@ -102,6 +102,25 @@ for (const state of cases) {
         await expect(card.locator(`svg.lucide-${glyph}`)).toBeVisible();
         await expect(card.getByText('开始作答', { exact: true })).toHaveCSS('font-size', '14px');
       }
+      await expect(page.locator('.constitution-sex feTurbulence')).toHaveCount(0);
+      const grain = await editions.locator('.constitution-edition-grain').evaluateAll(async layers => {
+        const urls = layers.map(layer => getComputedStyle(layer).backgroundImage);
+        const tile = new Image();
+        tile.src = /^url\("(.+)"\)$/.exec(urls[0])[1];
+        await tile.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = tile.naturalWidth;
+        canvas.height = tile.naturalHeight;
+        const context = canvas.getContext('2d');
+        context.drawImage(tile, 0, 0);
+        const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+        const alpha = data.filter((_, index) => index % 4 === 3);
+        return { tiles: new Set(urls).size, levels: new Set(alpha).size,
+          darkness: alpha.reduce((sum, value) => sum + value, 0) / (255 * alpha.length) };
+      });
+      expect(grain.tiles).toBe(1);
+      expect(grain.levels).toBeGreaterThan(8);
+      expect(grain.darkness).toBeCloseTo(0.25, 1);
       if (short) await expect(page.locator('.constitution-session-footer')).toBeInViewport({ ratio: 1 });
       const notes = page.locator('.constitution-notes > details > summary');
       await expect(notes).toHaveText(['量表来源与适用说明', '本次对照快照与候选区间']);

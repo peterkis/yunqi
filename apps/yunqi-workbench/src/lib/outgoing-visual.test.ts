@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createOutgoingVisual } from './outgoing-visual';
+import { createOutgoingSectionVisual, createOutgoingVisual } from './outgoing-visual';
 
 const replace = Object.getOwnPropertyDescriptor(CSSStyleSheet.prototype, 'replaceSync');
 const animations = Object.getOwnPropertyDescriptor(document, 'getAnimations');
@@ -62,6 +62,37 @@ afterEach(() => {
 });
 
 describe('paint-only outgoing copy', () => {
+  it.each(['included', 'omitted', 'empty'])('clones only visible answer rows with the focused row %s', focus => {
+    source.innerHTML = `<div class="panel-shell"><ol class="constitution-answer-list">
+      <li><button>First</button></li><li><button>Second</button></li>
+      <li><span>3</span><button>Third</button></li><li><button>Fourth</button></li>
+    </ol></div>`;
+    const list = source.querySelector('ol')!;
+    const rows = [...list.children];
+    const visible = focus === 'empty' ? [] : rows.slice(1, 3);
+    const focused = rows[focus === 'included' ? 2 : 0].querySelector('button')!;
+    focused.focus();
+    vi.spyOn(focused, 'matches').mockReturnValue(true);
+    const style = vi.fn(() => ({ outline: '2px solid red', outlineOffset: '3px' }));
+    vi.stubGlobal('getComputedStyle', style);
+    Object.defineProperty(list, 'scrollTop', { get() { throw new Error('Measured an ordinary list'); } });
+    const clone = vi.spyOn(Node.prototype, 'cloneNode');
+    const viewport = DOMRect.fromRect({ width: 400, height: 640 });
+
+    const visual = createOutgoingSectionVisual('constitution-review', list, viewport, viewport, visible);
+    visual.mount();
+
+    expect(clone.mock.contexts.filter((_, index) => clone.mock.calls[index][0])).toEqual(visible);
+    expect([...visual.copy.children].map(row => row.textContent)).toEqual(visible.map(row => row.textContent));
+    expect(style).toHaveBeenCalledTimes(focus === 'included' ? 1 : 0);
+    if (focus === 'included') {
+      expect(visual.copy.children[1].querySelector('button')!.style.outlineOffset).toBe('3px');
+      expect(visual.copy.children[0].querySelector('button')!.style.outlineOffset).toBe('');
+    }
+    expect(document.activeElement).toBe(focused);
+    expect(list.children).toHaveLength(4);
+  });
+
   it.each(['navigation', 'slide-fade'])('clips only the old reading body to the incoming viewport for %s', scope => {
     source.innerHTML = '<div class="panel-shell" data-header-glass><div class="panel-shell__drilldown"><div class="ds-panel-header__text">Old title</div></div><main class="panel-shell__content">Old long body</main></div>';
     const main = source.querySelector('main')!;
@@ -193,6 +224,21 @@ describe('paint-only outgoing copy', () => {
     expect([...positions.values()]).toEqual([
       { scrollTop: 0, scrollLeft: 0 }, { scrollTop: 0, scrollLeft: 0 }, { scrollTop: 0, scrollLeft: 0 },
     ]);
+  });
+
+  it('uses the exact unscaled border box for a partly open nested disclosure', () => {
+    source.innerHTML = '<main><section data-disclosure-panel style="height:91.312px;box-sizing:border-box;writing-mode:horizontal-tb"></section></main>';
+    const row = source.querySelector('section')!;
+    vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ width: 300, height: 91.3125 }));
+    class Effect {
+      target = row;
+      getKeyframes() { return [{ height: '0' }, { height: 'auto' }]; }
+    }
+    vi.stubGlobal('KeyframeEffect', Effect);
+    Object.defineProperty(document, 'getAnimations', { configurable: true, value: () => [{ effect: new Effect() }] });
+    createOutgoingVisual('theme').mount();
+    expect(shadow.querySelector('section')!.style.height).toBe('91.3125px');
+    expect(row.style.height).toBe('91.312px');
   });
 
   it('restores nonzero scroll axes only after attachment without rounding signed fractional offsets', () => {

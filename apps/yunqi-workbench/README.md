@@ -17,6 +17,21 @@ prescribe, or provide treatment decisions.
 
 ## Routes and state ownership
 
+The Windows host opens `/yunqi/current` directly. The browser keeps the root
+redirect. The birth and assessment modules load their own CSS on demand.
+Pointer entry and keyboard focus can prepare code for the next tab. Only an
+active first visit mounts its controls and enables its queries. A failed
+import can be retried inside the affected tab. Shared panel and retained
+session layout must stay in the initial stylesheet so that route order
+cannot change the reading viewport.
+
+The initial stage and calculation disclosures keep their searchable text.
+They prepare the controls on first intent or native opening and retain the
+opened content for later visits. The two initially open rows appear with the
+outer disclosure. Subsequent manual row changes keep their own transitions.
+The desktop performance runner and sampling limits are documented in the
+[Windows benchmark guide](../../native/verification/windows-benchmark.md).
+
 The Workbench uses declarative React Router routes:
 
 | Route | Navigation | Request behavior |

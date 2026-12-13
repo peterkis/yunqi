@@ -98,6 +98,30 @@ afterEach(() => {
 });
 
 describe('MotionProvider in-flight lifetime', () => {
+  it.each([
+    { name: 'exact 24ms average', stamps: [0, 24, 48, 72], loaf: [], reduced: false },
+    { name: 'average over 24ms', stamps: [0, 24, 48, 73], loaf: [], reduced: true },
+    { name: 'one slow frame observed by both APIs', stamps: [0, 16, 32, 48, 64, 80, 96, 112, 128, 144, 209], loaf: [65], reduced: false },
+    { name: 'a second slow frame only reported by LoAF', stamps: [0, 16, 32, 48, 64, 80, 96, 112, 128, 144, 209], loaf: [65, 120], reduced: true },
+    { name: 'a long frame without rAF intervals', stamps: [0], loaf: [80], reduced: true },
+  ])('applies the deterministic decision after real playback completion: $name', async ({ stamps, loaf, reduced }) => {
+    mount();
+    const playback = Promise.withResolvers<void>();
+    const handle = motion.observeInFlight();
+    expect(handle).toBeDefined();
+    handle!.markActive(playback.promise);
+    for (const timestamp of stamps) frame(timestamp);
+    for (const duration of loaf) observers[0].deliver(duration);
+    expectState('full', 'default');
+    expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBeNull();
+    await act(async () => playback.resolve());
+    expectState(reduced ? 'reduced' : 'full', reduced ? 'frame-in-flight' : 'default');
+    expect(sessionStorage.getItem('yunqi-motion-frame-in-flight')).toBe(reduced ? 'frame-in-flight' : 'full');
+    expect(observers[0].disconnect).toHaveBeenCalledOnce();
+    expect(motion.observeInFlight()).toBeUndefined();
+    expect(frames.size).toBe(0);
+  });
+
   it.each([[80, 'reduced', 'frame-in-flight'], [16, 'full', 'default']] as const)('records %sms frames once and applies %s only at animation end', (interval, level, reason) => {
     const view = mount();
     let probe: ReturnType<MotionContextValue['observeInFlight']>;
