@@ -81,6 +81,57 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # Independent of quality-gates. A timeout in a stress observation must
+  # not suppress other rates or turn a passing required workflow red.
+  motion-observations:
+    name: motion-observations
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install pnpm from packageManager
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Prepare the workbench and Chromium
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm exec playwright install --with-deps chromium
+
+      - name: Observe 6x motion and automatic adaptation
+        id: focus
+        continue-on-error: true
+        run: pnpm test:motion:focus
+
+      - name: Diagnose 10x usability and 20x motion under stress
+        id: stress
+        continue-on-error: true
+        run: pnpm test:motion:diagnostics
+
+      - name: Record non-blocking results
+        if: always()
+        run: |
+          echo '6x focus — ${{ steps.focus.outcome }}' >> "$GITHUB_STEP_SUMMARY"
+          echo '10x / 20x diagnostics — ${{ steps.stress.outcome }}' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Retain motion observation evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: motion-observations-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .artifacts/browser/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
+
   windows-desktop:
     name: windows-desktop
     runs-on: windows-latest

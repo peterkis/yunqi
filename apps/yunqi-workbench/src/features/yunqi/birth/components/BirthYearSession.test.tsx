@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
+import '../../../../test/prepare-session-pages';
 import { AppRoutes } from '../../../../app/AppRoutes';
 import { createClientStub, createLearningDto } from '../../../../test/learning-fixtures';
 import { createTestWrapper } from '../../../../test/test-utils';

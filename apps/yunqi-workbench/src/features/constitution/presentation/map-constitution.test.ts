@@ -5,6 +5,15 @@ import { mapAssessment, mapConstitutionContext, mapQuestionnaire, mapQuestionnai
 
 // Synthetic API responses test projection only; they are not scoring examples.
 describe('constitution presentation', () => {
+  it('preserves the input and tie order with or without copying array methods', () => {
+    const dto = createAssessmentDto();
+    const expected = mapAssessment(dto);
+    const results = dto.results.slice();
+    Object.defineProperty(results, 'toSorted', { value: undefined });
+    Object.freeze(results);
+    expect(mapAssessment({ ...dto, results })).toEqual(expected);
+  });
+
   it('projects five named options and hints without changing question text or applicability', () => {
     const dto = createQuestionnaireDto();
     const view = mapQuestionnaire({ ...dto, options: dto.options.map((option) => ({ ...option, label: `${option.label}（说明）` })) });

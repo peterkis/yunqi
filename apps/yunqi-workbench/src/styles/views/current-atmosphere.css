@@ -358,6 +358,10 @@
 .current-overview[data-fusion-running="true"] .current-wheel-reveal { transition: stroke var(--motion-base) var(--ease-standard); }
 .current-overview .fusion-loop { animation-play-state: paused; }
 .current-overview[data-fusion-running="true"] .fusion-loop { animation-play-state: running; }
+.current-overview .current-overview__annual[data-annual-offscreen] .fusion-loop {
+  animation-play-state: paused;
+  will-change: auto;
+}
 
 @keyframes fusion-orbit { to { transform: rotate(360deg); } }
 @keyframes fusion-pulse {

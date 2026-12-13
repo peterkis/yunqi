@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { AsyncState } from '../../../components/feedback/AsyncState';
 import { InlineText } from '../../../components/design/InlineText';
 import { useConstitutionQuestionnaire } from '../hooks/useConstitution';
@@ -10,6 +10,7 @@ import { ConstitutionContext, ConstitutionContextDetails } from './ConstitutionC
 export function ConstitutionAssessmentPanel({ context, currentFallback, actionsEnabled = true, onProgressChange }:
   Pick<ConstitutionFormProps, 'onProgressChange' | 'actionsEnabled' | 'currentFallback'> & { readonly context?: ConstitutionContextViewModel }) {
   const questionnaire = useConstitutionQuestionnaire();
+  const model = useMemo(() => questionnaire.data && mapQuestionnaire(questionnaire.data), [questionnaire.data]);
   // A refresh failure must preserve an active answer sheet. Finishing it lets
   // the empty entry show a later refresh failure until the next successful load.
   const established = useRef(false);
@@ -20,7 +21,7 @@ export function ConstitutionAssessmentPanel({ context, currentFallback, actionsE
   return (
     <div className="constitution-workspace">
       <AsyncState
-        data={questionnaire.data}
+        data={model}
         error={blocking ? questionnaire.error : null}
         isPending={questionnaire.isPending}
         loadingMessage="正在加载体质量表"
@@ -33,7 +34,7 @@ export function ConstitutionAssessmentPanel({ context, currentFallback, actionsE
           {context?.birth &&
             <footer className="constitution-session-footer"><InlineText>答卷仅存本次会话，不入库 · 结束即销毁</InlineText></footer>}
         </>}
-        renderData={(data) => <ConstitutionForm questionnaire={mapQuestionnaire(data)} context={context} currentFallback={currentFallback}
+        renderData={(data) => <ConstitutionForm questionnaire={data} context={context} currentFallback={currentFallback}
           onProgressChange={onProgressChange} onSessionChange={active => { established.current = active; }} actionsEnabled={actionsEnabled} />}
       />
     </div>

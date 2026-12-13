@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type { BirthDatePreviewDto, BirthDatePreviewRequest, BirthYearRequest, YunQiCalculationDto } from '@yunqi/contracts';
 import { useYunQiClient } from '../../../../providers/YunQiClientProvider';
@@ -34,22 +34,31 @@ export function useBirthYearComparison() {
   return useMutation({ mutationFn: (request: BirthYearRequest) => client.compareBirthYear(request), gcTime: 0 });
 }
 
-export function useBirthPreview(requests: readonly BirthDatePreviewRequest[] | undefined) {
+export function useBirthPreview(requests: readonly BirthDatePreviewRequest[] | undefined, completeDigits: boolean) {
   const client = useYunQiClient();
+  const scheduled = useRef<(() => void) | undefined>(undefined);
   const [result, setResult] = useState<{ client: typeof client; requests: readonly BirthDatePreviewRequest[]; attempt: number; matches?: BirthDatePreviewDto['matches']; failed?: boolean }>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     setResult(undefined);
     if (!requests) return;
     let active = true;
-    const timer = setTimeout(() => {
+    const preview = () => {
+      if (!active || scheduled.current !== preview) return;
+      scheduled.current = undefined;
+      clearTimeout(timer);
       Promise.all(requests.map(request => client.previewBirthDate(request))).then(
         results => { if (active) setResult({ client, requests, attempt, matches: results.flatMap(({ matches }) => matches) }); },
         () => { if (active) setResult({ client, requests, attempt, failed: true }); },
       );
-    }, 180);
-    return () => { active = false; clearTimeout(timer); };
-  }, [client, requests, attempt]);
+    };
+    // A one-digit month or day may still be a prefix. A complete date (including
+    // a paste) only needs to coalesce edits in this turn. Enter can flush either.
+    scheduled.current = preview;
+    const timer = setTimeout(preview, completeDigits ? 0 : 180);
+    return () => { active = false; clearTimeout(timer); scheduled.current = undefined; };
+  }, [client, requests, attempt, completeDigits]);
   const active = result?.client === client && result.requests === requests && result.attempt === attempt ? result : undefined;
-  return { matches: active?.matches, failed: active?.failed, retry: () => setAttempt(value => value + 1) };
+  return { matches: active?.matches, failed: active?.failed, retry: () => setAttempt(value => value + 1),
+    flush: () => scheduled.current?.() };
 }

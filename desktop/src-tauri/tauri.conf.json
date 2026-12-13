@@ -10,6 +10,7 @@
     "windows": [
       {
         "label": "main",
+        "url": "yunqi/current",
         "title": "运气通",
         "width": 400,
         "height": 1020,

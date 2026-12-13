@@ -8,6 +8,7 @@ import { createWorkbenchQueryClient } from '../providers/QueryProvider';
 import { fillBirthDate } from '../test/birth-input';
 import { createClientStub, createLearningDto } from '../test/learning-fixtures';
 import { createYunQiCalculationDto } from '../test/yunqi-fixtures';
+import '../test/prepare-session-pages';
 import { App } from './App';
 
 const queryClients: QueryClient[] = [];

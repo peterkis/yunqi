@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import '../../../../test/prepare-session-pages';
 import { AppRoutes } from '../../../../app/AppRoutes';
 import { fillBirthDate } from '../../../../test/birth-input';
 import { createClientStub } from '../../../../test/learning-fixtures';

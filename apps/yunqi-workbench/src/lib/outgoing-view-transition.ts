@@ -18,6 +18,15 @@ interface OutgoingPlayback {
 
 let active: OutgoingPlayback | undefined;
 
+function completion() {
+  if (typeof Promise.withResolvers === 'function') return Promise.withResolvers<void>();
+  // Embedded browsers without ES2024 Promises keep the same synchronous settlement handles.
+  let resolve!: () => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<void>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
 /** Only one page decoration may own the live surface at a time. */
 export function registerOutgoingPlayback(playback: OutgoingPlayback) {
   active?.skipTransition();
@@ -49,9 +58,6 @@ export function startOutgoingViewTransition(update: () => void, options?: {
   const html = document.documentElement;
   const scope = options?.scope ?? html.dataset.viewTransition ?? 'navigation';
   const visual = createOutgoingVisual(scope);
-  let resolveFinished!: () => void;
-  let resolveReady!: () => void;
-  let rejectReady!: (reason: unknown) => void;
   const animations: Animation[] = [];
   const pictureAnimations: Animation[] = [];
   const dismissPicture = (event: Event) => {
@@ -72,8 +78,8 @@ export function startOutgoingViewTransition(update: () => void, options?: {
   // Keep touchstart/pointerdown available to the theme's retargeting activation.
   const inputEvents = ['click', 'input', 'focusin', 'wheel', 'touchmove',
     ...(scope === 'theme' ? ['scroll'] : [])];
-  const ready = new Promise<void>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
-  const finished = new Promise<void>(resolve => { resolveFinished = resolve; });
+  const { promise: ready, resolve: resolveReady, reject: rejectReady } = completion();
+  const { promise: finished, resolve: resolveFinished } = completion();
   let stopped = false;
   const finish = () => {
     if (stopped) return;
@@ -111,8 +117,11 @@ export function startOutgoingViewTransition(update: () => void, options?: {
     // A synchronous update can supersede this transition before its picture
     // mounts. Never resume a stopped owner over the newer live transition.
     if (stopped) return transition;
-    visual.mount();
+    // Restoring a non-zero scroll offset in mount can flush styles and layout.
+    // Include the live entrance in that pass before querying both animations.
     html.dataset.motionPhase = 'playing';
+    visual.mount();
+    if (stopped) return transition;
     pictureAnimations.push(...visual.picture.getAnimations());
     animations.push(...pictureAnimations);
     if (scope !== 'theme') {

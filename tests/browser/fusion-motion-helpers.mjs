@@ -48,6 +48,19 @@ export function readFusionLoopSnapshot({ rules, settledOnly = false }) {
   const fail = (record, reason) => failures.push({ ...record, reason });
   const sameTime = (actual, expected) => Number.isFinite(actual) && Math.abs(actual - expected) < 0.01;
 
+  // Check actual clipping independently of the marker that drives the CSS.
+  const clipped = new Map();
+  function outsideReader(target) {
+    const card = target.closest('.current-overview__annual');
+    if (!card || typeof IntersectionObserver !== 'function') return false;
+    if (!clipped.has(card)) {
+      const area = card.closest('main')?.getBoundingClientRect();
+      const bounds = card.getBoundingClientRect();
+      clipped.set(card, bounds.bottom < (area?.top ?? 0) || bounds.top > (area?.bottom ?? innerHeight));
+    }
+    return clipped.get(card);
+  }
+
   function state(target, record) {
     const root = target.closest('[data-current-fusion]');
     if (!root) { fail(record, 'Loop target has no current atmosphere owner'); return undefined; }
@@ -61,7 +74,7 @@ export function readFusionLoopSnapshot({ rules, settledOnly = false }) {
     const shouldRun = level === 'full' && awake === 'true';
     if (running !== String(shouldRun)) fail(record, 'Loop running state contradicts full/awake');
     if (root.closest('[hidden]') && awake === 'true') fail(record, 'A hidden retained view cannot be awake');
-    const plays = shouldRun && !(systemReduced && isAura(target));
+    const plays = shouldRun && !outsideReader(target) && !(systemReduced && isAura(target));
     return { level, awake, running, playState: plays ? 'running' : 'paused' };
   }
 

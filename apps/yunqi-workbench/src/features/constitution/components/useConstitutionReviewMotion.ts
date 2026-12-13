@@ -22,8 +22,8 @@ function capture(main: HTMLElement, source: HTMLElement | null, viewport: DOMRec
   const covered = Number.parseFloat(getComputedStyle(main).scrollPaddingBlockStart) || 0;
   const reading = { top: top + covered, left, right, bottom };
   const bounds = source.getBoundingClientRect();
-  const visual = createOutgoingSectionVisual('constitution-review', source, bounds, viewport);
   if (!reviewing) {
+    const visual = createOutgoingSectionVisual('constitution-review', source, bounds, viewport);
     visual.host.style.clipPath = clipToBounds(reading, viewport);
     visual.picture.style.transformOrigin = `${(left + right) / 2 - viewport.left}px ${reading.top - viewport.top}px`;
     return { visual };
@@ -33,20 +33,25 @@ function capture(main: HTMLElement, source: HTMLElement | null, viewport: DOMRec
   const frame = { top: Math.max(reading.top, bounds.top), bottom: Math.min(bottom, bounds.bottom), left: bounds.left, right: bounds.right };
   const topRadius = frame.top === bounds.top ? listStyle.borderTopLeftRadius : '0px';
   const bottomRadius = frame.bottom === bounds.bottom ? listStyle.borderBottomLeftRadius : '0px';
-  visual.host.style.backgroundColor = listStyle.backgroundColor;
-  const rows = [...source.children].flatMap((row, index) => {
+  // Answer rows flow vertically. Include both clipped edges and stop at
+  // the first row below the viewport before cloning any button subtrees.
+  const rows: Element[] = [];
+  let firstTop = bounds.top;
+  for (const row of source.children) {
     const { top, bottom } = row.getBoundingClientRect();
-    const mirror = visual.copy.children[index];
-    return top < frame.bottom && bottom > frame.top ? [{ row, mirror, top }] : [];
-  });
-  const first = rows[0];
-  if (first && first.row !== source.firstElementChild) {
-    visual.copy.style.top = `${first.top - viewport.top}px`;
-    (first.mirror as HTMLElement).style.borderTop = getComputedStyle(first.row).borderTop;
+    if (top >= frame.bottom) break;
+    if (bottom <= frame.top) continue;
+    if (!rows.length) firstTop = top;
+    rows.push(row);
   }
-  // Only the visible answer rows need styles and layers in the inert copy.
-  const mirrors = rows.map(({ mirror }) => mirror);
-  visual.copy.replaceChildren(...mirrors);
+  if (!rows.length) return;
+  const visual = createOutgoingSectionVisual('constitution-review', source, bounds, viewport, rows);
+  visual.host.style.backgroundColor = listStyle.backgroundColor;
+  const mirrors = [...visual.copy.children];
+  if (rows[0] !== source.firstElementChild) {
+    visual.copy.style.top = `${firstTop - viewport.top}px`;
+    (mirrors[0] as HTMLElement).style.borderTop = getComputedStyle(rows[0]).borderTop;
+  }
   return { visual, list: { clip: clipToBounds(frame, viewport, `${topRadius} ${topRadius} ${bottomRadius} ${bottomRadius}`), rows: mirrors } };
 }
 

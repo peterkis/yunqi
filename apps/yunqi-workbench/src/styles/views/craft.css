@@ -59,7 +59,7 @@
 [data-motion="reduced"] details::details-content { transition: opacity var(--motion-base) var(--ease-linear); }
 [data-motion="reduced"] details:not([open])::details-content { opacity: 0; }
 @starting-style {
-  [data-motion="reduced"] [data-disclosure-panel]:not([hidden]) { opacity: 0; }
+  [data-motion="reduced"] [data-disclosure-panel]:not([hidden], [data-initial-stage]) { opacity: 0; }
 }
 
 /* Only full motion interpolates intrinsic height. All other modes retain
@@ -91,7 +91,9 @@
   }
   [data-motion="full"] [data-disclosure-panel][hidden] { block-size: 0; opacity: 0; }
   @starting-style {
-    [data-motion="full"] [data-disclosure-panel]:not([hidden]) { block-size: 0; opacity: 0; }
+    /* The outer disclosure already reveals its two initially open rows. A
+       second height animation would move the target during that same reveal. */
+    [data-motion="full"] [data-disclosure-panel]:not([hidden], [data-initial-stage]) { block-size: 0; opacity: 0; }
   }
   /* Keep the height animation clipped while letting rounded snapshot shadows fade into the panel gutter. */
   [data-motion="full"] .constitution-context-details::details-content { overflow-clip-margin: var(--space-4); }

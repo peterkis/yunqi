@@ -101,6 +101,7 @@
     transition: opacity 260ms var(--back-to-top-ease), transform 380ms var(--back-to-top-spring), visibility 0s 380ms;
   }
   [data-motion="full"] .panel-back-to-top[data-visible] { transform: none; transition-delay: 0s; }
+  [data-motion="full"] .panel-back-to-top[data-visit-reset] { transition: none; }
   [data-motion="full"] .panel-back-to-top > .ds-button {
     transition: transform 280ms var(--back-to-top-spring), box-shadow 260ms ease, border-color 220ms ease;
   }

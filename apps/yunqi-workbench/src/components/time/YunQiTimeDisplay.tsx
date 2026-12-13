@@ -5,7 +5,7 @@ export interface YunQiTimeDisplayProps {
   readonly variant?: 'compact' | 'year-minute' | 'month-day' | 'date-only' | 'month-day-second' | 'full';
 }
 
-function toHumanLocalTime(
+export function toHumanLocalTime(
   localTime: string,
   variant: NonNullable<YunQiTimeDisplayProps['variant']>,
 ) {

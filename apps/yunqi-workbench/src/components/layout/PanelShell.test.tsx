@@ -89,8 +89,11 @@ describe('PanelShell', () => {
     const user = userEvent.setup();
     renderShell();
     const main = screen.getByRole('main');
+    const anchor = document.querySelector('.panel-back-to-top');
+    expect(anchor).toBeInTheDocument();
     main.scrollTop = 200;
     await user.click(screen.getByRole('link', { name: '先天对照' }));
+    expect(document.querySelector('.panel-back-to-top')).toBe(anchor);
     expect(main).toHaveFocus();
     expect(main).toHaveAccessibleName('先天对照');
     expect(main.scrollTop).toBe(0);

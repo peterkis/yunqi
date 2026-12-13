@@ -1,4 +1,5 @@
-import { pruneClosedDisclosureBodies } from './outgoing-closed-disclosures';
+import { captureDisclosurePaint } from './outgoing-closed-disclosures';
+import { createOutgoingGeometry } from './outgoing-geometry';
 import { boundOutgoingLayout } from './outgoing-layout';
 import { freezeNativeDisclosures } from './outgoing-native-disclosure';
 
@@ -8,6 +9,17 @@ import { freezeNativeDisclosures } from './outgoing-native-disclosure';
 const sheets = new WeakMap<CSSStyleSheet, CSSStyleSheet>();
 const SCROLLERS = 'main, [data-panel-scroll], .birth-entry--sheet, textarea, select';
 const HIDDEN_SESSION = '.retained-session[hidden]';
+let sharedFreeze: CSSStyleSheet | undefined;
+
+function freezeStyles(privateRules: boolean) {
+  if (typeof CSSStyleSheet.prototype.replaceSync !== 'function') throw new Error('Cannot freeze outgoing styles');
+  if (!privateRules && sharedFreeze) return sharedFreeze;
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync('*, *::before, *::after { animation: none !important; transition: none !important; pointer-events: none !important; } *::details-content { animation: none !important; transition: none !important; pointer-events: none !important; }');
+  // Never let one capture's transient pseudo-element rules reach another.
+  if (!privateRules) sharedFreeze = sheet;
+  return sheet;
+}
 
 export function outgoingStylesPrepared(): boolean {
   return [...document.styleSheets].every(sheet => sheets.has(sheet));
@@ -68,38 +80,60 @@ export function prepareOutgoingStylesOnIdle(): () => void {
   };
 }
 
-function counterpart(source: Element, copy: Element, node: Element): Element {
-  if (node === source) return copy;
-  const indexes: number[] = [];
-  for (let child = node; child !== source;) {
-    const parent = child.parentElement!;
-    indexes.push([...parent.children].indexOf(child));
-    child = parent;
-  }
-  return indexes.reverse().reduce((parent, index) => parent.children[index], copy);
-}
-
-function copyVisibleSessions(source: HTMLElement): HTMLElement {
-  const hidden = new Set(source.querySelectorAll(HIDDEN_SESSION));
+function copyVisibleBranches(source: HTMLElement, shells: ReadonlySet<Element>, visibleRows?: readonly Element[]) {
+  const mirrors = new Map<Element, Element>();
   const paths = new Set<Node>();
-  for (const session of hidden) {
-    for (let parent = session.parentNode; parent; parent = parent.parentNode) {
+  for (const shell of shells) {
+    for (let parent = shell.parentNode; parent; parent = parent.parentNode) {
       if (paths.has(parent)) break;
       paths.add(parent);
       if (parent === source) break;
     }
   }
-  function copy(node: Node): Node {
+  function clone(node: Node): Node {
     // Empty shells preserve sibling positions and ancestor selectors. Only
     // paths leading to an omitted body need JavaScript traversal; complete
     // visible branches still use the browser's native deep clone.
-    if (node instanceof Element && hidden.has(node)) return node.cloneNode(false);
+    if (node instanceof Element && shells.has(node)) return node.cloneNode(false);
     if (!paths.has(node)) return node.cloneNode(true);
     const mirror = node.cloneNode(false);
-    for (const child of node.childNodes) mirror.appendChild(copy(child));
+    for (const child of node.childNodes) mirror.appendChild(clone(child));
     return mirror;
   }
-  return copy(source) as HTMLElement;
+  const copy = (visibleRows ? source.cloneNode(false) : clone(source)) as HTMLElement;
+  mirrors.set(source, copy);
+  // A clipped answer list is rebased to the first visible row by its caller.
+  // Its remaining row indices no longer correspond to the source indices.
+  if (visibleRows) {
+    for (const row of visibleRows) {
+      if (row.parentElement !== source) throw new Error('Expected a direct child of the captured section');
+      mirrors.set(row, copy.appendChild(clone(row)) as Element);
+    }
+  }
+  // Resolve only requested nodes. A missing row or a shell ends the lookup
+  // before any field, canvas, focus or animation state in it can be sampled.
+  function mirrorFor<T extends Element>(node: T): T | undefined {
+    if (shells.has(node)) return;
+    const cached = mirrors.get(node);
+    if (cached) return cached as T;
+    const parent = node.parentElement;
+    if (!parent || (visibleRows && parent === source)) return;
+    const ancestor = mirrorFor(parent);
+    if (!ancestor) return;
+    let index = 0;
+    for (let sibling = node.previousElementSibling; sibling; sibling = sibling.previousElementSibling) index++;
+    const mirror = ancestor.children[index];
+    mirrors.set(node, mirror);
+    return mirror as T;
+  }
+  return { copy, mirrorFor };
+}
+
+function copiedFocus(source: HTMLElement, mirrorFor: (node: HTMLElement) => HTMLElement | undefined) {
+  const focused = document.activeElement;
+  if (!(focused instanceof HTMLElement) || !source.contains(focused)) return;
+  const mirror = mirrorFor(focused);
+  return mirror && { focused, mirror };
 }
 
 export function createOutgoingVisual(scope: string) {
@@ -110,9 +144,19 @@ export function createOutgoingVisual(scope: string) {
   // counterpart must fit the next reading viewport, even when fixed actions
   // make that viewport shorter; the independent route title stays outside it.
   const reading = scope === 'theme' ? null : source.querySelector<HTMLElement>('.panel-shell__content');
-  const readingBounds = reading?.getBoundingClientRect();
-  const copy = copyVisibleSessions(source);
-  const readingCopy = reading ? counterpart(source, copy, reading) as HTMLElement : undefined;
+  const geometry = createOutgoingGeometry();
+  const readingBounds = reading && geometry.rectFor(reading);
+  const { shells, transient } = captureDisclosurePaint(source, source.dataset.motion === 'full');
+  for (const session of source.querySelectorAll(HIDDEN_SESSION)) shells.add(session);
+  const { copy, mirrorFor } = copyVisibleBranches(source, shells);
+  const readingCopy = reading && mirrorFor(reading);
+  // Share one animation snapshot between paint preservation and property freezing.
+  const frozenEffects = document.getAnimations().flatMap(({ effect }) => {
+    if (!(effect instanceof KeyframeEffect) || !(effect.target instanceof Element) || !source.contains(effect.target)) return [];
+    const target = effect.target;
+    const mirror = mirrorFor(target);
+    return mirror ? [{ effect, target, pseudo: effect.pseudoElement, mirror: mirror as HTMLElement | SVGElement }] : [];
+  });
   const host = document.createElement('div');
   host.dataset.motionOutgoing = scope;
   host.inert = true;
@@ -120,8 +164,7 @@ export function createOutgoingVisual(scope: string) {
   const picture = document.createElement('div');
   picture.dataset.motionPicture = '';
   const shadow = picture.attachShadow({ mode: 'closed' });
-  const frozen = new CSSStyleSheet();
-  frozen.replaceSync('*, *::before, *::after { animation: none !important; transition: none !important; pointer-events: none !important; } *::details-content { animation: none !important; transition: none !important; pointer-events: none !important; }');
+  const frozen = freezeStyles(transient.size > 0 || frozenEffects.some(({ pseudo }) => Boolean(pseudo)));
   shadow.adoptedStyleSheets = [...styles, frozen];
 
   // Keep the ancestor selectors (including the Windows shell) and layout, but
@@ -137,54 +180,53 @@ export function createOutgoingVisual(scope: string) {
   shadow.append(branch);
   host.append(picture);
 
-  // Share one animation snapshot between paint preservation and property freezing.
-  const frozenEffects = document.getAnimations().map(animation => animation.effect)
-    .filter((effect): effect is KeyframeEffect & { target: Element } =>
-      effect instanceof KeyframeEffect && effect.target instanceof Element &&
-      source.contains(effect.target) && !effect.target.closest(HIDDEN_SESSION));
-  const skipped = boundOutgoingLayout(source, node => counterpart(source, copy, node) as HTMLElement,
-    frozenEffects.map(effect => effect.target));
-  const scrollers = [...source.querySelectorAll<HTMLElement>(SCROLLERS)]
-    .filter(node => !node.closest('[hidden], details:not([open])') &&
-      ![...skipped].some(ancestor => ancestor.contains(node)))
-    .map(node => ({ node: counterpart(source, copy, node) as HTMLElement, top: node.scrollTop, left: node.scrollLeft }));
-  for (const field of source.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select')) {
-    if (field.closest(HIDDEN_SESSION)) continue;
-    const mirror = counterpart(source, copy, field) as typeof field;
-    mirror.value = field.value;
-    if (field instanceof HTMLInputElement && mirror instanceof HTMLInputElement) {
-      mirror.checked = field.checked;
-      mirror.indeterminate = field.indeterminate;
+  const skipped = [...boundOutgoingLayout(source, mirrorFor, frozenEffects.map(({ target }) => target), geometry)];
+  const scrollers: { node: HTMLElement; top: number; left: number }[] = [];
+  for (const node of source.querySelectorAll<HTMLElement>(SCROLLERS + ', input, canvas')) {
+    const mirror = mirrorFor(node);
+    if (!mirror) continue;
+    if (node.matches(SCROLLERS) && !node.closest('[hidden], details:not([open])') &&
+        !skipped.some(ancestor => ancestor.contains(node))) {
+      scrollers.push({ node: mirror, top: node.scrollTop, left: node.scrollLeft });
     }
-  }
-  for (const canvas of source.querySelectorAll('canvas')) {
-    if (canvas.closest(HIDDEN_SESSION)) continue;
-    const mirror = counterpart(source, copy, canvas) as HTMLCanvasElement;
-    mirror.getContext('2d')?.drawImage(canvas, 0, 0);
+    if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement) {
+      (mirror as typeof node).value = node.value;
+      if (node instanceof HTMLInputElement && mirror instanceof HTMLInputElement) {
+        mirror.checked = node.checked;
+        mirror.indeterminate = node.indeterminate;
+      }
+    } else if (node instanceof HTMLCanvasElement && mirror instanceof HTMLCanvasElement) {
+      mirror.getContext('2d')?.drawImage(node, 0, 0);
+    }
   }
   // The inert copy cannot itself match :focus-visible. Preserve the one
   // currently focused control's ring while the live control keeps its focus.
-  const focused = document.activeElement;
-  if (focused instanceof HTMLElement && source.contains(focused) && !focused.closest(HIDDEN_SESSION)) {
-    const mirror = counterpart(source, copy, focused) as HTMLElement;
-    const computed = getComputedStyle(focused);
+  const focus = copiedFocus(source, mirrorFor);
+  if (focus) {
+    const computed = geometry.styleFor(focus.focused);
     for (const property of ['outline', 'outline-offset', 'box-shadow']) {
-      mirror.style.setProperty(property, computed.getPropertyValue(property), 'important');
+      focus.mirror.style.setProperty(property, computed.getPropertyValue(property), 'important');
     }
   }
   // Freeze the same captured effects, including paused and filling effects;
   // the remaining copy continues to use the shared stylesheet cache.
   let frozenId = 0;
-  for (const effect of frozenEffects) {
-    const mirror = counterpart(source, copy, effect.target) as HTMLElement | SVGElement;
-    const pseudo = effect.pseudoElement;
-    const computed = getComputedStyle(effect.target, pseudo);
+  for (const { effect, target, mirror, pseudo } of frozenEffects) {
+    const computed = pseudo ? getComputedStyle(target, pseudo) : geometry.styleFor(target);
     const properties = new Map<string, string>();
     for (const frame of effect.getKeyframes()) {
       for (const property of Object.keys(frame)) {
         if (['offset', 'computedOffset', 'easing', 'composite'].includes(property)) continue;
         const cssProperty = property.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`);
-        properties.set(cssProperty, computed.getPropertyValue(cssProperty));
+        if (properties.has(cssProperty)) continue;
+        // An entering row can still be resizing inside the native details.
+        // Rounding its used height through CSSOM moves every following line
+        // by a layout unit. The border box is exact in unscaled coordinates.
+        const exactHeight = !pseudo && (cssProperty === 'height' || cssProperty === 'block-size') &&
+          target.hasAttribute('data-disclosure-panel') && computed.boxSizing === 'border-box' &&
+          computed.writingMode === 'horizontal-tb' && geometry.hasUnscaledCoordinates(target);
+        properties.set(cssProperty, exactHeight
+          ? geometry.rectFor(target).height + 'px' : computed.getPropertyValue(cssProperty));
       }
     }
     if (pseudo) {
@@ -199,12 +241,12 @@ export function createOutgoingVisual(scope: string) {
     }
   }
 
-  freezeNativeDisclosures(source, node => counterpart(source, copy, node), frozen);
+  freezeNativeDisclosures(transient, mirrorFor, frozen, geometry);
 
   if (scope !== 'theme') {
     (branch as HTMLElement).style.visibility = 'hidden';
     copy.style.visibility = 'hidden';
-    const main = copy.querySelector<HTMLElement>('.panel-shell__content');
+    const main = readingCopy;
     if (main) {
       main.style.visibility = 'visible';
       if (scope === 'navigation' && main.closest('.panel-shell[data-header-glass]')) {
@@ -216,8 +258,6 @@ export function createOutgoingVisual(scope: string) {
       if (title) title.style.visibility = 'visible';
     }
   }
-
-  pruneClosedDisclosureBodies(source, node => counterpart(source, copy, node));
 
   return { host, picture, constrainReadingViewport(top: number, bottom: number) {
     if (!readingCopy || !readingBounds) return;
@@ -235,10 +275,9 @@ export function createOutgoingVisual(scope: string) {
   } };
 }
 
-let sectionFreeze: CSSStyleSheet | undefined;
-
 /** Clone one measured section inside its theme and container-query ancestry. */
-export function createOutgoingSectionVisual(scope: string, source: HTMLElement, bounds: DOMRectReadOnly, viewport: DOMRectReadOnly) {
+export function createOutgoingSectionVisual(scope: string, source: HTMLElement, bounds: DOMRectReadOnly, viewport: DOMRectReadOnly,
+  visibleRows?: readonly Element[]) {
   const theme = source.closest('.theme-root');
   const panel = source.closest<HTMLElement>('.panel-shell');
   if (!theme || !panel) throw new Error('No workbench section to decorate');
@@ -251,28 +290,24 @@ export function createOutgoingSectionVisual(scope: string, source: HTMLElement, 
   const picture = document.createElement('div');
   picture.dataset.motionPicture = '';
   const shadow = picture.attachShadow({ mode: 'closed' });
-  if (!sectionFreeze) {
-    sectionFreeze = new CSSStyleSheet();
-    sectionFreeze.replaceSync('*, *::before, *::after { animation: none !important; transition: none !important; pointer-events: none !important; } *::details-content { animation: none !important; transition: none !important; pointer-events: none !important; }');
-  }
-  shadow.adoptedStyleSheets = [...snapshotStyles(), sectionFreeze];
+  shadow.adoptedStyleSheets = [...snapshotStyles(), freezeStyles(false)];
 
   const scrollport = source.matches('.panel-shell__content');
-  const copy = scrollport ? copyVisibleSessions(source) : source.cloneNode(true) as HTMLElement;
+  const shells = scrollport ? captureDisclosurePaint(source, false).shells : new Set<Element>();
+  if (scrollport) for (const session of source.querySelectorAll(HIDDEN_SESSION)) shells.add(session);
+  const { copy, mirrorFor } = copyVisibleBranches(source, shells, visibleRows);
   Object.assign(copy.style, { position: 'absolute', left: `${bounds.left - viewport.left}px`, top: `${bounds.top - viewport.top}px`, width: `${bounds.width}px` });
-  const scrollTop = source.scrollTop;
-  const scrollLeft = source.scrollLeft;
-  const focused = document.activeElement;
-  if (focused instanceof HTMLElement && source.contains(focused) && focused.matches(':focus-visible')) {
-    const mirror = counterpart(source, copy, focused) as HTMLElement;
-    const style = getComputedStyle(focused);
-    mirror.style.outline = style.outline;
-    mirror.style.outlineOffset = style.outlineOffset;
+  const scrollTop = scrollport ? source.scrollTop : 0;
+  const scrollLeft = scrollport ? source.scrollLeft : 0;
+  const focus = copiedFocus(source, mirrorFor);
+  if (focus?.focused.matches(':focus-visible')) {
+    const style = getComputedStyle(focus.focused);
+    focus.mirror.style.outline = style.outline;
+    focus.mirror.style.outlineOffset = style.outlineOffset;
   }
   if (scrollport) {
     // Keep the scrollport's own box independent of the cloned shell slots.
     Object.assign(copy.style, { height: `${bounds.height}px`, margin: '0' });
-    pruneClosedDisclosureBodies(source, node => counterpart(source, copy, node));
   }
   let branch = copy;
   for (let parent = source.parentElement; parent; parent = parent.parentElement) {
@@ -287,8 +322,8 @@ export function createOutgoingSectionVisual(scope: string, source: HTMLElement, 
   shadow.append(branch);
   host.append(picture);
   const restoreScroll = () => {
-    if (scrollport && scrollTop !== 0) copy.scrollTop = scrollTop;
-    if (scrollport && scrollLeft !== 0) copy.scrollLeft = scrollLeft;
+    if (scrollTop !== 0) copy.scrollTop = scrollTop;
+    if (scrollLeft !== 0) copy.scrollLeft = scrollLeft;
   };
   return { host, picture, copy, restoreScroll, mount() { document.body.append(host); restoreScroll(); } };
 }

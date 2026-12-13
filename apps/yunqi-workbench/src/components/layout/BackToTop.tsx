@@ -9,9 +9,13 @@ const readingRegion = '[data-panel-scroll]';
 const unavailable = '[hidden], [inert]';
 const clearance = 'data-back-to-top-clearance';
 
-export function BackToTop({ contentRef }: { readonly contentRef: RefObject<HTMLElement | null> }) {
+export function BackToTop({ contentRef, visitKey }: {
+  readonly contentRef: RefObject<HTMLElement | null>;
+  readonly visitKey: string;
+}) {
   const anchorRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const resetVisit = useRef<(() => void) | undefined>(undefined);
   const motion = useMotionLevel();
 
   useLayoutEffect(() => {
@@ -25,6 +29,7 @@ export function BackToTop({ contentRef }: { readonly contentRef: RefObject<HTMLE
     const hasFrames = typeof requestAnimationFrame === 'function' && typeof cancelAnimationFrame === 'function';
     const listeners = new AbortController();
     let reader: HTMLElement | undefined;
+    let readerDirty = true;
     let target: HTMLElement | undefined;
     let returningTo: HTMLElement | undefined;
     let updateFrame: number | undefined;
@@ -45,21 +50,50 @@ export function BackToTop({ contentRef }: { readonly contentRef: RefObject<HTMLE
       }
     };
 
+    const bindReader = (next?: HTMLElement) => {
+      if (reader !== next) {
+        if (returningTo && returningTo === reader) stopReturn();
+        if (reader) resize?.unobserve(reader);
+        reader = next;
+        if (reader) resize?.observe(reader);
+      }
+    };
+
+    const hide = (focus: HTMLElement) => {
+      if (doc.activeElement === button) focus.focus({ preventScroll: true });
+      if (target && target !== main) target.removeAttribute(clearance);
+      target = undefined;
+      anchor.removeAttribute('data-visible');
+      anchor.toggleAttribute('inert', true);
+    };
+
     const update = () => {
       updateFrame = undefined;
-      if (!resize) positionAnchor();
-      const next = reader && reader.scrollTop > BACK_TO_TOP_REVEAL_PX ? reader : main.scrollTop > BACK_TO_TOP_REVEAL_PX ? main : undefined;
-      if (target !== next) {
-        if (!next && doc.activeElement === button) (target?.isConnected && !target.closest(unavailable) ? target : main).focus({ preventScroll: true });
-        if (target && target !== main) target.removeAttribute(clearance);
-        target = next;
-        if (next && next !== main) next.setAttribute(clearance, '');
+      if (readerDirty) {
+        readerDirty = false;
+        bindReader([...main.querySelectorAll<HTMLElement>(readingRegion)].find(node => !node.closest(unavailable)));
       }
-      anchor.toggleAttribute('data-visible', Boolean(next));
-      anchor.toggleAttribute('inert', !next);
-      if (!next) return;
-      const progress = Math.min(1, next.scrollTop / Math.max(1, next.scrollHeight - next.clientHeight));
-      anchor.style.setProperty('--water-offset', `${(86 - progress * 78).toFixed(1)}%`);
+      const readerTop = reader?.scrollTop ?? 0;
+      const scroller = reader && readerTop > BACK_TO_TOP_REVEAL_PX ? reader : main;
+      const top = scroller === main ? main.scrollTop : readerTop;
+      if (top <= BACK_TO_TOP_REVEAL_PX) {
+        if (target) hide(target === reader ? target : main);
+        return;
+      }
+      if (target !== scroller) {
+        if (target && target !== main) target.removeAttribute(clearance);
+        if (scroller !== main) scroller.toggleAttribute(clearance, true);
+      }
+      const progress = Math.min(1, top / Math.max(1, scroller.scrollHeight - scroller.clientHeight));
+      if (!resize || !target) positionAnchor();
+      if (!target) {
+        anchor.removeAttribute('data-visit-reset');
+        anchor.toggleAttribute('data-visible', true);
+        anchor.removeAttribute('inert');
+      }
+      target = scroller;
+      const offset = `${(86 - progress * 78).toFixed(1)}%`;
+      if (anchor.style.getPropertyValue('--water-offset') !== offset) anchor.style.setProperty('--water-offset', offset);
       anchor.toggleAttribute('data-high-water', progress > 0.56);
     };
 
@@ -68,17 +102,11 @@ export function BackToTop({ contentRef }: { readonly contentRef: RefObject<HTMLE
       else if (updateFrame === undefined) updateFrame = requestAnimationFrame(update);
     };
     const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
-      positionAnchor();
+      if (target) positionAnchor();
       scheduleUpdate();
     }) : undefined;
-    const syncReader = () => {
-      const next = [...main.querySelectorAll<HTMLElement>(readingRegion)].find(node => !node.closest(unavailable));
-      if (reader !== next) {
-        if (returningTo && returningTo === reader) stopReturn();
-        if (reader) resize?.unobserve(reader);
-        reader = next;
-        if (reader) resize?.observe(reader);
-      }
+    const refreshReader = () => {
+      readerDirty = true;
       scheduleUpdate();
     };
 
@@ -116,12 +144,23 @@ export function BackToTop({ contentRef }: { readonly contentRef: RefObject<HTMLE
     reduced?.addEventListener?.('change', stopReturn, { signal: listeners.signal });
     button.addEventListener('click', returnToTop, { signal: listeners.signal });
     resize?.observe(main);
-    if (!resize) window.addEventListener('resize', positionAnchor, { signal: listeners.signal });
-    const mutations = typeof MutationObserver === 'function' ? new MutationObserver(syncReader) : undefined;
+    resize?.observe(shell);
+    if (!resize) window.addEventListener('resize', scheduleUpdate, { signal: listeners.signal });
+    const mutations = typeof MutationObserver === 'function' ? new MutationObserver(refreshReader) : undefined;
     mutations?.observe(main, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'inert', 'open'] });
-    positionAnchor();
-    syncReader();
+    // A POP or in-area replace can reuse both the panel and the same main
+    // element. Never let an old return frame write to the restored offset.
+    resetVisit.current = () => {
+      stopReturn();
+      bindReader();
+      // The fixed action area can change on this commit. Keep the previous
+      // visit's return button out of it even during the normal scroll fade.
+      anchor.setAttribute('data-visit-reset', '');
+      hide(main);
+      refreshReader();
+    };
     return () => {
+      resetVisit.current = undefined;
       listeners.abort();
       stopReturn();
       if (updateFrame !== undefined) cancelAnimationFrame(updateFrame);
@@ -131,7 +170,9 @@ export function BackToTop({ contentRef }: { readonly contentRef: RefObject<HTMLE
     };
   }, [contentRef, motion]);
 
-  return <div className="panel-back-to-top" ref={anchorRef}>
+  useLayoutEffect(() => { resetVisit.current?.(); }, [contentRef, motion, visitKey]);
+
+  return <div className="panel-back-to-top" ref={anchorRef} inert>
     <Button ref={buttonRef} variant="icon" aria-label="返回顶部">
       <span className="panel-back-to-top__liquid" aria-hidden="true">
         <svg className="panel-back-to-top__wave" viewBox="0 0 240 14" preserveAspectRatio="none">

@@ -29,6 +29,29 @@ const dateReference = (date: string) => {
 const lunarAgeDraft = { ...emptyBirthDraft, primary: '25', calendar: 'lunar', month: '08', day: '15' } as const;
 
 describe('inline birth entry', () => {
+  it('previews a complete pasted date on the next turn and flushes a prefix only once on Enter', async () => {
+    vi.useFakeTimers();
+    try {
+      const previewBirthDate = vi.fn().mockResolvedValue({ matches: [match('1990-03-12')] });
+      const { confirm } = setup(createClientStub({ previewBirthDate }), { ...emptyBirthDraft, mode: 'year' });
+      fireEvent.paste(slot('年'), { clipboardData: { getData: () => '1990-03-12' } });
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(previewBirthDate).toHaveBeenCalledExactlyOnceWith({ calendar: 'solar', year: 1990, month: 3, day: 12 });
+      expect(confirm).not.toHaveBeenCalled();
+      previewBirthDate.mockResolvedValue({ matches: [match('1990-03-01')] });
+      fireEvent.change(slot('日'), { target: { value: '1' } });
+      await act(async () => vi.advanceTimersByTimeAsync(50));
+      expect(previewBirthDate).toHaveBeenCalledOnce();
+      fireEvent.keyDown(slot('日'), { key: 'Enter' });
+      expect(previewBirthDate).toHaveBeenCalledTimes(2);
+      await act(async () => vi.advanceTimersByTimeAsync(250));
+      expect(previewBirthDate).toHaveBeenCalledTimes(2);
+      expect(confirm).toHaveBeenCalledExactlyOnceWith({ birthDate: '1990-03-01' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('adjusts the solar birth year for an upcoming birthday and uses the same keypad and keyboard slots', async () => {
     const { user, confirm } = setup();
     await user.click(key('4')); await user.click(key('6'));

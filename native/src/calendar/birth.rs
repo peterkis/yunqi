@@ -1,6 +1,6 @@
 //! Date-only birthdays are half-open intervals. A solar-term day can be ambiguous.
 use super::{format_time, parse_datetime, resolve_lunar_birthday, solar_term, YunQiCalendarTime};
-use crate::domain::{compare_elements, learning, qi_element};
+use crate::domain::{LearningYear, LEARNING_RULE_VERSION};
 use serde_json::{json, Value};
 
 const INVALID: &str = "请求参数无效";
@@ -28,41 +28,12 @@ fn scalar<'a>(value: &'a Value, pointer: &str) -> Result<&'a str, String> {
         .ok_or_else(|| format!("教学结果字段无效 {pointer}"))
 }
 
-fn steps<'a>(value: &'a Value, pointer: &str) -> Result<&'a Vec<Value>, String> {
-    value
-        .pointer(pointer)
-        .and_then(Value::as_array)
-        .ok_or_else(|| format!("教学结果字段无效 {pointer}"))
-}
-
 fn asked_year(body: &Value) -> Result<i32, String> {
     body["year"]
         .as_i64()
         .filter(|y| (1900..=2100).contains(y))
         .map(|y| y as i32)
         .ok_or_else(|| "年份必须是 1900 到 2100 的整数".into())
-}
-
-fn comparisons(birth: &Value, current: &Value, annual_only: bool) -> Result<Vec<Value>, String> {
-    let dimensions = [
-        ("中运对照", "/facts/suiYun/element", false),
-        ("司天对照", "/facts/sixQi/sitian", true),
-        ("在泉对照", "/facts/sixQi/zaiquan", true),
-        ("客运对照", "/currentMovement/guest/element", false),
-        ("客气对照", "/facts/currentStep/guestQi", true),
-    ];
-    dimensions[..if annual_only { 3 } else { 5 }]
-        .iter()
-        .map(|&(title, path, qi)| {
-            let left = scalar(birth, path)?;
-            let right = scalar(current, path)?;
-            Ok(compare_elements(
-                title,
-                if qi { qi_element(left) } else { left },
-                if qi { qi_element(right) } else { right },
-            ))
-        })
-        .collect()
 }
 
 pub fn year(body: &Value, now: YunQiCalendarTime) -> Result<Value, String> {
@@ -78,8 +49,8 @@ pub fn year(body: &Value, now: YunQiCalendarTime) -> Result<Value, String> {
     } else {
         parse_datetime(&format!("{}-01-01T00:00:00", year + 1))?
     };
-    let current = learning(now)?;
-    let mut candidates = Vec::new();
+    let current = LearningYear::at(now)?;
+    let mut candidates = Vec::with_capacity(2);
     for (label, from, end) in [
         ("大寒交节前", start, boundary.min(until)),
         ("大寒交节起", boundary, until),
@@ -87,56 +58,87 @@ pub fn year(body: &Value, now: YunQiCalendarTime) -> Result<Value, String> {
         if from >= end || (year == 1900 && from == start) {
             continue;
         }
-        let birth = learning(from)?;
-        let facts = &birth["facts"];
-        candidates.push(json!({"label":label,"from":format_time(from),"until":format_time(end),
-            "year":facts["year"],"ganzhi":facts["stemBranch"]["ganzhi"],"suiYun":facts["suiYun"],
-            "sitian":facts["sixQi"]["sitian"],"zaiquan":facts["sixQi"]["zaiquan"],
-            "annualPassages":birth["annualPassages"], "comparisons":comparisons(&birth,&current,true)?}));
+        let other;
+        let birth = if current.contains(from) {
+            &current
+        } else {
+            other = LearningYear::at(from)?;
+            &other
+        };
+        candidates.push(birth.annual_candidate(&current, label, from, end));
     }
     let mut result = json!({"birthPrecision":"year","current":null,"candidates":null,
         "message":if year==1900 {"仅年份对照 · 可计算范围从 1900 年大寒交节起"} else {"仅年份对照 · 按大寒交节划分可能归属"}});
-    result["current"] = current;
+    result["current"] = current.stage(now)?.dto();
     result["candidates"] = Value::Array(candidates);
     Ok(result)
 }
 
-fn annual_label(learning: &Value) -> Result<String, String> {
-    Ok(format!(
-        "{}年 · {}运{}",
-        scalar(learning, "/facts/stemBranch/ganzhi")?,
-        scalar(learning, "/facts/suiYun/element")?,
-        scalar(learning, "/facts/suiYun/state")?
-    ))
+// Only a day containing 大寒 can span two teaching years.
+struct BirthDay {
+    first: LearningYear,
+    next: Option<LearningYear>,
 }
 
-fn day_boundaries(first: &Value, last: &Value, date: &str) -> Result<Vec<Value>, String> {
-    let mut result = Vec::<Value>::new();
-    let mut add = |label: String, at: &Value| {
-        if at["localTime"]
-            .as_str()
-            .is_some_and(|s| s.starts_with(date))
-        {
-            let event = json!({"label":label,"at":at});
-            if let Some(existing) = result.iter_mut().find(|item| item["label"] == label) {
-                *existing = event;
-            } else {
-                result.push(event);
-            }
-        }
-    };
-    for value in [first, last] {
-        add("大寒交运气年".into(), &value["facts"]["interval"]["start"]);
-        for (prefix, path) in [("交气", "/facts/sixQi/steps"), ("交运", "/movements")] {
-            for step in steps(value, path)? {
-                add(
-                    format!("{prefix} · {}", scalar(step, "/name")?),
-                    &step["start"],
-                );
-            }
-        }
+impl BirthDay {
+    fn new(from: YunQiCalendarTime, last: YunQiCalendarTime) -> Result<Self, String> {
+        let first = LearningYear::at(from)?;
+        let next = if first.contains(last) {
+            None
+        } else {
+            Some(LearningYear::at(last)?)
+        };
+        Ok(Self { first, next })
     }
-    Ok(result)
+
+    fn years(&self) -> impl Iterator<Item = &LearningYear> {
+        std::iter::once(&self.first).chain(&self.next)
+    }
+
+    fn at(&self, time: YunQiCalendarTime) -> Result<&LearningYear, String> {
+        self.years()
+            .find(|year| year.contains(time))
+            .ok_or_else(|| "请求时点无效".into())
+    }
+
+    fn boundaries(&self, start: YunQiCalendarTime, end: YunQiCalendarTime) -> Vec<Value> {
+        let mut result = Vec::new();
+        let on_day = |at| start <= at && at < end;
+        for year in self.years() {
+            if on_day(year.start()) {
+                result.push(json!({"label":"大寒交运气年", "at":format_time(year.start())}));
+            }
+            for (prefix, name, at) in year
+                .qi_starts()
+                .map(|(name, at)| ("交气", name, at))
+                .chain(year.movement_starts().map(|(name, at)| ("交运", name, at)))
+            {
+                if on_day(at) {
+                    result.push(json!({"label":format!("{prefix} · {name}"),"at":format_time(at)}));
+                }
+            }
+        }
+        result
+    }
+
+    fn partition(
+        &self,
+        from: YunQiCalendarTime,
+        until: YunQiCalendarTime,
+    ) -> Vec<YunQiCalendarTime> {
+        let mut points = vec![from, until];
+        for year in self.years() {
+            // An interior year end is the next year's first qi and movement start.
+            for (_, at) in year.qi_starts().chain(year.movement_starts()) {
+                if from < at && at < until {
+                    points.push(at);
+                }
+            }
+        }
+        points.sort_unstable();
+        points.dedup();
+        points
+    }
 }
 
 pub fn preview(body: &Value, now: YunQiCalendarTime) -> Result<Value, String> {
@@ -175,50 +177,21 @@ pub fn preview(body: &Value, now: YunQiCalendarTime) -> Result<Value, String> {
         if year == 1900 && solar_term(1900, "大寒")? >= end {
             continue;
         }
-        let first = learning(supported_day_start(start)?)?;
-        let last = learning(end.shift_milliseconds(-1))?;
-        let mut labels = vec![annual_label(&first)?];
-        let last_label = if now < end {
-            annual_label(&learning(now)?)?
-        } else {
-            annual_label(&last)?
-        };
-        if labels[0] != last_label {
-            labels.push(last_label);
+        // Show all of today's boundaries but only the years already possible at request time.
+        let last = end.shift_milliseconds(-1);
+        let day = BirthDay::new(supported_day_start(start)?, last)?;
+        let possible = day.at(now.min(last))?;
+        let mut labels = vec![day.first.label()];
+        if possible.start() != day.first.start() {
+            labels.push(possible.label());
         }
-        let boundaries = day_boundaries(&first, &last, birth_date)?;
-        date["annualLabels"] = json!(labels);
-        date["boundaries"] = Value::Array(boundaries);
+        date["annualLabels"] = labels.into();
+        date["boundaries"] = Value::Array(day.boundaries(start, end));
         matches.push(date);
     }
     let mut result = json!({});
     result["matches"] = Value::Array(matches);
     Ok(result)
-}
-
-fn partition_day(
-    first: &Value,
-    last: &Value,
-    from: YunQiCalendarTime,
-    until: YunQiCalendarTime,
-) -> Result<Vec<YunQiCalendarTime>, String> {
-    let mut points = vec![from, until];
-    for value in [first, last] {
-        for at in steps(value, "/facts/sixQi/steps")?
-            .iter()
-            .map(|s| &s["start"])
-            .chain(std::iter::once(&value["facts"]["interval"]["end"]))
-            .chain(steps(value, "/movements")?.iter().map(|s| &s["start"]))
-        {
-            let boundary = parse_datetime(scalar(at, "/localTime")?)?;
-            if from < boundary && boundary < until {
-                points.push(boundary);
-            }
-        }
-    }
-    points.sort_unstable();
-    points.dedup();
-    Ok(points)
 }
 
 pub fn comparison(body: &Value, now: YunQiCalendarTime) -> Result<Value, String> {
@@ -236,14 +209,19 @@ pub fn comparison(body: &Value, now: YunQiCalendarTime) -> Result<Value, String>
     if now < from {
         return Err("出生时间不能晚于当前时点".into());
     }
-    let current = learning(now)?;
-    let initial = learning(from)?;
+    let current_year = LearningYear::at(now)?;
+    let current = current_year.stage(now)?;
+    let until = start.add_days(1).min(now.shift_milliseconds(1));
+    let last = if time.is_some() {
+        from
+    } else {
+        until.shift_milliseconds(-1)
+    };
+    let day = BirthDay::new(from, last)?;
     let (points, precision, message) = if time.is_some() {
         (vec![from, from], "time", KNOWN)
     } else {
-        let until = start.add_days(1).min(now.shift_milliseconds(1));
-        let last = learning(until.shift_milliseconds(-1))?;
-        let points = partition_day(&initial, &last, from, until)?;
+        let points = day.partition(from, until);
         let message = if points.len() > 2 {
             AMBIGUOUS
         } else {
@@ -252,15 +230,11 @@ pub fn comparison(body: &Value, now: YunQiCalendarTime) -> Result<Value, String>
         (points, "date", message)
     };
     let ambiguous = points.len() > 2;
-    let mut result = json!({"ruleVersion":initial["ruleVersion"],"birthPrecision":precision,
+    let mut result = json!({"ruleVersion":LEARNING_RULE_VERSION,"birthPrecision":precision,
         "ambiguous":ambiguous,"message":message});
-    let mut initial = Some(initial);
     let mut candidates = Vec::with_capacity(points.len() - 1);
     for (i, pair) in points.windows(2).enumerate() {
-        let sample = match initial.take() {
-            Some(first) => first,
-            None => learning(pair[0])?,
-        };
+        let sample = day.at(pair[0])?.stage(pair[0])?;
         let label = if time.is_some() {
             "已知出生时刻".into()
         } else if ambiguous {
@@ -268,13 +242,15 @@ pub fn comparison(body: &Value, now: YunQiCalendarTime) -> Result<Value, String>
         } else {
             "当日已知时段归属一致".into()
         };
-        let mut candidate = json!({"label":label,"from":format_time(pair[0]),
-            "until":format_time(pair[1]),"learning":null,
-            "comparisons":comparisons(&sample,&current,false)?});
-        candidate["learning"] = sample;
-        candidates.push(candidate);
+        candidates.push(Value::from_iter([
+            ("label", Value::String(label)),
+            ("from", format_time(pair[0])),
+            ("until", format_time(pair[1])),
+            ("learning", sample.dto()),
+            ("comparisons", Value::Array(sample.comparisons(&current))),
+        ]));
     }
-    result["current"] = current;
+    result["current"] = current.dto();
     result["candidates"] = Value::Array(candidates);
     Ok(result)
 }

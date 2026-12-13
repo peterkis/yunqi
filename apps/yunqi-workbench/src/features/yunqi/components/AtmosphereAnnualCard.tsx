@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { InfoCard } from '../../../components/design/InfoCard';
 import { YunQiTimeDisplay } from '../../../components/time/YunQiTimeDisplay';
 import type { LearningViewModel } from '../presentation/map-learning';
@@ -17,6 +18,24 @@ function QiBreathAuraLayer() {
 
 export function AtmosphereAnnualCard({ learning }: { readonly learning: LearningViewModel }) {
   const atmosphere = useCurrentAtmosphere()!;
+  const annual = useRef<HTMLDivElement>(null);
+  // The reader can spend minutes in the timelines below this card. Pause
+  // only its decorative loops, without suspending the current-page clock.
+  useEffect(() => {
+    const card = annual.current;
+    if (!card || !atmosphere.animated || typeof IntersectionObserver !== 'function') return;
+    let active = true;
+    const observer = new IntersectionObserver(entries => {
+      const latest = entries.at(-1);
+      if (active && latest) card.toggleAttribute('data-annual-offscreen', !latest.isIntersecting);
+    }, { root: card.closest('main') });
+    observer.observe(card);
+    return () => {
+      active = false;
+      observer.disconnect();
+      card.removeAttribute('data-annual-offscreen');
+    };
+  }, [atmosphere.animated]);
   const { summary, annualElements } = learning.facts;
   const bindings = atmosphere.model.resonance;
   const fields = [
@@ -24,7 +43,7 @@ export function AtmosphereAnnualCard({ learning }: { readonly learning: Learning
     { label: '司天', value: summary.sitian, element: annualElements.sitian, binding: bindings.sitian },
     { label: '在泉', value: summary.zaiquan, element: annualElements.zaiquan, binding: bindings.zaiquan },
   ];
-  return <div className="current-overview__annual">
+  return <div className="current-overview__annual" ref={annual}>
     <InfoCard className="fusion-annual-card" label={'全年 · ' + summary.year}
       meta={<span className="fusion-handover">
         <span className="fusion-live-mark" aria-hidden="true"><span className="fusion-live-halo fusion-loop" /></span>

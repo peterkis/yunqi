@@ -1,11 +1,12 @@
 import { matchPath } from 'react-router-dom';
 import { parseYearParam } from '../lib/year-validator';
 import type { NavSegmentViewModel } from '../components/design/SegmentedNav';
+import { birthPage, prepareAssessment } from './session-pages';
 
 export const navigationItems = [
   { label: '当下运气', to: '/yunqi/current', end: true },
-  { label: '先天对照', to: '/yunqi/birth', end: true },
-  { label: '体质量表', to: '/yunqi/constitution', end: true },
+  { label: '先天对照', to: '/yunqi/birth', end: true, onIntent: birthPage.preload },
+  { label: '体质量表', to: '/yunqi/constitution', end: true, onIntent: prepareAssessment },
 ] as const satisfies readonly NavSegmentViewModel[];
 
 export type PanelRouteViewModel = {

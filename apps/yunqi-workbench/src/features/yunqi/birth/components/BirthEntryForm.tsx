@@ -74,7 +74,7 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
       : inferredYear === undefined ? [] : [inferredYear];
     return years.length ? years.map(year => ({ year, calendar, month: Number(month), day: Number(day) })) : undefined;
   }, [complete, exactLunarAge, enteredPrimary, previewReferenceDate, inferredYear, calendar, month, day]);
-  const preview = useBirthPreview(requests);
+  const preview = useBirthPreview(requests, month.length === 2 && day.length === 2);
   const enterIntent = useRef<typeof requests>(undefined);
   const today = clock.today;
   const matches = exactLunarAge && today
@@ -131,8 +131,14 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
     setModeConversion(undefined);
   }, [variant, closing]);
   useEffect(() => {
-    // The router may already have restored a field on a remounted inline form.
-    if (!closing && (variant === 'sheet' || !inputs.current.primary?.form?.contains(document.activeElement))) focus(initialFocus);
+    // A cold route can finish loading after the reader has already used the
+    // shell. A targeted main is the user's skip destination. Only take over
+    // the router's default focus or a control that has become unavailable.
+    const active = document.activeElement;
+    const main = inputs.current.primary?.closest('main');
+    const unclaimed = !active || active === document.body || active === document.documentElement ||
+      (active === main && !active.matches(':target')) || active.closest('[hidden], [inert]');
+    if (!closing && (variant === 'sheet' || unclaimed)) focus(initialFocus);
     return () => { shake.current?.cancel(); };
   }, [variant, initialFocus, closing]);
   useEffect(() => {
@@ -266,8 +272,10 @@ export function BirthEntryForm({ draft: storedDraft, onEdit, onReturn, onConfirm
     if (event.key === 'Enter') {
       event.preventDefault();
       if (pending || inputBlocked) return;
-      if (requests && !matches && !preview.failed) enterIntent.current = requests;
-      else void confirm();
+      if (requests && !matches && !preview.failed) {
+        enterIntent.current = requests;
+        preview.flush();
+      } else void confirm();
     }
   }
   async function switchMode(mode: BirthDraft['mode']) {

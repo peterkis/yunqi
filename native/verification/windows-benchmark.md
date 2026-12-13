@@ -1,5 +1,33 @@
 # Windows 桌面进程树与交互延迟实测
 
+按[动效分层验收](../../docs/motion-acceptance.md)，采集后运行
+`pnpm test:motion:device <交互.json> <候选exe>` 执行 1× 真机硬检查。
+采样命令成功仅表示原始证据完整写入，不能代替帧预算通过。
+
+## 2026-12-12 · 同引擎工作台对照
+
+两个使用 Rust 的 Windows Release 程序可以在同一设备上交替验证。用当前仓库的 Playwright 时第三个参数传 `-`。每个命令的 JSON 路径必须尚不存在，两个程序需在各自的目录保留相同文件名。旧 Node 与 Rust 的迁移复现仍使用原来的五参数格式。
+
+```powershell
+node native/verification/windows-desktop-benchmark.cjs <基线exe> <候选exe> - <启动.json> 15 startup
+node native/verification/windows-desktop-benchmark.cjs <基线exe> <候选exe> - <查询.json> 3 bridge
+node native/verification/windows-desktop-benchmark.cjs <基线exe> <候选exe> - <交互.json> 5 workbench
+node native/verification/windows-desktop-benchmark.cjs <基线exe> <候选exe> - <长会话.json> 1 workbench 30
+node native/verification/windows-desktop-benchmark.cjs <基线exe> <候选exe> - <前台内存.json> 3 memory
+node native/verification/windows-desktop-benchmark.cjs <基线exe> <候选exe> - <收起内存.json> 3 settling
+```
+
+以上依次覆盖 30 次带 CDP 的独立启动、每版本每项 90 次预热后调用、每版本 60 次分段切换、每版本至少 30 分钟分段往返，以及每版本 3 次不连接调试器的启动。脚本检测到已有同名程序会退出。请为测试留出前台，不要在其他性能测试、构建或浏览器矩阵运行期间测量。调用模式下的 old 和 rust 字段分别指基线和候选。每次启动使用新的 WebView2 用户目录，文件缓存由操作系统管理。
+
+每个测试实例退出后，工具核对临时目录的路径和身份，逐个移除其中的普通文件，只移除空目录。收到路径替换、链接或特殊文件时停止清理，保留异常供检查。
+
+- `startup` 计时从创建进程到首页阶段入口可见于 DOM 且真实年度查询成功，含测试连接成本。无调试器私有工作集仍另测。
+- `memory` 在进程创建约 3.5 秒和 12.5 秒记录 `idle` 与 `after`。使用 `groups.all.privateWorkingSet` 比较整树私有工作集。仅在两组 `foreground` 均为真、记录的窗口尺寸一致且确认展开时，按前台口径比较。此模式不开放调试端口，无法证明首屏 DOM 已就绪，也不提供查询时延。核对实际采样偏差请查看各次 `elapsedMs`。
+- `settling` 沿用完整答卷和分段操作，将第一次速览延至刘海静默后 30 秒。期间仅从进程外采集 9 组进程树和窗口状态，结果在每轮 `workbench.settling`。逐项检查 `at` 与实际开始时刻 `elapsedMs`、视口及退出状态。用此组区分收起后的短暂波动和持续驻留，不能与无调试器的前台测量混算。
+- `bridge` 在原四项上增加当下教学和交节日出生对照，保留每一笔计时。预热不计入分位数。
+- `workbench` 使用真实控件和合成答卷。窗口须处于标准动效且有焦点。各次点击或键盘输入前开始记录 rAF，包含输入所在的帧间隔，记录事件时长、LoAF、操作后的元素数量及全树私有工作集。Event Timing 可能省略短点击，未观测到的记为空值。间隔 P95 ≤ 18 ms、超过 25 ms 的比例 ≤ 1% 且最大值 ≤ 50 ms 时，单场景间隔预算才为 PASS。此为回调节奏筛查，实际显示需另查合成帧。动作窗口包含可能已经停稳的帧，不能代替端到端视觉核验。
+- 测量脚本正常退出表示采样流程完成。性能达标需检查相应的 summary、同状态下的内存和原始样本，不能由退出码推断。保留中途失败，使用新文件复测。
+
 ## 2026-11-27 安装包对照（Release，Playwright 已连接 CDP）
 
 同一台 Windows 11 Pro 10.0.26300、i7-1260P、16 逻辑核、WebView2 158。以下数据包含环回调试端口和 Playwright 连接的开销。该历史测量没有记录采样时的窗口尺寸；“首页空闲”表示页面已加载，贴顶或展开状态未留证。更新后的脚本会在两次内存采样时保存实际视口。普通启动结果见[后续审查](../../docs/rust-review-2026-11-27.md)。两个可执行文件均从离线 NSIS 安装包解出并直接运行，测试工具未安装或升级应用。每项耗时以毫秒、内存以 MiB（1,048,576 字节）表示。

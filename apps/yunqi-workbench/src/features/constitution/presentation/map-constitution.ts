@@ -176,8 +176,11 @@ export function mapAssessment(value: ConstitutionAssessmentDto): ConstitutionAss
     const name = value.results.find((result) => result.id === id)!.name;
     return { id, name, shortName: name.replace(/质$/, '') };
   };
-  const ranked = [...value.results].sort((a, b) => b.score - a.score ||
-    Number(b.status === 'yes' && b.id !== 'balanced') - Number(a.status === 'yes' && a.id !== 'balanced'));
+  type Score = ConstitutionAssessmentDto['results'][number];
+  const compare = (a: Score, b: Score) => b.score - a.score ||
+    Number(b.status === 'yes' && b.id !== 'balanced') - Number(a.status === 'yes' && a.id !== 'balanced');
+  const ranked = typeof value.results.toSorted === 'function'
+    ? value.results.toSorted(compare) : [...value.results].sort(compare);
   const matchedTypes = ranked.filter(result => value.matchedTypes.includes(result.id))
     .map(({ id, name, score }) => ({ id, name, shortName: name.replace(/质$/, ''), score }));
   const tendencyTypes = value.tendencyTypes.map(namedType);

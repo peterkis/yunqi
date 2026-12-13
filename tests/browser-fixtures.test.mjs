@@ -1,11 +1,170 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { parse } from 'yaml';
 import { expectPanelLayout, expectNoPersonalDataInUrl, waitForAnimations } from './browser/fixtures.mjs';
 import { expectMotionDurations, expectNoOutlineTransition } from './browser/motion-helpers.mjs';
 import { expectFusionLoops } from './browser/fusion-motion-helpers.mjs';
+import performanceProbe from '../native/verification/workbench-performance.cjs';
+import { createProfile } from '../native/verification/benchmark-profile.cjs';
+import { deviceMotion } from '../native/verification/check-motion-device.cjs';
+
+test('normal browser acceptance includes only 1x, 2x and 4x CPU tiers and CI isolates slower diagnostics', async () => {
+  const original = process.env.YUNQI_BROWSER_RUN_DIRECTORY;
+  try {
+    const { default: normal } = await import('../playwright.config.mjs');
+    const { default: observations } = await import('../playwright.motion-diagnostics.config.mjs');
+    const tiers = config => config.projects.filter(p => p.testMatch === '**/motion-cpu.spec.mjs')
+      .map(p => [p.metadata.cpuRate, p.metadata.motionTier]);
+    assert.deepEqual(tiers(normal), [[1, 'required'], [2, 'required'], [4, 'required']]);
+    assert.deepEqual(tiers(observations), [[6, 'focus'], [10, 'diagnostic'], [20, 'diagnostic']]);
+    const { jobs } = parse(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
+    const required = jobs['quality-gates'];
+    assert.ok(!required['continue-on-error']);
+    assert.ok(required.steps.some(s => s.run === 'pnpm test:browser' && !s['continue-on-error']));
+    const separate = jobs['motion-observations'];
+    assert.equal(separate['continue-on-error'], true);
+    for (const command of ['pnpm test:motion:focus', 'pnpm test:motion:diagnostics']) {
+      assert.ok(!required.steps.some(s => s.run?.includes(command)));
+      assert.ok(separate.steps.some(s => s.run === command && s['continue-on-error'] === true));
+    }
+  } finally {
+    if (original === undefined) delete process.env.YUNQI_BROWSER_RUN_DIRECTORY;
+    else process.env.YUNQI_BROWSER_RUN_DIRECTORY = original;
+  }
+});
+
+test('unthrottled device acceptance checks real intervals, all 18 scenes, the executable and run completeness', () => {
+  const actions = ['openStages', 'closeStages', 'annual', 'annualBack', 'time', 'calculate', 'timeBack',
+    'birth', 'form', 'firstQuestion', ...Array(7).fill('answer'), 'submit', 'review', 'reviewBack',
+    ...Array(12).fill('tab'), 'collapse', 'preview', 'restore'];
+  const viewport = { width: 400, height: 860 };
+  const record = { mode: 'release-playwright-cdp', workload: 'workbench', executables: { rust: { sha256: 'test' } },
+    runs: Array.from({ length: 5 }, (_, index) => ({
+      label: 'rust', round: index + 1, exit: { code: 0, signal: null }, userAgent: 'Windows Edg/158',
+      idle: { viewport }, after: { viewport },
+      workbench: { memory: [{ stage: 'restored', view: { focused: true } }],
+        samples: actions.map(action => ({ action, intervals: Array(30).fill(16.7), start: 100, span: 500,
+          end: 600, previous: 601, events: [], processing: [], longFrames: [] })) },
+    })) };
+  assert.equal(deviceMotion(record, 'test').passed, true);
+  assert.throws(() => deviceMotion(record, 'another'), /mismatch/);
+  const samples = record.runs[0].workbench.samples;
+  samples[0].intervals[0] = 60;
+  assert.equal(deviceMotion(record, 'test').passed, false);
+  for (const run of record.runs) run.workbench.samples[0].intervals.fill(17.8);
+  assert.equal(deviceMotion(record, 'test').passed, false);
+  samples.pop();
+  assert.throws(() => deviceMotion(record, 'test'), /Missing windows/);
+  record.runs.pop();
+  assert.throws(() => deviceMotion(record, 'test'), /five independent/);
+});
+
+test('a release probe disposes only its own fresh profile and preserves its neighbours', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'yunqi-profile-test-'));
+  const old = await createProfile(root, 1, 'old');
+  const next = await createProfile(root, 1, 'rust');
+  const saved = join(old.dir, 'retain.txt');
+  await writeFile(saved, 'owned by the other probe');
+  await assert.rejects(createProfile(root, 1, 'old'), { code: 'EEXIST' });
+  await assert.rejects(createProfile(root, 1, '../old'));
+  await assert.rejects(createProfile(root, 0, 'rust'));
+  const nested = join(next.dir, 'Default');
+  await mkdir(nested);
+  await writeFile(join(nested, 'store'), 'generated');
+  await next.dispose();
+  assert.equal(existsSync(next.dir), false);
+  assert.equal(await readFile(saved, 'utf8'), 'owned by the other probe');
+  await old.dispose();
+  await rmdir(root);
+});
+
+test('profile cleanup tolerates WebView2 removing its own lock after enumeration', async context => {
+  const root = await mkdtemp(join(tmpdir(), 'yunqi-profile-test-'));
+  const profile = await createProfile(root, 1, 'rust');
+  const lock = join(profile.dir, 'lockfile');
+  await writeFile(lock, 'temporary');
+  const realpath = fs.realpath;
+  let disappeared = false;
+  context.mock.method(fs, 'realpath', async (...args) => {
+    if (args[0] === lock && !disappeared) {
+      await unlink(lock);
+      disappeared = true;
+    }
+    return realpath(...args);
+  });
+  await profile.dispose();
+  assert.equal(disappeared, true);
+  assert.equal(existsSync(profile.dir), false);
+  await rmdir(root);
+});
+
+test('a release probe refuses redirected or replaced profile directories', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'yunqi-profile-test-'));
+  const profile = await createProfile(root, 1, 'rust');
+  const neighbour = join(root, 'neighbour');
+  await mkdir(neighbour);
+  const link = join(profile.dir, 'link');
+  await symlink(neighbour, link, process.platform === 'win32' ? 'junction' : 'dir');
+  try {
+    await assert.rejects(profile.dispose(), /link|special file/);
+    assert.ok(existsSync(neighbour));
+  } finally {
+    await unlink(link);
+  }
+  const held = join(root, 'held');
+  await rename(profile.dir, held);
+  await mkdir(profile.dir);
+  await assert.rejects(profile.dispose(), /replaced/);
+  await rmdir(profile.dir);
+  await rename(held, profile.dir);
+  await profile.dispose();
+  await rmdir(neighbour);
+  await rmdir(root);
+});
+
+test('compact memory observations include 12.5 seconds and record delays without accumulating drift', async () => {
+  let clock = 500;
+  const timeline = await performanceProbe.compactTimeline(async () => {
+    const observed = clock;
+    clock += clock === 9000 ? 2450 : 120;
+    return observed;
+  }, () => clock, async duration => { assert.ok(duration >= 0); clock += duration; });
+  assert.deepEqual(timeline.map(m => m.at), [3500, 8500, 10500, 12500, 15000, 18000, 20500, 23000, 30000]);
+  assert.equal(timeline[2].elapsedMs, 10950);
+  assert.equal(timeline[3].elapsedMs, 12500);
+  assert.equal(timeline.at(-1).elapsedMs, 30000);
+  for (const entry of timeline) assert.equal(entry.tree, entry.elapsedMs + 500);
+});
+
+test('frame budgets retain every interruption even when P95 hides a single slow frame', () => {
+  const sample = (intervals, events = [], longFrames = [], processing = []) =>
+    ({ action: 'tab', intervals, events, longFrames, processing });
+  const frames = Array(100).fill(16.7);
+  const { tab } = performanceProbe.summarize([sample(frames, [24], [], [4]), sample([52, 16], [72], [64], [39])]);
+  assert.equal(tab.windows, 2);
+  assert.equal(tab.interruptedWindows, 1);
+  assert.equal(tab.over50, 1);
+  assert.equal(tab.frames.p95, 16.7);
+  assert.equal(tab.frames.max, 52);
+  assert.equal(tab.observedClicks.p50, 24);
+  assert.equal(tab.clickProcessing.max, 39);
+  assert.equal(tab.longFrames.max, 64);
+  assert.equal(tab.intervalBudget, 'FAIL');
+  assert.equal(performanceProbe.summarize([sample(frames)]).tab.intervalBudget, 'PASS');
+  assert.equal(performanceProbe.summarize([sample(frames)]).tab.observedClicks, null);
+  assert.equal(performanceProbe.summarize([sample([...frames, 33, 33])]).tab.intervalBudget, 'FAIL');
+  for (const intervals of [[], [0], [NaN], [16, -1]]) {
+    assert.throws(() => performanceProbe.summarize([sample(intervals)]));
+  }
+  assert.throws(() => performanceProbe.summarize([]));
+});
 
 // Reuse the Workbench's existing test dependency; add no runtime dependency.
 const { JSDOM } = createRequire(new URL('../apps/yunqi-workbench/package.json', import.meta.url))('jsdom');

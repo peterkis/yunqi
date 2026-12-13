@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { ArrowLeft, ChevronDown } from 'lucide-react';
 import { Button } from '../../../components/design/Button';
 import { InlineText } from '../../../components/design/InlineText';
@@ -24,6 +24,12 @@ import { FloatingConfirmHud } from './FloatingConfirmHud';
 import { useConstitutionReviewMotion } from './useConstitutionReviewMotion';
 
 export const ANSWER_HOLD_MS = 140;
+
+// The browser still sizes these prompts at the live width and font. Only
+// their React subtree is reused while moving through the same edition.
+const PromptSizes = memo(function PromptSizes({ questions }: Pick<ConstitutionQuestionnaireViewModel, 'questions'>) {
+  return questions.map(item => <span key={item.id} aria-hidden="true" data-prompt={item.text} />);
+});
 
 function frameAnswerPrompt(heading: HTMLHeadingElement, preservePosition: boolean) {
   if (heading.ownerDocument.activeElement !== heading) return;
@@ -102,9 +108,12 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
   const dimensionsId = useId();
   const formId = useId();
   const confirming = confirmingSexChange || confirmingEnd;
-  const questions = sex === '' ? [] : questionnaire.questions.filter((question) => question.sex === 'all' || question.sex === sex);
+  const questions = useMemo(() => sex === '' ? [] : questionnaire.questions.filter(
+    question => question.sex === 'all' || question.sex === sex), [questionnaire.questions, sex]);
   const question = questions[questionIndex];
-  const completed = questions.filter((item) => answers[item.id] !== undefined).length;
+  const progress = useMemo(() => sex !== '' ? mapQuestionnaireProgress(questionnaire, sex, answers, question?.id) : undefined,
+    [questionnaire, sex, answers, question?.id]);
+  const completed = progress?.completed ?? 0;
   const total = questions.length;
   const hasResult = assessment !== undefined;
   const showResult = hasResult && !review;
@@ -115,7 +124,6 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
   const selectedValue = question && (editing ? correction : answers[question.id]);
   const hasSession = sex !== '';
   const complete = hasSession && !question && !assessment;
-  const progress = sex !== '' ? mapQuestionnaireProgress(questionnaire, sex, answers, question?.id) : undefined;
   const completionPercent = total > 0 ? completed / total * 100 : 0;
   const dimensionsOpen = dimensionsOverride ?? dimensionsFit;
   const measureDimensions = visible && !review && !assessment && question !== undefined && dimensionsOverride === undefined;
@@ -427,7 +435,8 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
     if (!confirming && (!hasSession || completed < questions.length || mutation.isError)) score(answers);
   }
 
-  const disclosureRows = !assessment && <div className="constitution-notes" data-reserve-context={!context && currentFallback !== undefined || undefined}>
+  const reserveContext = !context && currentFallback !== undefined;
+  const disclosureRows = useMemo(() => !hasResult && <div className="constitution-notes" data-reserve-context={reserveContext || undefined}>
     <details className="constitution-disclosure constitution-source">
       <MoreRowSummary>量表来源与适用说明</MoreRowSummary>
       <p className="constitution-meta num"><InlineText>{`${questionnaire.title} · ${questionnaire.version}`}</InlineText></p>
@@ -435,7 +444,7 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
       <SourceCitation title={`${questionnaire.standard} · ${questionnaire.title}`}>{questionnaire.standard}</SourceCitation>
     </details>
     <ConstitutionContextDetails context={context} />
-  </div>;
+  </div>, [hasResult, reserveContext, questionnaire, context]);
   const answering = Boolean(question && (!hasResult || editing));
   const actions = hasSession ? <ConstitutionActionBar confirming={confirmingEnd}
     onRequest={requestEnd} onCancel={cancelEnd} onDestroy={end}>
@@ -498,7 +507,8 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
         {sex === '' ? <fieldset className="constitution-sex" disabled={mutation.isPending} ref={sexRef} tabIndex={-1}>
           <legend>选择量表所用性别以开始作答</legend>
           <p id={helpId} className="constitution-meta"><InlineText>一题一屏 · 无默认答案 · 切换将清空作答</InlineText></p>
-          <ConstitutionSexCards describedBy={helpId} disabled={mutation.isPending} onChange={changeSex} />
+          <ConstitutionSexCards describedBy={helpId} disabled={mutation.isPending}
+            questions={questionnaire.questions} onChange={changeSex} />
         </fieldset> : null}
         {hasSession && <div>
           {review === 'list' ? (
@@ -522,8 +532,7 @@ export function ConstitutionForm({ questionnaire, context, currentFallback, onSe
                   </>}
                 </div>
                 <div className="constitution-prompt-slot">
-                  {/* Overlay the edition's prompts for intrinsic sizing at the current font and width. */}
-                  {questions.map(item => <span key={item.id} aria-hidden="true" data-prompt={item.text} />)}
+                  <PromptSizes questions={questions} />
                   <h3 key={'active-' + question.id} id={questionId} className="constitution-question-title" data-resume-question="" tabIndex={-1} ref={headingRef}>{question.text}</h3>
                 </div>
                 <p id={helpId} className="constitution-meta num">

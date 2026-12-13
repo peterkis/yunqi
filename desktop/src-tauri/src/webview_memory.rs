@@ -35,6 +35,19 @@ impl State {
             state => state,
         }
     }
+
+    fn timer_ms(self, previous: Self, fired: bool, now: Instant) -> Option<u32> {
+        let Self::Waiting(since) = self else {
+            return None;
+        };
+        if self == previous && !fired {
+            return None;
+        }
+        // WM_TIMER is approximate and periodic. If it arrives just before
+        // the deadline, the next tick would otherwise be a full period later.
+        let remaining = IDLE_DELAY.saturating_sub(now.saturating_duration_since(since));
+        Some(remaining.as_nanos().div_ceil(1_000_000).max(1) as u32)
+    }
 }
 
 thread_local! {
@@ -96,18 +109,22 @@ fn apply_requested_level() {
 }
 
 pub fn update(hwnd: HWND, inactive: bool) {
+    sync(hwnd, inactive, false);
+}
+
+fn sync(hwnd: HWND, inactive: bool, fired: bool) {
     let previous = STATE.get();
-    let next = previous.requested(inactive, VIEW.with_borrow(Option::is_some), Instant::now());
-    if previous != next {
-        if matches!(next, State::Waiting(_)) {
-            if unsafe { SetTimer(hwnd, TIMER, IDLE_DELAY.as_millis() as u32, None) } == 0 {
-                return;
-            }
-        } else if matches!(previous, State::Waiting(_)) {
-            unsafe { KillTimer(hwnd, TIMER) };
+    let now = Instant::now();
+    let next = previous.requested(inactive, VIEW.with_borrow(Option::is_some), now);
+    if let Some(ms) = next.timer_ms(previous, fired, now) {
+        // SAFETY: the window thread owns this HWND and its memory timer.
+        if unsafe { SetTimer(hwnd, TIMER, ms, None) } == 0 {
+            return;
         }
-        STATE.set(next);
+    } else if previous != next && matches!(previous, State::Waiting(_)) {
+        unsafe { KillTimer(hwnd, TIMER) };
     }
+    STATE.set(next);
     apply_requested_level();
 }
 
@@ -115,7 +132,7 @@ pub fn deadline(hwnd: HWND, inactive: bool) {
     // A queued timer may outlive KillTimer. An old one cannot start a wait,
     // and requested() checks the current wait's start before asking for LOW.
     if matches!(STATE.get(), State::Waiting(_)) {
-        update(hwnd, inactive);
+        sync(hwnd, inactive, true);
     }
 }
 
@@ -130,6 +147,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_early_tick_only_waits_for_the_unexpired_part_of_the_idle_delay() {
+        let start = Instant::now();
+        let waiting = State::Normal.requested(true, true, start);
+        assert_eq!(waiting.timer_ms(State::Normal, false, start), Some(10_000));
+        let early = start + IDLE_DELAY - Duration::from_micros(7568);
+        let pending = waiting.requested(true, true, early);
+        assert_eq!(pending, waiting);
+        assert_eq!(pending.timer_ms(waiting, false, early), None);
+        assert_eq!(pending.timer_ms(waiting, true, early), Some(8));
+        let last = start + IDLE_DELAY - Duration::from_micros(1);
+        assert_eq!(pending.timer_ms(waiting, true, last), Some(1));
+        let low = pending.requested(true, true, start + IDLE_DELAY);
+        assert_eq!(low, State::Low);
+        assert_eq!(low.timer_ms(pending, true, start + IDLE_DELAY), None);
+        let reopened = pending.requested(false, true, last);
+        assert_eq!(reopened, State::Normal);
+        assert_eq!(reopened.timer_ms(pending, true, last), None);
+    }
+
+    #[test]
     fn brief_fold_and_stale_timer_cannot_lower_a_reopened_or_newly_folded_view() {
         let start = Instant::now();
         let reopened = start + IDLE_DELAY / 2;
@@ -140,6 +177,10 @@ mod tests {
         let second = normal.requested(true, true, refolded);
         assert_eq!(second, State::Waiting(refolded));
         assert_eq!(second.requested(true, true, start + IDLE_DELAY), second);
+        assert_eq!(
+            second.timer_ms(second, true, start + IDLE_DELAY),
+            Some(6000)
+        );
         let low = second.requested(true, true, refolded + IDLE_DELAY);
         assert_eq!(low, State::Low);
         assert_eq!(

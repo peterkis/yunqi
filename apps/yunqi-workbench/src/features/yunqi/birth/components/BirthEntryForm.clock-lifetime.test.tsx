@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { onlineManager, type QueryClient } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import '../../../../test/prepare-session-pages';
 import { App } from '../../../../app/App';
 import { AppProviders } from '../../../../providers/AppProviders';
 import { createWorkbenchQueryClient } from '../../../../providers/QueryProvider';

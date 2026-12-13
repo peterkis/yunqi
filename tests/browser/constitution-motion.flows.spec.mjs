@@ -54,10 +54,44 @@ test('answer review expands from its button, returns to it and retraces an inter
       expect(savedScroll).toBeGreaterThan(0);
       const anchor = await trigger.boundingBox();
       await speed(0.12);
+      if (full) await page.evaluate(() => {
+        // Counting descendants in the mounted picture would miss an expensive
+        // whole-list clone followed by trimming. Observe actual deep copies.
+        const clone = Node.prototype.cloneNode;
+        const copied = [];
+        Node.prototype.cloneNode = function (deep) {
+          if (deep && this instanceof Element) {
+            if (this.matches('.constitution-answer-list > li')) copied.push(this);
+            else copied.push(...this.querySelectorAll('.constitution-answer-list > li'));
+          }
+          return clone.call(this, deep);
+        };
+        window.finishReviewCopies = () => {
+          Node.prototype.cloneNode = clone;
+          delete window.finishReviewCopies;
+          return copied;
+        };
+      });
       await trigger.click();
       await expect(first).toBeFocused();
       await expect(result).toHaveCount(0);
       if (full) {
+        const rows = await list.evaluate(element => {
+          const copied = window.finishReviewCopies();
+          const main = element.closest('main');
+          const { top, bottom } = main.getBoundingClientRect();
+          const covered = Number.parseFloat(getComputedStyle(main).scrollPaddingBlockStart) || 0;
+          const live = [...element.children];
+          const visible = live.filter(row => {
+            const box = row.getBoundingClientRect();
+            return box.bottom > top + covered && box.top < bottom;
+          });
+          return { total: live.length, visible: visible.map(row => live.indexOf(row)), copied: copied.map(row => live.indexOf(row)) };
+        });
+        expect(rows.total).toBe(26);
+        expect(rows.visible.length).toBeGreaterThan(0);
+        expect(rows.visible.length).toBeLessThan(rows.total);
+        expect(rows.copied).toEqual(rows.visible);
         const forward = await readMorph();
         const reading = await main.boundingBox();
         const target = await list.boundingBox();
@@ -660,16 +694,19 @@ test('destroy confirmation can be cancelled during the reveal and with focus out
     performance.now = () => slowTime(now());
     window.requestAnimationFrame = callback => frame(time => callback(slowTime(time)));
   });
-  await trigger.press('Enter');
   const cancel = confirmation.getByRole('button', { name: '取消', exact: true });
-  await expect(cancel).toBeFocused();
-  if (full) {
-    const point = await page.waitForFunction(() => {
+  // Start observing before sending the trusted key. On a busy workstation the
+  // focus assertion can otherwise finish after the intermediate pose has passed.
+  const [point] = await Promise.all([
+    full && page.waitForFunction(() => {
       const cancel = document.querySelector('.constitution-actions[data-destroy-revealing] .constitution-actions__state--confirm .ds-button--text');
       if (!cancel || Number(getComputedStyle(cancel).opacity) < .05) return false;
       const { x, y, width, height } = cancel.getBoundingClientRect();
       return { x: x + width / 2, y: y + height / 2 };
-    }, undefined, { polling: 'raf' }).then(handle => handle.jsonValue());
+    }, undefined, { polling: 'raf' }).then(handle => handle.jsonValue()),
+    trigger.press('Enter').then(() => expect(cancel).toBeFocused()),
+  ]);
+  if (full) {
     await page.mouse.click(point.x, point.y);
   } else {
     await cancel.click();

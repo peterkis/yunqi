@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { InfoCard } from '../../../components/design/InfoCard';
-import { YunQiTimeDisplay } from '../../../components/time/YunQiTimeDisplay';
+import { toHumanLocalTime, YunQiTimeDisplay } from '../../../components/time/YunQiTimeDisplay';
 import type { LearningViewModel, MovementViewModel } from '../presentation/map-learning';
 import type { YunQiTimeViewModel } from '../presentation/view-model';
 import './CurrentCalculationTimeline.css';
@@ -18,11 +18,12 @@ function TimeRange({ start, end, variant }: {
   </span>;
 }
 
-function StageSequence({ kind, stages, currentIndex, years }: {
+function StageSequence({ kind, stages, currentIndex, years, prepared }: {
   readonly kind: 'qi' | 'movement';
   readonly stages: readonly Pick<MovementViewModel, 'index' | 'name' | 'start' | 'end'>[];
   readonly currentIndex: number;
   readonly years?: string;
+  readonly prepared: boolean;
 }) {
   const headingId = useId();
   return <section className="calculation-sequence" data-kind={kind} aria-labelledby={headingId}>
@@ -31,13 +32,14 @@ function StageSequence({ kind, stages, currentIndex, years }: {
       const current = stage.index === currentIndex;
       return <li key={stage.index} aria-current={current ? 'step' : undefined}>
         <span className="calculation-sequence__label">{stage.name}{current && <span className="calculation-sequence__badge">当前</span>}</span>
-        <TimeRange start={stage.start} end={stage.end} variant="month-day-second" />
+        {prepared ? <TimeRange start={stage.start} end={stage.end} variant="month-day-second" />
+          : `${toHumanLocalTime(stage.start.localTime, 'month-day-second')} → ${toHumanLocalTime(stage.end.localTime, 'month-day-second')}`}
       </li>;
     })}</ol>
   </section>;
 }
 
-export function CurrentCalculationTimeline({ learning }: { readonly learning: LearningViewModel }) {
+export function CurrentCalculationTimeline({ learning, prepared }: { readonly learning: LearningViewModel; readonly prepared: boolean }) {
   const { inputTime, summary, timeline, currentStep } = learning.facts;
   const { start, end } = summary.interval;
   const years = `${start.localTime.slice(0, 4)}–${end.localTime.slice(0, 4)}`;
@@ -46,7 +48,7 @@ export function CurrentCalculationTimeline({ learning }: { readonly learning: Le
       <div><dt>计算时刻</dt><dd><YunQiTimeDisplay value={inputTime} /></dd></div>
       <div><dt>运气年</dt><dd><TimeRange start={start} end={end} variant="year-minute" /></dd></div>
     </dl>
-    <StageSequence kind="qi" stages={timeline} currentIndex={currentStep.index} years={years} />
-    <StageSequence kind="movement" stages={learning.movements} currentIndex={learning.currentMovement.index} />
+    <StageSequence kind="qi" stages={timeline} currentIndex={currentStep.index} years={years} prepared={prepared} />
+    <StageSequence kind="movement" stages={learning.movements} currentIndex={learning.currentMovement.index} prepared={prepared} />
   </InfoCard>;
 }

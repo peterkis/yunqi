@@ -342,67 +342,6 @@ test.describe('automatic motion during transition playback', () => {
   });
 });
 
-test.describe('M1-e environment-related CPU sampling', () => {
-  test.use({ inFlightProbe: true });
-  test('20x CPU tab transitions report the in-flight downgrade (environment-related)', async ({ page, context, motionMode, browser }, testInfo) => {
-    test.skip(motionMode !== 'full', 'The CDP observation runs once, in flows-chromium only.');
-    test.setTimeout(90_000);
-    testInfo.annotations.push({ type: 'environment-related', description: '20x throttling depends on host rendering load; expected downgrade is a soft assertion.' });
-    const cdp = await context.newCDPSession(page);
-    const observations = [];
-    try {
-      // Load at normal speed: the card measures the two tab switches, and a
-      // throttled initial load can exceed the API wait on a shared CI runner.
-      await loadCurrent(page);
-      await expect(page.locator('.theme-root')).toHaveAttribute('data-motion', 'full');
-      expect(await page.evaluate(() => sessionStorage.getItem('yunqi-motion-frame-in-flight'))).toBeNull();
-      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 20 });
-      await page.evaluate(() => {
-        window.cpuMotionSample = { intervals: [], loaf: [] };
-        let previous;
-        const sample = timestamp => {
-          if (previous !== undefined) window.cpuMotionSample.intervals.push(timestamp - previous);
-          previous = timestamp;
-          window.cpuMotionFrame = requestAnimationFrame(sample);
-        };
-        window.cpuMotionFrame = requestAnimationFrame(sample);
-        if (PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')) {
-          window.cpuMotionObserver = new PerformanceObserver(list => {
-            window.cpuMotionSample.loaf.push(...list.getEntries().map(entry => ({ startTime: entry.startTime, duration: entry.duration })));
-          });
-          window.cpuMotionObserver.observe({ type: 'long-animation-frame', buffered: false });
-        }
-      });
-      for (const label of ['先天对照', '当下运气']) {
-        // The SPA commits this transition in a view-transition callback.
-        // Await the route and its focus target explicitly after dispatch.
-        await page.getByRole('link', { name: label, exact: true }).click({ noWaitAfter: true });
-        await expect(page).toHaveURL(label === '先天对照' ? /\/yunqi\/birth(?:\?|$)/ : /\/yunqi\/current(?:\?|$)/);
-        if (label === '先天对照') {
-          await expect(page.getByRole('textbox', { name: '年龄' })).toBeFocused();
-        } else await expect(page.getByRole('main')).toBeFocused();
-        await waitForAnimations(page);
-        observations.push(await page.evaluate(label => ({ label, level: document.querySelector('.theme-root').dataset.motion,
-          stored: sessionStorage.getItem('yunqi-motion-frame-in-flight') }), label));
-      }
-      await expect.poll(() => page.evaluate(() => sessionStorage.getItem('yunqi-motion-frame-in-flight'))).not.toBeNull();
-      const actual = await page.evaluate(() => ({ level: document.querySelector('.theme-root').dataset.motion,
-        stored: sessionStorage.getItem('yunqi-motion-frame-in-flight'), sample: window.cpuMotionSample }));
-      const reason = actual.stored === 'frame-in-flight' ? 'frame-in-flight' : 'default';
-      await expectMotionCopy(page, { level: actual.level, reason, engine: `Chromium ${browser.version().split('.')[0]}` });
-      await testInfo.attach('20x-cpu-motion-observation', { body: JSON.stringify({ rate: 20, environmentRelated: true, observations, ...actual }), contentType: 'application/json' });
-      expect.soft(actual.level, 'Environment-related: 20x CPU should downgrade after two tab switches').toBe('reduced');
-      expect.soft(actual.stored, 'Environment-related: the downgrade should be attributed to in-flight sampling').toBe('frame-in-flight');
-    } finally {
-      // Restore this owned page even when an assertion fails.
-      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-      await page.evaluate(() => { cancelAnimationFrame(window.cpuMotionFrame); window.cpuMotionObserver?.disconnect(); });
-      await testInfo.attach('20x-cpu-tab-observations', { body: JSON.stringify(observations), contentType: 'application/json' });
-      await cdp.detach();
-    }
-  });
-});
-
 test('tab feedback settles on the latest selection when reversed mid-flight', async ({ page, motionMode }, testInfo) => {
   await page.goto('/src/test/design-foundations.html');
   const nav = page.getByRole('navigation', { name: '视图', exact: true });

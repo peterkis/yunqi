@@ -5,11 +5,9 @@ import { InquiryEntryPage } from '../features/inquiry/pages/InquiryEntryPage';
 import { CurrentYunQiView } from '../features/yunqi/components/CurrentYunQiView';
 import { PanelDaylight } from '../features/yunqi/components/PanelDaylight';
 import { CurrentClassicsView } from '../features/yunqi/components/CurrentClassicsView';
-import { BirthComparisonPage } from '../features/yunqi/birth/components/BirthComparisonPage';
-import { BirthAssessmentSession } from '../features/yunqi/birth/components/BirthAssessmentSession';
+import { assessmentPage, birthPage, linkedAssessmentPage } from './session-pages';
 import { useBirthComparison } from '../features/yunqi/birth/hooks/useBirthComparison';
 import type { ConstitutionSessionProgress } from '../features/constitution/components/ConstitutionForm';
-import { ConstitutionPage } from '../features/constitution/pages/ConstitutionPage';
 import { TimeAnalysisView } from '../features/yunqi/time-analysis/components/TimeAnalysisView';
 import { YearAnalysisLayout } from '../features/yunqi/year-analysis/components/YearAnalysisLayout';
 import { YearAnalysisPage } from '../features/yunqi/year-analysis/components/YearAnalysisPage';
@@ -45,14 +43,14 @@ export function AppRoutes() {
     />
     <RetainedSession active={currentActive}><CurrentYunQiView /></RetainedSession>
     <RetainedSession active={birthActive}>
-      <BirthComparisonPage comparison={birth} onAssess={openAssessment}
+      <birthPage.Session comparison={birth} onAssess={openAssessment}
         linkedProgress={linkedProgress} onDiscardAssessment={discardAssessment} />
     </RetainedSession>
-    <RetainedSession active={constitutionActive && !assessment}><ConstitutionPage /></RetainedSession>
+    <RetainedSession active={constitutionActive && !assessment}><assessmentPage.Session /></RetainedSession>
     {assessment && constitutionActive && birth.isPending &&
       <p role="status" className="birth-note">正在替换出生资料，关联量表暂时无法作答。</p>}
     {assessment && <RetainedSession key={answerSession} active={constitutionActive} paused={birth.isPending}>
-      <BirthAssessmentSession comparison={assessment} onProgressChange={setLinkedProgress} />
+      <linkedAssessmentPage.Session comparison={assessment} onProgressChange={setLinkedProgress} />
     </RetainedSession>}
     <Routes>
       <Route

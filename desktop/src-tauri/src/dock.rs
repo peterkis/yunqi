@@ -136,6 +136,9 @@ thread_local! {
     static CONFIG: RefCell<(PathBuf, Preferences)> = RefCell::default();
     static NOTCH: RefCell<Option<NotchFrame>> = const { RefCell::new(None) };
     static FOLDED: Cell<bool> = const { Cell::new(false) };
+    // Only an actual top-level deactivation starts a background wait. Focus
+    // moves between the parent and WebView child during ordinary input.
+    static DEACTIVATED: Cell<bool> = const { Cell::new(false) };
     static EDITING: Cell<bool> = const { Cell::new(false) };
     static DRAGGING: Cell<bool> = const { Cell::new(false) };
     static MOVE_START: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
@@ -318,9 +321,24 @@ fn panel_bounds(screen: &Screen, prefs: &Preferences, folded: bool) -> RECT {
     }
 }
 
+fn wants_idle_memory(
+    hidden: bool,
+    compact: Option<bool>,
+    background: bool,
+    inside: impl FnOnce() -> Option<bool>,
+) -> bool {
+    // A moving notch or visible preview needs normal resources even if the
+    // clinician is still working in another app. Never guess a missing cursor.
+    hidden || compact.unwrap_or_else(|| background && inside() == Some(false))
+}
+
 fn memory_inactive(hwnd: HWND) -> bool {
-    FOLDED.get() || unsafe { IsIconic(hwnd) != 0 }
-        || NOTCH.with_borrow(|frame| frame.as_ref().is_some_and(NotchFrame::is_idle_compact))
+    wants_idle_memory(
+        FOLDED.get() || unsafe { IsIconic(hwnd) != 0 },
+        NOTCH.with_borrow(|frame| frame.as_ref().map(NotchFrame::is_idle_compact)),
+        DEACTIVATED.get(),
+        || cursor_inside(hwnd),
+    )
 }
 
 pub(super) fn sync_memory(hwnd: HWND) {
@@ -547,6 +565,11 @@ fn hover_active(hwnd: HWND) -> bool {
 }
 
 pub fn pointer_boundary(hwnd: HWND, entered: bool) {
+    if DEACTIVATED.get() && !collapsed() {
+        // Restore on hover, before the first click. A pointer leaving the
+        // inactive panel must get a fresh idle delay.
+        sync_memory(hwnd);
+    }
     if !hover_active(hwnd) {
         return;
     }
@@ -742,6 +765,10 @@ unsafe extern "system" fn messages(
     _: usize,
 ) -> LRESULT {
     match msg {
+        WM_ACTIVATE => {
+            DEACTIVATED.set((w & 0xffff) == WA_INACTIVE as usize);
+            sync_memory(hwnd);
+        }
         WM_NCACTIVATE if collapsed() => {
             // Let Tao handle real activation and focus. The -1 sentinel prevents
             // DefWindowProc from painting a caption into transparent notch pixels.
@@ -847,6 +874,7 @@ unsafe extern "system" fn messages(
             return 0;
         }
         WM_DESTROY => {
+            DEACTIVATED.set(false);
             care::stop(hwnd);
             shadow::close(hwnd);
             super::webview_memory::detach(hwnd);
@@ -864,6 +892,17 @@ unsafe extern "system" fn messages(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_memory_never_delays_a_hover_preview_or_an_active_panel() {
+        assert!(wants_idle_memory(false, None, true, || Some(false)));
+        assert!(!wants_idle_memory(false, None, true, || Some(true)));
+        assert!(!wants_idle_memory(false, None, true, || None));
+        assert!(!wants_idle_memory(false, None, false, || unreachable!()));
+        assert!(!wants_idle_memory(false, Some(false), true, || unreachable!()));
+        assert!(wants_idle_memory(false, Some(true), false, || unreachable!()));
+        assert!(wants_idle_memory(true, Some(false), false, || unreachable!()));
+    }
 
     #[test]
     fn old_window_settings_enable_care_and_an_explicit_off_choice_survives_reload() {

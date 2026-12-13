@@ -1,5 +1,5 @@
 import type { PropsWithChildren } from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -22,6 +22,86 @@ function renderPage() {
 }
 
 describe('CurrentYunQiPage', () => {
+  it('keeps folded facts searchable and prepares each disclosure independently without opening or moving focus', async () => {
+    const user = userEvent.setup();
+    const { learning } = renderPage();
+    const stages = screen.getByText('其余阶段').closest('details')!;
+    const technical = screen.getByText('计算说明与版本').closest('details')!;
+    expect(stages.querySelector('.current-stage-navigation, .current-stage-row')).toBeNull();
+    expect(technical.querySelector('.calculation-sequence time')).toBeNull();
+    for (const step of [...learning.facts.timeline, ...learning.movements]) {
+      expect(stages).toHaveTextContent(step.name);
+      expect(stages).toHaveTextContent(step.status.label);
+      for (const time of [step.start, step.end]) {
+        expect(stages).toHaveTextContent(time.localTime.slice(5, step.status.code === 'current' ? 16 : 10).replace('T', ' '));
+        expect(technical).toHaveTextContent(time.localTime.slice(5, 19).replace('T', ' '));
+      }
+    }
+    expect(stages).toHaveTextContent(learning.facts.currentStep.hostQi);
+    expect(stages).toHaveTextContent(learning.currentMovement.guestLabel);
+    const link = screen.getByRole('link', { name: '年度详情' });
+    link.focus();
+    await user.hover(stages.querySelector('summary')!);
+    expect(link).toHaveFocus();
+    expect(stages.open).toBe(false);
+    expect(stages.querySelectorAll('.current-stage-navigation')).toHaveLength(2);
+    expect(stages.querySelectorAll('[data-initial-stage]')).toHaveLength(2);
+    expect(technical.querySelector('.calculation-sequence time')).toBeNull();
+    // user-event skips native summary elements in its synthetic tab order.
+    act(() => technical.querySelector('summary')!.focus());
+    expect(technical.querySelector('summary')).toHaveFocus();
+    expect(technical.open).toBe(false);
+    const endpoint = technical.querySelector('.calculation-sequence time');
+    expect(endpoint).toHaveAttribute('datetime', learning.facts.timeline[0].start.localTime);
+    await user.click(technical.querySelector('summary')!);
+    expect(endpoint).toBeVisible();
+    await user.click(technical.querySelector('summary')!);
+    expect(technical.querySelector('.calculation-sequence time')).toBe(endpoint);
+    expect(endpoint).not.toBeVisible();
+    await user.click(stages.querySelector('summary')!);
+    await user.click(within(stages).getByRole('button', { name: '收起三之气详情' }));
+    await user.click(within(stages).getByRole('button', { name: '展开三之气详情' }));
+    expect(stages.querySelectorAll('[data-initial-stage]')).toHaveLength(1);
+  });
+
+  it('uses the latest snapshot for a native open and keeps previously opened comparisons mounted when folded', async () => {
+    const dto = createLearningDto();
+    const page = (learning: ReturnType<typeof mapLearning>) =>
+      <CurrentYunQiPage viewModel={learning.facts} learning={learning} />;
+    const { rerender } = render(page(mapLearning(dto)), { wrapper: PageWrapper });
+    const stages = screen.getByText('其余阶段').closest('details')!;
+    const technical = screen.getByText('计算说明与版本').closest('details')!;
+    const currentStep = dto.facts.sixQi.steps[3];
+    const currentMovement = { ...dto.currentMovement, start: currentStep.start, end: currentStep.end };
+    const next = mapLearning({ ...dto, facts: { ...dto.facts, currentStep }, currentMovement, movements: [currentMovement] });
+    rerender(page(next));
+    expect(stages).toHaveTextContent('四之气 当前');
+    expect(stages).not.toHaveTextContent('三之气 当前');
+    const movement = technical.querySelector('.calculation-sequence[data-kind="movement"]')!;
+    expect(movement).toHaveTextContent(currentMovement.start.localTime.slice(5, 19).replace('T', ' '));
+    expect(movement).not.toHaveTextContent(dto.currentMovement.start.localTime.slice(5, 19).replace('T', ' '));
+    stages.open = true;
+    await waitFor(() => expect(stages.querySelector('.current-stage-row')).toBeInTheDocument());
+    expect(within(stages).getByRole('button', { name: '收起四之气详情' })).toHaveAttribute('aria-expanded', 'true');
+    const toggle = within(stages).getByRole('button', { name: '展开初之气详情' });
+    const panel = document.getElementById(toggle.getAttribute('aria-controls')!)!;
+    expect(panel).toHaveAttribute('hidden');
+    expect(panel.querySelector('.current-stage-comparison')).toBeNull();
+    fireEvent.click(toggle);
+    const comparison = panel.querySelector('.current-stage-comparison');
+    expect(comparison).toBeVisible();
+    fireEvent.click(toggle);
+    expect(panel).toHaveAttribute('inert');
+    expect(panel.querySelector('.current-stage-comparison')).toBe(comparison);
+    fireEvent.click(stages.querySelector('summary')!);
+    fireEvent.click(stages.querySelector('summary')!);
+    expect(panel.querySelector('.current-stage-comparison')).toBe(comparison);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(technical.querySelector('summary')!);
+    expect(technical.querySelector('.calculation-sequence li[aria-current]')).toHaveTextContent('四之气当前');
+    expect(movement.querySelector('time')).toHaveAttribute('datetime', currentMovement.start.localTime);
+  });
+
   it('aligns the two periods and nests the remaining-time labels in their titles', () => {
     const { learning } = renderPage();
     const qi = screen.getByRole('region', { name: '当步气' });

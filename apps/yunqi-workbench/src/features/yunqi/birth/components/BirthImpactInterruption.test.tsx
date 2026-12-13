@@ -2,8 +2,9 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import '../../../../test/prepare-session-pages';
 import { AppRoutes } from '../../../../app/AppRoutes';
-import { fillBirthDate } from '../../../../test/birth-input';
+import { birthSubmitButton, fillBirthDate, panelActions } from '../../../../test/birth-input';
 import { answerByKey } from '../../../../test/constitution-input';
 import { createBirthComparisonDto, createClientStub } from '../../../../test/learning-fixtures';
 import { createTestWrapper } from '../../../../test/test-utils';
@@ -23,6 +24,10 @@ function HistoryControls() {
   </div>;
 }
 
+function historyButton(name: '历史后退' | '历史前进') {
+  return within(screen.getByRole('group', { name: '测试历史' })).getByRole('button', { name });
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('jest', { advanceTimersByTime: vi.advanceTimersByTime });
@@ -33,9 +38,9 @@ async function startAnsweredSession(client: ReturnType<typeof createClientStub>)
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   render(<><AppRoutes /><HistoryControls /></>, { wrapper: createTestWrapper(client, '/yunqi/birth') });
   await fillBirthDate('1990-05-12');
-  await user.click(screen.getByRole('button', { name: '确认并对照' }));
+  await user.click(birthSubmitButton());
   await screen.findByRole('region', { name: '出生与当前运气对照结果' });
-  await user.click(screen.getByRole('button', { name: '开始体质测评' }));
+  await user.click(panelActions().getByRole('button', { name: '开始体质测评' }));
   const form = await screen.findByRole('form', { name: '中医体质量表' });
   await user.click(within(form).getByRole('radio', { name: '男性量表' }));
   await answerByKey(user, '3');
@@ -53,7 +58,7 @@ function confirmThenBack(name: string) {
   dialog.style.setProperty('--birth-modal-close', '280ms');
   fireEvent.click(within(dialog).getByRole('button', { name }));
   // Browser Back can interrupt a modal's exit before another timer fires.
-  fireEvent.click(screen.getByRole('button', { name: '历史后退' }));
+  fireEvent.click(historyButton('历史后退'));
   expect(screen.getByLabelText('测试路径')).toHaveTextContent('/yunqi/constitution');
 }
 
@@ -64,7 +69,7 @@ describe('birth impact confirmation interrupted by browser history', () => {
     await user.click(screen.getByRole('button', { name: '清空本次资料' }));
     confirmThenBack('确认清空');
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    fireEvent.click(screen.getByRole('button', { name: '历史前进' }));
+    fireEvent.click(historyButton('历史前进'));
 
     expect(screen.queryByRole('group', { name: '出生资料摘要' })).not.toBeInTheDocument();
     expect(answeredForm).not.toBeInTheDocument();
@@ -80,7 +85,7 @@ describe('birth impact confirmation interrupted by browser history', () => {
     const { user, answeredForm } = await startAnsweredSession(client);
     await user.click(screen.getByRole('button', { name: '修改' }));
     await fillBirthDate('1991-06-01');
-    await user.click(screen.getByRole('button', { name: '确认并对照' }));
+    await user.click(birthSubmitButton());
     confirmThenBack('确认替换');
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
 
@@ -91,7 +96,7 @@ describe('birth impact confirmation interrupted by browser history', () => {
     await act(async () => { resolveReplacement(createBirthComparisonDto()); });
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(answeredForm).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '历史前进' }));
+    fireEvent.click(historyButton('历史前进'));
     expect(screen.getByRole('group', { name: '出生资料摘要' })).toHaveTextContent('1991-06-01');
     expect(client.compareBirth).toHaveBeenCalledTimes(2);
   });
@@ -104,7 +109,7 @@ describe('birth impact confirmation interrupted by browser history', () => {
     const { user, answeredForm } = await startAnsweredSession(client);
     await user.click(screen.getByRole('button', { name: '修改' }));
     await fillBirthDate('1991-06-01');
-    await user.click(screen.getByRole('button', { name: '确认并对照' }));
+    await user.click(birthSubmitButton());
     confirmThenBack('确认替换');
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     expect(client.compareBirth).toHaveBeenCalledTimes(2);
@@ -112,7 +117,7 @@ describe('birth impact confirmation interrupted by browser history', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(answeredForm).toBeVisible();
     expect(within(answeredForm).getByRole('img', { name: /已答 1 \/ 8/ })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: '历史前进' }));
+    fireEvent.click(historyButton('历史前进'));
     expect(screen.getByRole('group', { name: '出生资料摘要' })).toHaveTextContent('1990-05-12');
     expect(client.compareBirth).toHaveBeenCalledTimes(2);
   });
@@ -124,7 +129,7 @@ describe('subsequent birth intent during a decided visual exit', () => {
     const { user, answeredForm } = await startAnsweredSession(client);
     await user.click(screen.getByRole('button', { name: '修改' }));
     await fillBirthDate('1991-06-01');
-    await user.click(screen.getByRole('button', { name: '确认并对照' }));
+    await user.click(birthSubmitButton());
     const previous = screen.getByRole('alertdialog');
     previous.style.setProperty('--birth-modal-close', '280ms');
     fireEvent.click(within(previous).getByRole('button', { name: '取消' }));
@@ -154,7 +159,7 @@ describe('subsequent birth intent during a decided visual exit', () => {
     expect(answeredForm).not.toBeInTheDocument();
     await fillBirthDate('1991-06-01');
     expect(previous).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '确认并对照' }));
+    await user.click(birthSubmitButton());
     expect(client.compareBirth).toHaveBeenCalledTimes(2);
     expect(client.compareBirth).toHaveBeenNthCalledWith(2, { birthDate: '1991-06-01' });
     expect(screen.getByRole('group', { name: '出生资料摘要' })).toHaveTextContent('1991-06-01');
